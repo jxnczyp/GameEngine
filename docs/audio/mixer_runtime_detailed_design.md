@@ -1,6 +1,7 @@
 # Audio 叶子详设：AU-6 专用混音线程与设备回调运行时（mixer_runtime）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[audio_module_detailed_design.md](../audio_module_detailed_design.md) v1.2 §1.1 第二落点/§4.1 启动步/§4.2 全部/§4.4 原语供给/§2.5 internal 行/§5 两行/§6 行 1-2/§8 · 拆分：[split_L1.md](split_L1.md) §3 AU-6 行
 > 决议归档：[MODULE-BATCH-ARB11-19](../arbitration_records/MODULE-BATCH-ARB11-19.md)
 > 宪法锚点：**AU-ARB-1=路线①（AU-6 为 [Audio] 线程创建权唯一落位）**· THR-R06（allowed_dirs 增补 `src/audio/`——engine_rules.yaml v1.5 已落账：`AudioMixerThread 专用混音线程，设备回调驱动`）· THR-R08/R09 · DEP-R03（本叶零平台宏零平台代码）· MEM-R05 + underrun 实时红线

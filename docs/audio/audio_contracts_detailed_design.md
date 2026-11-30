@@ -1,6 +1,7 @@
 # Audio 叶子详设：AU-1 契约底座与错误码段（audio_contracts）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[audio_module_detailed_design.md](../audio_module_detailed_design.md) v1.2（R3 ⑬批次决议回填）§2 头部/§2.1~§2.5/§7 · 拆分：[split_L1.md](split_L1.md) §3 AU-1 行
 > 决议归档：[MODULE-BATCH-ARB11-19](../arbitration_records/MODULE-BATCH-ARB11-19.md)（AU-ARB-1=路线①、AU-ARB-4=方案 C）
 > 宪法锚点：API-R01/R03/R04 · MEM-R01（契约面零分配）· DEP-R01/R11（无边即禁）· THR-R01（标注总口径承载）

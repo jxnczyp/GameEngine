@@ -1,6 +1,7 @@
 # Network 叶子详设：NW-3 消息收发面（message_plane）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审）
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[network_module_detailed_design.md](../network_module_detailed_design.md) v1.3 §2.3 / §2.5（镜像读取口径）/ §3.2（Game 侧端点）/ §3.3 / §3.4 / §4.2①④ / §5 / §6 / §8 · 拆分：[split_L1.md](split_L1.md) §3 NW-3 行（**叶子表唯一权威**）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈**260 行**（**≤500 达标，零豁免**）
 > **硬红线合规行（DEP-R10 UE 复制层禁对标禁令，逐叶登记）**：本叶零自动实体复制、零快照同步、零属性同步设计；零 FRepLayout/ReplicationGraph/快照复制任何对标引用；零 ecs/scene 符号（banned_edges `Network→ECS/Scene`，DEP-R10）；业务消息 schema/大厅匹配/加密落地/语音/自动重连/网络模拟器/会话录制零出现（§1.2 十条禁项承接见 §1.4/§8）——本叶只见字节块 span，零 payload 内容解释（MEM-R08）
@@ -14,6 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 
 ---

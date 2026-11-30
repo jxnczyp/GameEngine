@@ -1,6 +1,7 @@
 # Audio 叶子详设：AU-3 双通道队列与 voice 池底座（channels_voicepool）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[audio_module_detailed_design.md](../audio_module_detailed_design.md) v1.2 §3.1/§3.2/§3.3/§6 常驻行/§8 并发类 · 拆分：[split_L1.md](split_L1.md) §3 AU-3 行
 > 决议归档：[MODULE-BATCH-ARB11-19](../arbitration_records/MODULE-BATCH-ARB11-19.md)（AU-ARB-1=路线①、AU-ARB-4=方案 C）
 > 宪法锚点：MEM-R01/R02/R05/R07 · THR-R03/R08 · API-R01（命令 POD）· Core §2.4（有界队列合规载体）

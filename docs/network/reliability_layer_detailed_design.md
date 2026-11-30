@@ -1,6 +1,7 @@
 # Network 叶子详设：NW-6 UDP 可靠层协议（reliability_layer）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审）
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[network_module_detailed_design.md](../network_module_detailed_design.md) v1.3 §2.6（internal 行）/ §4.2③ / §4.3（可靠通道往返段）/ §5（心跳超时/重传上限行）/ §6（入站延迟上界行）/ §7（拥塞控制归属段）/ §8（异常序号缺口/心跳超时类 + 性能对账）· 拆分：[split_L1.md](split_L1.md) §3 NW-6 行（**叶子表唯一权威**）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈**430 行**（**≤500 达标，零豁免**；split_L1 越界风险点提示 = 本叶为最可能超限叶，预留裁剪方向 = 拥塞控制策略表数据化，叶内组织非重拆）
 > **硬红线合规行（DEP-R10 UE 复制层禁对标禁令，逐叶登记）**：本叶零自动实体复制、零快照同步、零属性同步设计；零 FRepLayout/ReplicationGraph/快照复制任何对标引用（**ACK/重传/序号窗口为传输层投递可靠性机制，与任何"状态复制/属性同步"机制无语义同构位**）；零 ecs/scene 符号（banned_edges `Network→ECS/Scene`，DEP-R10）；业务消息 schema/大厅匹配/加密落地/语音/**自动重连（零重连/退避策略——仅上报 Dropped 终态）**/网络模拟器/会话录制零出现（§1.2 十条禁项承接见 §1.4/§8）

@@ -1,6 +1,7 @@
 # Network 叶子详设：NW-5 线格式编解码（wire_codec）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审）
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[network_module_detailed_design.md](../network_module_detailed_design.md) v1.3 §2.4（全部）/ §2.6（internal 行）/ §4.3（接收链段）/ §6（热点④）/ §7（线上帧格式）/ §8（边界/异常类）· 拆分：[split_L1.md](split_L1.md) §3 NW-5 行（**叶子表唯一权威**）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈**420 行**（**≤500 达标，零豁免**）
 > **硬红线合规行（DEP-R10 UE 复制层禁对标禁令，逐叶登记）**：本叶零自动实体复制、零快照同步、零属性同步设计；零 FRepLayout/ReplicationGraph/快照复制任何对标引用（**分片/重组为传输层线格式操作，与任何"状态快照/增量同步"机制无语义同构位**）；零 ecs/scene 符号（banned_edges `Network→ECS/Scene`，DEP-R10）；业务消息 schema/大厅匹配/加密落地/语音/自动重连/网络模拟器/会话录制零出现（§1.2 十条禁项承接见 §1.4/§8）

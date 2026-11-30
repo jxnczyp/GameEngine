@@ -1,6 +1,7 @@
 # Audio 叶子详设：AU-7 模块生命周期与观测（module_lifecycle）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[audio_module_detailed_design.md](../audio_module_detailed_design.md) v1.2 §2.1/§4.1/§4.2 Game 侧/§4.4/§2.4/§5 Init 两行/§6 Update 行/§7/§8 合规类 · 拆分：[split_L1.md](split_L1.md) §3 AU-7 行
 > 决议归档：[MODULE-BATCH-ARB11-19](../arbitration_records/MODULE-BATCH-ARB11-19.md)
 > 宪法锚点：**AU-ARB-1=路线①（关停序 lifecycle 落位本叶；THR-R09 段位编排唯一执行点）**· THR-R01/R08/R09 · MEM-R01/R05 · API-R04/R05（事件通道②）· ASSET-R02（LoadSync 零调用点）· Core §4.3（分配器残留自检口径）
