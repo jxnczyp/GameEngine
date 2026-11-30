@@ -103,7 +103,7 @@ static_assert(!std::is_pointer_v<decltype(Quat::x)> && !std::is_reference_v<decl
               "Quat 不得含指针/引用成员（详设 §3）");
 
 TEST_CASE("quat 布局冻结锚点（详设 §8 布局行）") {
-  STATIC_REQUIRE(sizeof(Quat) == 16 && alignof(Quat) == 16);
+  STATIC_REQUIRE((sizeof(Quat) == 16 && alignof(Quat) == 16));
   STATIC_REQUIRE(std::is_trivially_copyable_v<Quat>);
   STATIC_REQUIRE(std::is_trivially_destructible_v<Quat>);
   STATIC_REQUIRE(std::is_standard_layout_v<Quat>);
@@ -133,7 +133,7 @@ TEST_CASE("quat FromAxisAngle golden 与 Identity（详设 §8 正常行）") {
 
   // Identity = (0,0,0,1)（详设 §2.2 首行，逐位）
   const Quat qi = Identity();
-  CHECK(qi.x == 0.0f && qi.y == 0.0f && qi.z == 0.0f && qi.w == 1.0f);
+  CHECK((qi.x == 0.0f && qi.y == 0.0f && qi.z == 0.0f && qi.w == 1.0f));
 
   // Identity 恒等：Mul(Identity, q) / Mul(q, Identity) 逐位不动
   const Quat q = FromAxisAngle(Normalize(Vec3{1.0f, 2.0f, 3.0f}), 1.234f);
@@ -161,7 +161,7 @@ TEST_CASE("quat Mul 结合律、共轭逆与 double-cover（详设 §8 正常行
 
   // 共轭定义：仅向量部取负，w 不变（逐位）
   const Quat cq = Conjugate(qa);
-  CHECK(cq.x == -qa.x && cq.y == -qa.y && cq.z == -qa.z && cq.w == qa.w);
+  CHECK((cq.x == -qa.x && cq.y == -qa.y && cq.z == -qa.z && cq.w == qa.w));
 }
 
 // ---- §8 正常：Mul(Quat, Vec3) 与参考实现（Rodrigues）旋转结果一致 ---------------
@@ -231,7 +231,7 @@ TEST_CASE("quat FromEuler/ToEuler 往返正常邻域（详设 §8 边界行）")
 
   // Identity → (0,0,0)（逐位，atan2(0,1)=0 / asin(0)=0）
   const Vec3 e0 = ToEuler(Identity());
-  CHECK(e0.x == 0.0f && e0.y == 0.0f && e0.z == 0.0f);
+  CHECK((e0.x == 0.0f && e0.y == 0.0f && e0.z == 0.0f));
 }
 
 // ---- §8 边界：FromEuler/ToEuler 万向锁邻域往返（容差 4*EPS 量级，详设 §5/§9）----
@@ -397,26 +397,26 @@ TEST_CASE("quat Nlerp 短弧、归一化、端点与外推（详设 §8 边界�
 TEST_CASE("quat NaN 透传（详设 §5/§8 异常行）") {
   // FromEuler：NaN 半角 → s1/c1 全 NaN → 四分量逐项透传（不静默修正）
   const Quat qn = FromEuler(kNaN, 0.5f, 0.2f);
-  CHECK(std::isnan(qn.x) && std::isnan(qn.y));
-  CHECK(std::isnan(qn.z) && std::isnan(qn.w));
+  CHECK((std::isnan(qn.x) && std::isnan(qn.y)));
+  CHECK((std::isnan(qn.z) && std::isnan(qn.w)));
 
   // Mul(Quat,Quat)：NaN 逐位传播（无断言 constexpr 路径）
   const Quat qn2 = Mul(qn, Identity());
-  CHECK(std::isnan(qn2.y) && std::isnan(qn2.w));
+  CHECK((std::isnan(qn2.y) && std::isnan(qn2.w)));
   // 未触及 NaN 源的乘积项保持有限（q 中仅 x 混有 NaN 项：逐分量核对）
   const Quat qNaNOnlyX = Quat{kNaN, 0.0f, 0.0f, 1.0f};
   const Quat prod = Mul(qNaNOnlyX, Identity());
   CHECK(std::isnan(prod.x)); // x 项含 NaN 源
-  CHECK(prod.y == 0.0f && prod.z == 0.0f && prod.w == 1.0f); // 其余逐位保持
+  CHECK((prod.y == 0.0f && prod.z == 0.0f && prod.w == 1.0f)); // 其余逐位保持
 
   // ToEuler：NaN 输入 → NaN 输出（比较恒 false → 钳制不触发 → asin/atan2 NaN 透传）
   const Quat qBad = Quat{kNaN, 0.0f, 0.0f, 1.0f};
   const Vec3 e = ToEuler(qBad);
-  CHECK(std::isnan(e.x) && std::isnan(e.y) && std::isnan(e.z));
+  CHECK((std::isnan(e.x) && std::isnan(e.y) && std::isnan(e.z)));
 
   // Conjugate：NaN 位置搬运保持，未触及分量逐位不动
   const Quat cq = Conjugate(qBad);
-  CHECK(std::isnan(cq.x) && cq.y == 0.0f && cq.z == 0.0f && cq.w == 1.0f);
+  CHECK((std::isnan(cq.x) && cq.y == 0.0f && cq.z == 0.0f && cq.w == 1.0f));
 }
 
 // ---- §8 并发：[Any] 无状态验证：多线程并行 Slerp/Nlerp/Mul 与单线程全等 ---------

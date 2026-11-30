@@ -95,7 +95,7 @@ TEST_CASE("numeric 常量 golden（详设 §2.1/§8 正常行）") {
   CHECK(AlmostEqual(RAD2DEG, static_cast<float>(180.0 / 3.14159265358979323846), kGoldenTol));
   // 互逆性：DEG2RAD × RAD2DEG ≈ 1
   CHECK(AlmostEqual(DEG2RAD * RAD2DEG, 1.0f, 1e-5f));
-  CHECK(DEG2RAD > 0.0f && RAD2DEG > 0.0f);
+  CHECK((DEG2RAD > 0.0f && RAD2DEG > 0.0f));
 }
 
 // ---- §8 正常/边界：Lerp 端点/中点 golden + t 越界线性外推（文档化合法）----------

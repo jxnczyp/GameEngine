@@ -171,7 +171,7 @@ static_assert(!std::is_pointer_v<decltype(Frustum::planes)> &&
               "Frustum 不得含指针/引用成员");
 
 TEST_CASE("frustum 布局冻结锚点（详设 §8 布局行）") {
-  STATIC_REQUIRE(sizeof(Frustum) == 96 && alignof(Frustum) == 4);
+  STATIC_REQUIRE((sizeof(Frustum) == 96 && alignof(Frustum) == 4));
   STATIC_REQUIRE(std::is_trivially_copyable_v<Frustum>);
   STATIC_REQUIRE(std::is_trivially_destructible_v<Frustum>);
   STATIC_REQUIRE(sizeof(std::remove_all_extents_t<decltype(Frustum::planes)>) == 16); // Plane=16B

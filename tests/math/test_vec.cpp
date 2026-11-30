@@ -95,9 +95,9 @@ static_assert(!std::is_pointer_v<decltype(Vec2::x)> && !std::is_reference_v<decl
 
 TEST_CASE("vec 布局冻结锚点（详设 §8 布局行）") {
   // 编译期断言已在上方面定；此处再留运行期复核（供日志可见性）
-  STATIC_REQUIRE(sizeof(Vec2) == 8 && alignof(Vec2) == 4);
-  STATIC_REQUIRE(sizeof(Vec3) == 12 && alignof(Vec3) == 4); // M-ARB-3：12B 不做 16B 填充
-  STATIC_REQUIRE(sizeof(Vec4) == 16 && alignof(Vec4) == 16);
+  STATIC_REQUIRE((sizeof(Vec2) == 8 && alignof(Vec2) == 4));
+  STATIC_REQUIRE((sizeof(Vec3) == 12 && alignof(Vec3) == 4)); // M-ARB-3：12B 不做 16B 填充
+  STATIC_REQUIRE((sizeof(Vec4) == 16 && alignof(Vec4) == 16));
   STATIC_REQUIRE(std::is_trivially_copyable_v<Vec2>);
   STATIC_REQUIRE(std::is_trivially_copyable_v<Vec3>);
   STATIC_REQUIRE(std::is_trivially_copyable_v<Vec4>);
@@ -111,16 +111,16 @@ TEST_CASE("vec 布局冻结锚点（详设 §8 布局行）") {
 // 成员函数形式（头内注释声明为主会话编译修正，名字/语义不变）——形式偏差已
 // 在测试覆盖报告中单独登记，本文件按实现调用语法书写。
 TEST_CASE("vec 常量 Zero/One/UnitX/Y/Z 与默认零初始化（详设 §2.2/§3/§8 正常行）") {
-  STATIC_REQUIRE(Vec2::Zero().x == 0.0f && Vec2::Zero().y == 0.0f);
-  STATIC_REQUIRE(Vec2::One().x == 1.0f && Vec2::One().y == 1.0f);
-  STATIC_REQUIRE(Vec3::Zero().x == 0.0f && Vec3::Zero().y == 0.0f && Vec3::Zero().z == 0.0f);
-  STATIC_REQUIRE(Vec3::One().x == 1.0f && Vec3::One().y == 1.0f && Vec3::One().z == 1.0f);
-  STATIC_REQUIRE(Vec4::Zero().x == 0.0f && Vec4::Zero().w == 0.0f);
-  STATIC_REQUIRE(Vec4::One().x == 1.0f && Vec4::One().w == 1.0f);
+  STATIC_REQUIRE((Vec2::Zero().x == 0.0f && Vec2::Zero().y == 0.0f));
+  STATIC_REQUIRE((Vec2::One().x == 1.0f && Vec2::One().y == 1.0f));
+  STATIC_REQUIRE((Vec3::Zero().x == 0.0f && Vec3::Zero().y == 0.0f && Vec3::Zero().z == 0.0f));
+  STATIC_REQUIRE((Vec3::One().x == 1.0f && Vec3::One().y == 1.0f && Vec3::One().z == 1.0f));
+  STATIC_REQUIRE((Vec4::Zero().x == 0.0f && Vec4::Zero().w == 0.0f));
+  STATIC_REQUIRE((Vec4::One().x == 1.0f && Vec4::One().w == 1.0f));
   // 单位轴：供轴向构造（quat 叶子 FromAxisAngle 消费方对接）
-  STATIC_REQUIRE(Vec3::UnitX().x == 1.0f && Vec3::UnitX().y == 0.0f && Vec3::UnitX().z == 0.0f);
-  STATIC_REQUIRE(Vec3::UnitY().x == 0.0f && Vec3::UnitY().y == 1.0f && Vec3::UnitY().z == 0.0f);
-  STATIC_REQUIRE(Vec3::UnitZ().x == 0.0f && Vec3::UnitZ().y == 0.0f && Vec3::UnitZ().z == 1.0f);
+  STATIC_REQUIRE((Vec3::UnitX().x == 1.0f && Vec3::UnitX().y == 0.0f && Vec3::UnitX().z == 0.0f));
+  STATIC_REQUIRE((Vec3::UnitY().x == 0.0f && Vec3::UnitY().y == 1.0f && Vec3::UnitY().z == 0.0f));
+  STATIC_REQUIRE((Vec3::UnitZ().x == 0.0f && Vec3::UnitZ().y == 0.0f && Vec3::UnitZ().z == 1.0f));
   // constexpr 可求值性（纯函数面编译期可用）
   STATIC_REQUIRE(Add(Vec3::One(), Vec3::UnitX()).x == 2.0f);
 
@@ -409,7 +409,7 @@ TEST_CASE("vec NaN 透传（详设 §5/§8 异常行）") {
   // Add：NaN 分量传播，其余分量保持有限（逐分量透传）
   const Vec3 sum = Add(nanVec, Vec3{1.0f, 1.0f, 1.0f});
   CHECK(std::isnan(sum.x));
-  CHECK(sum.y == 2.0f && sum.z == 3.0f);
+  CHECK((sum.y == 2.0f && sum.z == 3.0f));
 
   // Dot：任一 NaN 分量 → 结果 NaN
   CHECK(std::isnan(Dot(nanVec, Vec3::UnitX())));
@@ -418,7 +418,7 @@ TEST_CASE("vec NaN 透传（详设 §5/§8 异常行）") {
 
   // Normalize：len2 = NaN → 比较恒 false → 不走零向量路径 → NaN 逐分量透传
   const Vec3 nn = Normalize(nanVec);
-  CHECK(std::isnan(nn.x) && std::isnan(nn.y) && std::isnan(nn.z));
+  CHECK((std::isnan(nn.x) && std::isnan(nn.y) && std::isnan(nn.z)));
   // NaN 不触发零向量计数（比较恒 false，详设 §5 表"NaN 输入"行）
 #ifndef NDEBUG
   const std::uint64_t before = MathInvalidOpQuery();
@@ -429,7 +429,7 @@ TEST_CASE("vec NaN 透传（详设 §5/§8 异常行）") {
   // NormalizeSafe：NaN 输入 → 比较恒 false → 走成功路径 → out 全 NaN、返回 true
   Vec3 outSafe{0.0f, 0.0f, 0.0f};
   CHECK(NormalizeSafe(nanVec, outSafe));
-  CHECK(std::isnan(outSafe.x) && std::isnan(outSafe.y) && std::isnan(outSafe.z));
+  CHECK((std::isnan(outSafe.x) && std::isnan(outSafe.y) && std::isnan(outSafe.z)));
 
   // Lerp：NaN 透传
   const Vec3 ln = Lerp(nanVec, Vec3::One(), 0.5f);
@@ -453,7 +453,7 @@ TEST_CASE("vec Normalize 零向量计数器差分（详设 §4/§5/§8 异常行
   // Vec2/Vec4 同构语义各自 +1（累计 3）
   const Vec2 r2 = Normalize(Vec2::Zero());
   const Vec4 r4 = Normalize(Vec4::Zero());
-  CHECK(ExactlyEqual2(r2, Vec2::Zero()) && ExactlyEqual4(r4, Vec4::Zero()));
+  CHECK((ExactlyEqual2(r2, Vec2::Zero()) && ExactlyEqual4(r4, Vec4::Zero())));
   CHECK(MathInvalidOpQuery() - before == 3);
   // NormalizeSafe 失败不计数（契约 §2.5：仅 Normalize 声明 DEBUG 计数）
   Vec3 out{99.0f, 99.0f, 99.0f};

@@ -102,8 +102,8 @@ static_assert(!std::is_pointer_v<decltype(Mat4::c0)> && !std::is_reference_v<dec
 
 TEST_CASE("mat 布局冻结锚点（详设 §8 布局行）") {
   // 编译期断言已在上方面定；此处再留运行期复核（供日志可见性）
-  STATIC_REQUIRE(sizeof(Mat3) == 36 && alignof(Mat3) == 4);
-  STATIC_REQUIRE(sizeof(Mat4) == 64 && alignof(Mat4) == 16);
+  STATIC_REQUIRE((sizeof(Mat3) == 36 && alignof(Mat3) == 4));
+  STATIC_REQUIRE((sizeof(Mat4) == 64 && alignof(Mat4) == 16));
   STATIC_REQUIRE(std::is_trivially_copyable_v<Mat3>);
   STATIC_REQUIRE(std::is_trivially_copyable_v<Mat4>);
   STATIC_REQUIRE(std::is_trivially_destructible_v<Mat3>);
@@ -222,11 +222,11 @@ TEST_CASE("mat FromQuat/ToQuat golden 与往返（详设 §8 正常/边界行）
 
   // 边界：FromQuat(Identity) == Mat4::Identity（逐位精确）
   const Mat4 qi = FromQuat(Identity());
-  CHECK(qi.c0.x == 1.0f && qi.c1.y == 1.0f && qi.c2.z == 1.0f && qi.c3.w == 1.0f);
-  CHECK(qi.c0.y == 0.0f && qi.c0.z == 0.0f && qi.c0.w == 0.0f);
-  CHECK(qi.c1.x == 0.0f && qi.c1.z == 0.0f && qi.c1.w == 0.0f);
-  CHECK(qi.c2.x == 0.0f && qi.c2.y == 0.0f && qi.c2.w == 0.0f);
-  CHECK(qi.c3.x == 0.0f && qi.c3.y == 0.0f && qi.c3.z == 0.0f);
+  CHECK((qi.c0.x == 1.0f && qi.c1.y == 1.0f && qi.c2.z == 1.0f && qi.c3.w == 1.0f));
+  CHECK((qi.c0.y == 0.0f && qi.c0.z == 0.0f && qi.c0.w == 0.0f));
+  CHECK((qi.c1.x == 0.0f && qi.c1.z == 0.0f && qi.c1.w == 0.0f));
+  CHECK((qi.c2.x == 0.0f && qi.c2.y == 0.0f && qi.c2.w == 0.0f));
+  CHECK((qi.c3.x == 0.0f && qi.c3.y == 0.0f && qi.c3.z == 0.0f));
 
   // 边界：ToQuat(纯旋转矩阵) 往返误差 ≤ 容差（父详设 §8 代数行）
   const Quat q = FromEuler(0.9f, -1.7f, 0.4f);
@@ -266,8 +266,8 @@ TEST_CASE("mat Transform(TRS) 分步合成等价与 c3 平移布局（详设 §8
 
   // 边界：平移在 c3（v1-frozen 布局验证），w=1
   const Mat4 trsI = Transform(t, Identity(), Vec3::One());
-  CHECK(trsI.c3.x == 7.0f && trsI.c3.y == -8.0f && trsI.c3.z == 9.0f && trsI.c3.w == 1.0f);
-  CHECK(trsI.c0.w == 0.0f && trsI.c1.w == 0.0f && trsI.c2.w == 0.0f);
+  CHECK((trsI.c3.x == 7.0f && trsI.c3.y == -8.0f && trsI.c3.z == 9.0f && trsI.c3.w == 1.0f));
+  CHECK((trsI.c0.w == 0.0f && trsI.c1.w == 0.0f && trsI.c2.w == 0.0f));
 }
 
 // ---- §8 边界：单位矩阵恒等 -----------------------------------------------------
@@ -348,10 +348,10 @@ TEST_CASE("mat 奇异求逆 → 零矩阵 + 计数器差分（详设 §8 异常�
   const std::uint64_t after = MathInvalidOpQuery();
 
   // v1-frozen 失败返回值 = 零矩阵（不抛错不用哨兵）
-  CHECK(ExactlyEqual4(inv.c0, Vec4::Zero()) && ExactlyEqual4(inv.c1, Vec4::Zero()));
-  CHECK(ExactlyEqual4(inv.c2, Vec4::Zero()) && ExactlyEqual4(inv.c3, Vec4::Zero()));
-  CHECK(ExactlyEqual3(inv3.c0, Vec3::Zero()) && ExactlyEqual3(inv3.c1, Vec3::Zero()) &&
-        ExactlyEqual3(inv3.c2, Vec3::Zero()));
+  CHECK((ExactlyEqual4(inv.c0, Vec4::Zero()) && ExactlyEqual4(inv.c1, Vec4::Zero())));
+  CHECK((ExactlyEqual4(inv.c2, Vec4::Zero()) && ExactlyEqual4(inv.c3, Vec4::Zero())));
+  CHECK((ExactlyEqual3(inv3.c0, Vec3::Zero()) && ExactlyEqual3(inv3.c1, Vec3::Zero()) &&
+        ExactlyEqual3(inv3.c2, Vec3::Zero())));
 
 #ifndef NDEBUG
   // DEBUG：MathInvalidOpInc(SingularInverse) 生效，差分恰 +1（两次调用）
@@ -401,13 +401,13 @@ TEST_CASE("mat NaN 透传（详设 §5/§8 异常行）") {
 
   // Inverse：det=NaN → 比较恒 false → 走求逆路径 → 结果全 NaN（透传）
   const Mat4 inv = Inverse(m);
-  CHECK(std::isnan(inv.c0.x) && std::isnan(inv.c1.y));
-  CHECK(std::isnan(inv.c2.z) && std::isnan(inv.c3.w));
+  CHECK((std::isnan(inv.c0.x) && std::isnan(inv.c1.y)));
+  CHECK((std::isnan(inv.c2.z) && std::isnan(inv.c3.w)));
 
   // MulPoint：w 为 NaN 时比较恒 false → 不做透视除法，逐分量透传
   const Vec3 pn = MulPoint(m, Vec3{1.0f, 1.0f, 1.0f});
   CHECK(std::isnan(pn.y));
-  CHECK(std::isnan(pn.x) == false && std::isnan(pn.z) == false);
+  CHECK((std::isnan(pn.x) == false && std::isnan(pn.z) == false));
 
   // MulVector：NaN 透传
   const Vec3 vn = MulVector(m, Vec3{1.0f, 1.0f, 1.0f});
