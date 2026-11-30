@@ -69,7 +69,7 @@ AU-7 (lifecycle) → AU-2/AU-4/AU-5/AU-6（装配转发、关停序编排、Stat
 
 **专用混音线程创建权/关停序落位（AU-ARB-1 路线① + lifecycle 联动）**：
 - **创建权落位 AU-6**：[Audio] 线程 spawn/优先级配置唯一在本叶（线程标注 [Audio]，创建权 = 宪法 v1.5 Core 线程创建权白名单成员，THR-R06 allowed_dirs 增补 `src/audio/` 机读核对落点；线程角色登记 = 04 §2.1 增补项，随宪法 v1.5 并行任务落地）；
-- **关停序落位 AU-7（lifecycle）**：§4.4 段位编排唯一在 AU-7——停命令断言 → 全 voice 快停命令入队 → **有界等待 [Audio] 消费完成（调 AU-6 提供的有界排空/join 原语，超时强制终止 + Fatal 日志，THR-R08）** → 关闭输出设备（AU-6 经 Core 原语）→ clip 全量结算（AU-4）→ 释放预分配缓冲（AU-3）→ Tag=Audio 残留自检（AU-7 核账）；
+- **关停序落位 AU-7（lifecycle）**：§4.4 段位编排唯一在 AU-7——停命令断言 → 全 voice 快停命令入队 → **有界等待 [Audio] 消费完成（调 AU-6 提供的有界排空/join 原语，THR-R08；join 成功 = 线程退出唯一证明，超时未确认退出 → Fatal 日志 + 进程级终止兜底 ProcessTerminate(3)，不再继续关停序——2026-11-29 收口修订对齐 AU-7 v1.1，取代本行原"超时强制终止 + Fatal"表述）** → 关闭输出设备（AU-6 经 Core 原语）→ clip 全量结算（AU-4）→ 释放预分配缓冲（AU-3）→ Tag=Audio 残留自检（AU-7 核账）；
 - AU-2/AU-3/AU-4/AU-5 禁止清单均封线程创建/join/优先级符号（全模块唯一线程面 = AU-6）。
 
 **设备回调驱动与帧循环解耦接缝落位**：
@@ -163,7 +163,7 @@ AU-7 (lifecycle) → AU-2/AU-4/AU-5/AU-6（装配转发、关停序编排、Stat
 
 - **单一职责**：模块唯一 Init/Update/Shutdown 入口与观测统计面——Init 装配（设备能力查询/打开 + 预分配转发 + [Audio] 线程启动转发 + 事件注册）、Update（排空回写 + 状态镜像刷新 + 命令确认消费 + 事件 Publish）、Shutdown（**THR-R09 关停序编排**：调 AU-6 有界 join 原语的 lifecycle 落位）、QueryAudioStats、AudioDeviceChanged 发布面、MemTag=Audio 核账。
 - **职责边界**：
-  - 做：Init（能力查询 → 设备枚举打开经 AU-6 原语接缝（失败 → DeviceOpenFailed → Null 后端静音降级，Err = 状态上报模块不自裁）→ 预分配转发 AU-3 → 混音线程启动转发 AU-6 → RegisterEvent 注册（重名 = App 启动终止工程错误口径）；预算 <20ms）、Update（① 排空 AU-3 回写 MPSC：voice 终止 → 池槽回收代际递增 + 调 AU-4 活跃计数归零 Unpin 结算；设备翻转 → AudioDeviceChanged Publish 入总线（[Any→Game 投递] 同步点语义）；② 状态刷新与命令确认消费——**无批量入队暂存**（R2 P2-1 单一口径）；③ Stats 更新；≤0.1ms 预算）、Shutdown（§4.4 全序编排：停命令断言 → 全 voice 快停入队 → 调 AU-6 有界等待消费完成（超时强制终止 + Fatal）→ 停线程 join → 关设备 → AU-4 clip 全量结算 → AU-3 释放预分配 → Tag=Audio 残留自检 Error 不阻塞）、QueryAudioStats（[Any] 镜像 POD 值拷贝）、UpdateMs/MixComputeMs 两 Zone 登记（设施经 Core 边、调用归属 Audio→Profiler 观测边）、漏调 Update DEBUG 断言（回写积压检测）；
+  - 做：Init（能力查询 → 设备枚举打开经 AU-6 原语接缝（失败 → DeviceOpenFailed → Null 后端静音降级，Err = 状态上报模块不自裁）→ 预分配转发 AU-3 → 混音线程启动转发 AU-6 → RegisterEvent 注册（重名 = App 启动终止工程错误口径）；预算 <20ms）、Update（① 排空 AU-3 回写 MPSC：voice 终止 → 池槽回收代际递增 + 调 AU-4 活跃计数归零 Unpin 结算；设备翻转 → AudioDeviceChanged Publish 入总线（[Any→Game 投递] 同步点语义）；② 状态刷新与命令确认消费——**无批量入队暂存**（R2 P2-1 单一口径）；③ Stats 更新；≤0.1ms 预算）、Shutdown（§4.4 全序编排：停命令断言 → 全 voice 快停入队 → 调 AU-6 有界等待消费完成（join 成功 = 线程退出唯一证明；超时 → Fatal + 进程级终止兜底，不再继续关停序——2026-11-29 收口修订，AU-7 v1.1 口径）→ 停线程 join → 关设备 → AU-4 clip 全量结算 → AU-3 释放预分配 → Tag=Audio 残留自检 Error 不阻塞）、QueryAudioStats（[Any] 镜像 POD 值拷贝）、UpdateMs/MixComputeMs 两 Zone 登记（设施经 Core 边、调用归属 Audio→Profiler 观测边）、漏调 Update DEBUG 断言（回写积压检测）；
   - 不做：每帧播放/混音业务（归 AU-2/5/6）、命令入队（调用点即时，归 AU-2）、Pinned/结算实现（归 AU-4，本叶仅编排调用）、队列/池结构（归 AU-3）、序列化（模块无自有持久化格式，Core §7 schemaId 零新增——仅登记口径）。
 - **详设章节映射**：§2.1 全部、§4.1 全部、§4.2 Game 侧三步展开、§4.4 全部、§2.4 观测面（Stats/打点/事件/错误码段登记口径）、§5 表 Init 两行 + App 漏调 Update 行、§6 Update 预算行、§7 无持久化口径、§8 合规类（MemTag 仅 Tag=Audio / Zone 仅 2 处 / 线程创建合规机读核对核账点）。
 - **依赖**：AU-1（Stats/事件载荷/错误码）、AU-2（Shutdown 全 voice 快停命令面）、AU-3（排空/镜像刷新/预分配与释放调用）、AU-4（Update① 结算 + Shutdown clip 全量结算）、AU-5（MixComputeMs Zone 语义登记）、AU-6（Init 线程启动转发 + 关停序有界 join 原语调用）；模块级 Core（EventBus/FrameTime/MemTag/Zone 原语）、Profiler（观测边打点调用）。

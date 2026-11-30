@@ -28,7 +28,7 @@
 ### 1.2 做什么 / 不做什么
 
 - **做**：
-  - 线程生命周期原语（创建权 = 宪法 v1.5 白名单成员；join 有界超时 THR-R08，超时强制终止路径；**存活标志原子检出与有界 join 双路径**——R2/建-4，异常退出不依赖 join 阻塞检出）；
+  - 线程生命周期原语（创建权 = 宪法 v1.5 白名单成员；join 有界超时 THR-R08，**join 成功返回 = 线程退出唯一证明；超时未确认退出 → 本原语返回失败，Fatal 日志与进程级终止兜底由编排面执行（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订，取代"超时强制终止路径"表述：强制终止/放弃等待均不能证明线程已退出）**；**存活标志原子检出与有界 join 双路径**——R2/建-4，异常退出不依赖 join 阻塞检出）；
   - tick 循环排程与逐连接轮询分帧策略（internal，顶层详设 §6 风险点②）；
   - 队列/池实体与预分配入口（供 NW-8 Init 调用——**预分配执行编排归 NW-8、池载体唯一归属本叶**，split_L1 落位段）；
   - 命令队列消费（Listen/Connect/Disconnect 执行确认回流）；
@@ -92,7 +92,7 @@ fn ReadReliabilityStats() -> ReliabilityStatsView              // [Any]；rttMs/
 
 - **线程约束（THR-R01 逐签名）**：PreallocateQueuesAndPools/StartIoThread/StopIoThread/ReleaseQueuesAndPools/TryPushCommand/TryPushSend/DrainReceive = **[Game]**（调用方）；IsIoAlive/ReadQueueDepth/ReadConnectionMirror/ReadReliabilityStats = **[Any]**（原子读/只读 POD）；tick 循环面（泵消费/打包/收发编排/状态机判定/镜像发布/事件发布）= **[Network]** internal（不对外暴露——编排权在本叶 tick）；
 - **ABI 稳定标记**：队列端点签名与满载结果枚举 = v1-frozen 语义承载（对外冻结面经 NW-3/NW-2 表达）；线程原语签名/池布局/镜像原子格式 = **internal（全叶 internal，非模块 ABI 面）**；
-- **错误码**：StartIoThread 失败 → Result Err（App 启动终止口径经 NW-8）；StopIoThread 超时 → 强制终止 + Warn（不静默）。
+- **错误码**：StartIoThread 失败 → Result Err（App 启动终止口径经 NW-8）；StopIoThread 超时 → 返回失败 + Warn（不静默）；线程退出证明唯一 = join 成功，超时处置归编排面（NW-8 关停段 → App §4.5 进程级终止兜底——2026-11-29 收口修订）。
 
 ---
 
@@ -175,7 +175,7 @@ AliveFlag           { 原子存活标志（[Network] 心跳写 / [Any] 读，R2/
 | 类别 | 用例 |
 |---|---|
 | 正常 | StartIoThread→tick 循环→StopIoThread 有界 join 全生命周期；命令队列消费与执行确认回流；状态机迁移判定→镜像发布→事件链（ Connecting→Connected / Dropped） |
-| 边界 | 队列恰满/恰满+1 端点行为（TryPush 失败/丢弃结果枚举正确）；join 超时恰值与超时强制终止路径；tick 恰好超时上界（THR-R08 有界性验证）；重组缓冲满 fragCount 重组不溢出（容量按 fragMax 上限核算验证） |
+| 边界 | 队列恰满/恰满+1 端点行为（TryPush 失败/丢弃结果枚举正确）；join 超时恰值与超时失败返回路径（编排面转进程级终止兜底——App §4.5 口径）；tick 恰好超时上界（THR-R08 有界性验证）；重组缓冲满 fragCount 重组不溢出（容量按 fragMax 上限核算验证） |
 | 异常 | **存活标志异常检出路径（不依赖 join 阻塞检出）→ 有界回收 → 全连接强制 Dropped + Fatal**；坏帧丢弃+计数隔离（不崩溃）；命令积压回流失败路径；关停时有待发可靠队列的尽力发送有界处理 |
 | 并发 | [Network]×Game 双线程队列压测（16 连接 × 10^6 消息零丢失（可靠）+ 零泄漏）；TryPushSend/DrainReceive 与 tick 泵消费并发无竞争（SPSC/MPSC 契约）；状态镜像 [Any] 读与 [Network] 迁移写并发可见性（原子发布口径）；IsIoAlive 原子读写并发；关停排空无残留 |
 | 合规 | **DEP-R10 扫描：零 ecs/scene/Renderer/业务对象符号（THR-R04 精神延伸扫描——收发面只见字节块，banned_edges 机读 + 人工审计双保险）；零 FRepLayout/ReplicationGraph/快照复制/属性同步对标符号 pattern 扫描（硬红线 §8 用例）**；[Network] 线程创建合规（THR-R06 allowed_dirs 含 src/network/ 机读核对——NW-1 路线①落定验证）；零 Job 提交符号扫描（NW-1 落定）；零平台符号/条件编译宏（经 NW-7 接缝核对）；零阻塞无超时 socket 等待（THR-R08 扫描）；零直接 new/delete（MEM-R01——池载体口径）；分配记账仅 Tag=Network（MemTag v1.2 合规扫描）；零业务回调注册位扫描 |

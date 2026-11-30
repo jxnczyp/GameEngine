@@ -330,7 +330,9 @@ EnsureClipLoaded → Asset Load<AudioClip>（异步，IO 线程解码，THR-R04�
 停产帧 → Audio::Shutdown()（App 装配逆序段）
   ├─ 停命令：Shutdown 后 Play/Update 调用 = 违规断言（工程错误不静默）
   ├─ 全部活跃 voice 快停（fadeOut=0）→ 命令入队（各调用点即时 TryPush，同一口径）→
-  │   有界等待 [Audio] 混音执行面消费完成（THR-R08：超时强制终止 + Fatal 日志，不无限等待）
+  │   有界等待 [Audio] 混音执行面消费完成（THR-R08：join 成功 = 线程退出唯一证明；
+  │     超时未确认退出 → Fatal 日志 + 进程级终止兜底 ProcessTerminate(3)（App §4.5），
+  │     不再继续关停序——2026-11-29 收口修订对齐 AU-7 v1.1 §2/§5）
   ├─ 停混音执行面（**AU-ARB-1 路线①已落定：自建专用混音线程 [Audio] 的关停序归模块
   │   lifecycle——join 有界超时，排空细节按 [Audio] 单线程设备回调驱动形态执行**）
   ├─ 关闭输出设备（Core 音频原语）

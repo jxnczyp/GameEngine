@@ -1,7 +1,7 @@
 # ED-A1 生命周期与装配（lifecycle）· 叶子精细设计
 
 > 上位文档：[split_L1.md](split_L1.md) §4.1 ED-A1（收口评审通过 2026-11-29）· [editor_module_detailed_design.md](../editor_module_detailed_design.md) v1.3 · [global_deps.md](../global_deps.md) v1.4
-> 叶子状态：v1.0 评审通过+冻结落卷（2026-11-29，批次 3）　预估业务 C++ 行数 ~300（≤500 ✅）
+> 叶子状态：v1.1 评审通过+冻结落卷（2026-11-29，批次 3；v1.1 = 2026-11-29 架构收口修订批——构建裁剪注记：GE_WITH_EDITOR=OFF 裁剪构建下本叶整体不在产物（零符号）、EditorInit 注册入口不登记、App 不链接 editor 目标；运行时隐藏 EditorSetVisible(false) 仅控制可见性与帧内工作；三配置口径权威 = editor_module_detailed_design.md §10。**用户直接授权修订批，待 guardian 事后复核**）　预估业务 C++ 行数 ~300（≤500 ✅）
 > **冻结落卷（2026-11-29，批次 3）**——叶子评审通过+叶内工单闭环（含仲裁 EDGZ-W1 决议落地，归档 BATCH3-WA-EDGZ-20261129.md），接口冻结，module-implementer 编码闸门开放
 > **硬红线扫描项（§8 逐项对应）**：①零 ImGui 符号叶（ImGui 触碰一律经 ED-A2 门面）；②ui 边界隔离：禁依赖 ui 模块任何符号；③不涉相机集义务（落位 ED-E1）；④CommandBuffer 入队/flush 点不落位本叶（唯一落位叶 = ED-B）；⑤Play 时序红线由 ED-C 落位，本叶仅 Tick 驱动不决策；⑥不涉 Physics→Renderer 符号。
 

@@ -8,7 +8,7 @@
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈280 行（**≤500 达标，零豁免**）
 > 依赖边核对：AU-7→AU-1/AU-2/AU-3/AU-4/AU-5/AU-6（split_L1 层内边集，六叶全集——模块唯一门面叶）+ 模块级 Core（EventBus/FrameTime/MemTag/Zone 原语）+ **Profiler（观测边打点调用——业务→Profiler 显式允许边，global_deps v1.4 `audio: [core, asset, profiler]` 一致，无需回填工单）**；Asset 符号零直连（经 AU-4 接缝），**零缺边零冲突**。
 > **编码时点约束（登记）**：Core §2.9 音频输出原语（AU-ARB-2）回填完成前本叶 Init/Shutdown 设备相关步不视为可编码（NW-ARB-4/IN-ARB-10 先例同构）。
-> 决议内化（工单包⑬）：AU-ARB-1=路线①（**§4.4 关停序唯一编排落位本叶**：停命令断言 → 全 voice 快停 → 调 AU-6 有界 join 原语（超时强制终止 + Fatal）→ 关设备 → clip 全量结算 → 释放预分配 → Tag=Audio 残留自检；创建权在 AU-6、本叶仅调其生命周期原语，零 spawn/join 直接符号）；AU-ARB-4=方案 C（**核账面落位本叶**：Shutdown 残留自检，Tag=Audio 统计非零 = Error 日志不阻塞退出；MemTag 合规扫描"仅 Tag=Audio"核账点）；命令入队 = 调用点即时 TryPush 单一口径（**Update 无批量入队暂存**——R2 P2-1，本叶 Update② 仅状态刷新与命令确认消费）；Init 失败 = **状态上报，模块不自裁**（App 裁量退出或降级；Null 后端全量 API 可用）；deviceName string_view 契约**取严者适用**（本叶 QueryAudioStats/事件载荷出口执行）；GetVoiceState 原子发布口径（翻转方写 = 本叶 Update① 执行）。
+> 决议内化（工单包⑬）：AU-ARB-1=路线①（**§4.4 关停序唯一编排落位本叶**：停命令断言 → 全 voice 快停 → 调 AU-6 有界 join 原语（超时强制终止 + Fatal——**2026-11-29 收口修订：该决议的"强制终止 + 继续关停序"处置已被取代为"join 成功 = 退出唯一证明，超时 → Fatal + 进程级终止兜底 ProcessTerminate(3)，不再继续关停序"，见本叶 v1.1 §2/§5；AU6-R4 原文保留作历史记录**）→ 关设备 → clip 全量结算 → 释放预分配 → Tag=Audio 残留自检；创建权在 AU-6、本叶仅调其生命周期原语，零 spawn/join 直接符号）；AU-ARB-4=方案 C（**核账面落位本叶**：Shutdown 残留自检，Tag=Audio 统计非零 = Error 日志不阻塞退出；MemTag 合规扫描"仅 Tag=Audio"核账点）；命令入队 = 调用点即时 TryPush 单一口径（**Update 无批量入队暂存**——R2 P2-1，本叶 Update② 仅状态刷新与命令确认消费）；Init 失败 = **状态上报，模块不自裁**（App 裁量退出或降级；Null 后端全量 API 可用）；deviceName string_view 契约**取严者适用**（本叶 QueryAudioStats/事件载荷出口执行）；GetVoiceState 原子发布口径（翻转方写 = 本叶 Update① 执行）。
 
 ---
 

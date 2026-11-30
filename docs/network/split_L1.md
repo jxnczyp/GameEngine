@@ -132,7 +132,7 @@ NW-8 → NW-7（后端就绪 / 关闭摘除）
 
 - **单一职责**：NW-1 路线①落定的 **[Network] 自建专用收发线程本体**——线程创建/启动/tick 循环（1/tickRateHz）/有界 join 关停/原子存活标志；跨线程通道实体所有权（每连接发送 SPSC / 每会话接收 MPSC / Game→收发面命令队列）；缓冲池载体（发送/接收帧缓冲 + 重组池）；每 tick 编排（泵发送 SPSC → 调 NW-6/NW-5 打包 → NW-7 send；NW-7 recv → NW-5 解帧 → NW-6 去重/重组推进 → 入接收 MPSC）；连接状态机**唯一权威**（迁移判定：心跳超时/握手终态/协议致命错）与只读镜像原子发布、ConnectionStateChanged 事件发布。
 - **职责边界**：
-  - 做：线程生命周期原语（创建权 = 宪法 v1.5 白名单成员，THR-R06 allowed_dirs `src/network/` 合规落点；join 有界超时 THR-R08，超时强制终止路径）、tick 循环排程与逐连接轮询分帧策略（internal，详设 §6 风险点②）、队列/池实体与预分配入口（供 NW-8 Init 调用，池载体唯一归属）、命令队列消费（Listen/Connect/Disconnect 执行确认回流）、状态机迁移判定与镜像原子发布 + 事件经 Core 总线发布（DEP-R09 单向）、ACK/重传统计回收面（rttMs/retransmitCount 供 NW-3 镜像）、异常帧隔离（校验失败丢弃 + 计数，连接粒度隔离不崩溃）、socket 操作超时上界执行（THR-R08 同源）；
+  - 做：线程生命周期原语（创建权 = 宪法 v1.5 白名单成员，THR-R06 allowed_dirs `src/network/` 合规落点；join 有界超时 THR-R08，join 成功 = 线程退出唯一证明；超时未确认退出 → Fatal + 进程级终止兜底（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订，NW-8 v1.1 口径））、tick 循环排程与逐连接轮询分帧策略（internal，详设 §6 风险点②）、队列/池实体与预分配入口（供 NW-8 Init 调用，池载体唯一归属）、命令队列消费（Listen/Connect/Disconnect 执行确认回流）、状态机迁移判定与镜像原子发布 + 事件经 Core 总线发布（DEP-R09 单向）、ACK/重传统计回收面（rttMs/retransmitCount 供 NW-3 镜像）、异常帧隔离（校验失败丢弃 + 计数，连接粒度隔离不崩溃）、socket 操作超时上界执行（THR-R08 同源）；
   - 不做：线格式编解码实现（调 NW-5）、可靠层状态机本体（调 NW-6）、socket/Loopback 具体收发实现（调 NW-7）、Game 侧 API（NW-2/NW-3）、Init/Shutdown 编排与 MemTag 核账（NW-8）、收发面触碰任何上层对象与业务回调（§3.4 结构性禁令——IO 产物一律经队列交 Game 消费，收发面只见字节块）。
 - **详设章节映射**：§4.2 [Network] 收发执行面块全部、§3.2 跨线程通道与状态镜像全部、§3.3 缓冲池载体、§4.3 异步路径 [Network] 侧、§4.4 关停序线程段位、§5 表收发面异常退出行、§6 预算表 [Network] CPU 行与风险点②③、§8 测试点"并发"类全部。
 - **依赖**：NW-1（帧类型/状态枚举/Config）、NW-5（打包/解帧调用）、NW-6（可靠层 tick 推进调用）、NW-7（后端收发调用）；模块级 Core（SPSCQueue/MPSCQueue/EventBus/PoolAllocator——**池分配记账 Tag=Network**）。

@@ -68,7 +68,9 @@ fn SpawnMixerThread(cfg: AudioConfig, devOpenResult: DeviceOpenOutcome) -> Resul
   //  设备打开结果（Null 后端/失败态）由 AU-7 传入，本线程按静音/正常模式分派
 fn RequestDrainAndJoin(timeoutMs: u32) -> DrainJoinOutcome
   // 调用 [Game]（AU-7 关停序）；置停机位 + 唤醒 [Audio] 排空命令队列 →
-  //  有界 join（THR-R08：超时 → 强制终止路径 + DrainJoinOutcome{Forced}，调用方
+  //  有界 join（THR-R08：超时 → 返回 DrainJoinOutcome{Forced}（放弃等待，**不 detach、
+  //    不宣称线程已退出**——2026-11-29 收口修订：退出唯一证明 = join 成功；Forced 后
+  //    Fatal 与进程级终止兜底由调用方编排面执行，App §4.5），调用方
   //  Fatal 日志——实现形态 = AU6-R4 候选）；正常路径返回 {Drained}
 fn SetPausedDeviceOutput(paused: bool) -> void
   // 调用 [Game]（AU-7 关停序前置快停联动面）；输出静音门（关停期间零输出）
@@ -114,7 +116,7 @@ fn OnDeviceChangedDetected(evt: CoreDeviceEvent) -> void
   设备回调（请求下一缓冲块）→ OnDeviceCallback → MixerPeriodTick：① DrainCommands 全部待处理命令（O(命令数)，voice 激活/终止/参数更新）→ ② 逐活跃 voice 调 AU-5 求值（PCM 只读 + 重采样 + 增益 + 空间化 + 求和）→ ③ MixPeriodFinalize（主音量 + 限幅）→ 写设备缓冲 → ④ underrun 计数 + mixLoadPct + 回写批量写（AU-3 PushWriteback）；
   **零额外延迟口径**：帧 N 提交命令于最近一个混音周期被消费（设备回调时点不定，与帧边界无绑定）；
 - **设备变更时序**：OnDeviceChangedDetected → 停止输出 → DeviceLost 重路由（默认 A 档：自动重路由系统默认设备，时点 = AU6-R2 混音周期边界统一处理）→ 成功：恢复输出 + 状态翻转回写（AU-7 Publish AudioDeviceChanged）；失败：静音运行（全量 API 可用）；
-- **关停（AU-7 §4.4 编排，本叶供原语）**：SetPausedDeviceOutput(true) → 全 voice 快停命令已由 AU-7 入队 → RequestDrainAndJoin（[Audio] 排空命令队列 → 有界 join；超时 → 强制终止 + 调用方 Fatal）→ 设备关闭（AU-7 经 Core 原语）；
+- **关停（AU-7 §4.4 编排，本叶供原语）**：SetPausedDeviceOutput(true) → 全 voice 快停命令已由 AU-7 入队 → RequestDrainAndJoin（[Audio] 排空命令队列 → 有界 join；**join 成功 = 线程退出唯一证明**；超时 → 返回 Forced 结果（不 detach）+ 调用方 Fatal → 编排面触发进程级终止兜底（App §4.5，2026-11-29 收口修订））→ 设备关闭（AU-7 经 Core 原语，仅 join 确认后）；
 - **销毁**：线程对象随 ReleaseAll 前置 join 终止消亡；无自有缓冲残留。
 
 ---
@@ -162,7 +164,7 @@ fn OnDeviceChangedDetected(evt: CoreDeviceEvent) -> void
 |---|---|
 | 正常 | Spawn→稳态周期→DrainAndJoin 全生命周期；命令消费分派正确性（激活/终止/参数更新落槽）；周期编排三步顺序对账（消费→求值→缓冲写入）；回写批量正确（终止事件/设备状态翻转）；MixComputeMs Zone 包裹一次周期一次 |
 | 边界 | mixBufferMs 极值配置；Null 后端静音模式（零输出 + 链路照常）；命令队列空周期（零消费快路径）；join 恰好超时临界；设备优先级配置失败路径 |
-| 异常 | DeviceLost 重路由（成功/失败两分支 + 状态翻转回写核对）；underrun 注入（静音填充 + 计数对账）；Spawn 失败 Result 上报；join 超时强制终止（Forced 路径 + Fatal 触达 AU-7）；回写满载丢弃/重推 |
+| 异常 | DeviceLost 重路由（成功/失败两分支 + 状态翻转回写核对）；underrun 注入（静音填充 + 计数对账）；Spawn 失败 Result 上报；join 超时 Forced 路径（Forced 返回 + Fatal 触达 AU-7 → 编排面进程级终止兜底——2026-11-29 收口修订口径）；回写满载丢弃/重推 |
 | 并发 | [Audio] 单线程执行白盒核对（周期外调用 = 断言）；与 AU-3 SPSC/MPSC 联测（10^6 命令零丢失 + 回写不丢不错序）；关停竞态（关停序中迟到命令/回调安全处理）；设备拔插 100 次并发压测（无崩溃 + 事件正确） |
 | 确定性 | 设备缓冲输出 golden 联测（同命令序列经本叶编排 → 与 AU-5 golden 逐位一致——编排零扰动核对） |
 | 性能 | 单周期 ≤2ms 回归（64 voice 满载）；underrun=0 长跑（30 分钟 @60fps）；稳态零分配探针（[Audio] 侧全路径） |
@@ -177,7 +179,7 @@ fn OnDeviceChangedDetected(evt: CoreDeviceEvent) -> void
 | AU6-R1 | 设备回调驱动机制实现形态 | A=[Audio] 线程阻塞于设备信号量/事件（Core 原语回调仅投递信号，混音执行恒在 [Audio] 上下文，当前）；B=混音直接在 Core 原语回调线程上下文执行（违反 [Audio] 角色口径——**随 AU-ARB-1 落定排除留档，非候选**）；C=轮询设备缓冲水位（自旋/休眠混合，延迟与 CPU 代价权衡） | AU-ARB-2 Core 回调线程归属待确认项（IN-ARB-10 先例同构）、THR-R06 口径 | 倾向 A（与 [Audio] 专用线程决议口径零歧义；Core 回调线程归属确认后 A 无需修订；C 仅在 A 信号机制平台缺陷时评估） |
 | AU6-R2 | 重路由执行时点 | A=混音周期边界统一处理（检测标志置位、下一周期切换设备，当前倾向）；B=检测即切（回调路径内即时重路由） | DeviceLost 路径、AU-ARB-8 策略面 | 倾向 A（单线程周期内闭合，无双路径竞态；静音窗口 ≤1 周期可接受；行为策略归属仍随 AU-ARB-8 裁决联动，不独立预设） |
 | AU6-R3 | underrun 输出填充策略 | A=静音填充（确定性 + 实现最简，当前倾向）；B=重复上一缓冲（听感连续性，但引入状态依赖，确定性对账复杂化） | underrun 红线、golden 对账 | 倾向 A（确定性优先；B 若听感验收驱动走 internal 演进 + golden 重跑） |
-| AU6-R4 | join 超时强制终止实现形态 | A=超时后放弃等待（detach + 停机位保证线程自行收敛 + Fatal 日志，当前倾向）；B=无强制终止（违 THR-R08 不无限等待，排除留档） | §4.4 关停序、AU-7 编排 | 倾向 A（线程强杀不安全为平台共识；A 在停机位 + 有界排空设计下收敛性可证，测试双分支覆盖） |
+| AU6-R4 | join 超时强制终止实现形态 | A=超时后放弃等待（detach + 停机位保证线程自行收敛 + Fatal 日志，当前倾向）；B=无强制终止（违 THR-R08 不无限等待，排除留档） | §4.4 关停序、AU-7 编排 | 倾向 A（线程强杀不安全为平台共识；A 在停机位 + 有界排空设计下收敛性可证，测试双分支覆盖）。**2026-11-29 收口修订注记：A 的 detach 部分被取代**——放弃等待（Forced 返回）保留，但不再 detach 宣称收敛；join 成功 = 退出唯一证明，Forced 后由编排面走进程级终止兜底（App §4.5）；本行原文保留作历史记录 |
 | AU6-R5 | mixLoadPct 统计口径 | A=最近单周期瞬时值（面板可解释性，当前倾向）；B=滑动 EMA（平滑但掩盖瞬时毛刺） | AudioStats 出口、告警线判定 | 倾向 A（告警线判定需要瞬时敏感值；EMA 可作 internal 附加统计后加，不改变契约面） |
 
 > 工单移交：AU6-R1~R5 由 engine-architecture-guardian 收集为叶子权衡工单。AU6-R2 与 AU-ARB-8（未决议）联动、AU6-R1 与 AU-ARB-2 Core 回调线程归属待确认项联动——两处倾向表述不构成对 AU-ARB-2/8 的预设结论。**编码时点约束**：AU-ARB-2 Core 原语回填完成前本叶与 AU-7 不视为可编码（NW-ARB-4/IN-ARB-10 先例同构）。
