@@ -1,6 +1,6 @@
 # Animation 叶子详设：AN-1 组件契约与播放原语（playback_primitives）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审（待 engine-architecture-guardian 叶子评审）**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §2.1 全部 / §2.5 错误码段 / §2.6 ABI 总表组件与签名行 / §3.1 / §3.4 第一条 · [Core](../core_module_detailed_design.md) §2.2（错误码分段登记表，0x000B Animation 段权威登记位置）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-1 行 + §2 层内依赖记法（AN-1 为契约底座，零层内出边）
 > 宪法锚点：ECS-R02（组件纯 POD）/ ECS-R05/R06 / API-R04/R05/R06 / THR-R01 / MEM-R01/R05 · MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，`mem_tag_enum` 第 12 值 = Animation）
@@ -14,6 +14,7 @@
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
 | — | 待评审 | 首版产出，提交 engine-architecture-guardian 叶子评审；§9 含新登记工单 AN-LEAF-1（waiting-arbitration 候选） |
+| guardian 叶子评审 | 评审通过 | 新模块第一批叶子评审（2026-11-29，归档 MODULE1-LEAF-RELEASE.md）：无硬违规，叶内 internal 权衡（AN1-2/AN1-3）放行；AN-LEAF-1 已判定=A（归档 AN-LEAF-1.md）——文档级回填 = 批处理 BP-3/BP-4（§9 改标 + 默认表述转正式口径，本批回填，未冻结落卷） |
 
 ---
 
@@ -99,8 +100,9 @@ type PlaybackInfo { playing: bool; normalizedT: f32; fading: bool; weightA: f32 
 fn Play(World&, Entity, clipGuid: Guid) -> Result<void>
   // [Game]；O(1) 状态翻转 + 待绑定 Guid 对记录；不触骨骼数据；
   // clip 资源结算（Retain）在同步点经 AN-2 → Asset SubmitRefDeltas 批量提交，本 API 无 IO 阻塞；
-  // clip 未 Ready → Result{ClipNotReady, 0x000B_0001}（就绪判定数据通路 = §9 AN-LEAF-1 工单，落定前
-  //   默认表述：就绪查询面由 AN-2 提供、经 AN-5 装配注入，本叶静态边集不变）；
+  // clip 未 Ready → Result{ClipNotReady, 0x000B_0001}（就绪判定数据通路 = AN-2.IsClipReady 经
+  //   AN-5 装配期注入 = 正式机制——AN-LEAF-1 已判定=A（2026-11-29，guardian 判定，归档 AN-LEAF-1.md），
+  //   本叶静态边集不变，见批处理 BP-3/BP-4）；
   // 实体无 AnimPlayerState → Result{PlayerNotFound, 0x000B_0003}；
   // 实体无效 → Result{EntityInvalid}（复用 Core 通用段）
 fn Stop(World&, Entity) -> Result<void>
@@ -152,7 +154,7 @@ fn GetPlaybackInfo(World&, Entity) -> PlaybackInfo
 ## 4. 关键时序流程
 
 - **类型供给时序（初始化期，[Game]）**：本叶仅提供三组件的类型描述与布局常量；组件类型全局注册（ECS-R06）、序列化钩子登记、采样系统注册均由 AN-5 编排调用（重名/ID 冲突 = App 启动终止，ECS §5 工程错误口径）。
-- **Play 调用时序（[Game] 帧内）**：调用方（Game 逻辑层）→ Play：校验实体/播放器组件（PlayerNotFound/EntityInvalid）→ 就绪判定（数据通路 = §9 AN-LEAF-1，落定前默认表述 = AN-2 就绪查询面注入）→ 未 Ready 返回 ClipNotReady（播放器态保持空闲，不排队）→ 翻转 AnimPlayerState（activeClipGuid/playing/待绑定 Guid 对）→ 返回 OK。**clip 结算延迟至同步点**：AN-2 在同步点经 Asset SubmitRefDeltas 批量提交 Retain。
+- **Play 调用时序（[Game] 帧内）**：调用方（Game 逻辑层）→ Play：校验实体/播放器组件（PlayerNotFound/EntityInvalid）→ 就绪判定（数据通路 = AN-2.IsClipReady 经 AN-5 装配期注入——AN-LEAF-1 已判定=A，装配期注入=正式机制）→ 未 Ready 返回 ClipNotReady（播放器态保持空闲，不排队）→ 翻转 AnimPlayerState（activeClipGuid/playing/待绑定 Guid 对）→ 返回 OK。**clip 结算延迟至同步点**：AN-2 在同步点经 Asset SubmitRefDeltas 批量提交 Retain。
 - **CrossFade 时序**：写入 fadeClipGuid + fadeDuration（weightA 保持当前值）→ AN-4 采样系统逐帧推进 fadeTimeSec/weightA（1→0 单调）→ 终态收敛（weightA=0，activeClipGuid=toClip，fadeClipGuid 清 Null）——状态翻转点事件发布归 AN-4。
 - **Stop 时序**：playing=false；姿态保持末帧（PoseOutput 不擦除）；Pinned 解除归 AN-2 结算链。
 - **每帧交界（与 AN-4）**：本叶只产/改播放器状态；AN-4 采样系统读 SkeletonRef+AnimPlayerState、写 PoseOutput（唯一写路径）；本叶与 AN-4 之间无调用（纯数据交界，经 ECS 组件）。
@@ -209,7 +211,7 @@ fn GetPlaybackInfo(World&, Entity) -> PlaybackInfo
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| AN-LEAF-1 | **【新登记，waiting-arbitration 候选】播放控制就绪判定数据通路冲突**：顶层详设 §4.3 要求 Play 在 clip Loading 期间同步返回 ClipNotReady，但 split_L1 §2 层内边集中 AN-1 为纯契约底座（零层内出边、Asset 符号零引用），AN-1 无就绪状态数据通路——详设契约与拆分边集存在结构性冲突，**不自行回填** | A=就绪查询面注入：AN-2 提供模块内就绪查询（IsClipReady 类只读面），AN-5 在 Init 装配期注入 AN-1（回调/函数对象面），静态层内边集不变（逻辑依赖经 AN-5 装配面登记留痕）；B=新增层内边 AN-1→AN-2（须修订 split_L1 §2 边集，随 split 工单重审）；C=Play 零就绪检查，ClipNotReady 改由 AN-4 采样链兜底产出（触碰顶层 §4.3 契约语义，须顶层详设修订） | AN-1/AN-2/AN-5 三叶接缝、顶层 §4.3 契约面、split_L1 边集 | 倾向 A（不改边集、保住顶层 §4.3 同步语义；B 触发 split 重审成本高；C 改契约面需顶层修订）。**属结构性冲突项，倾向仅供参考，结论待 guardian 仲裁** |
+| AN-LEAF-1 | **【已判定=A（2026-11-29，guardian 判定，归档 AN-LEAF-1.md）】判定结论：AN-5 装配期注入 AN-2.IsClipReady，层内边集零改动；注入机制选型（函数指针 vs 索引表等实现形态）维持 AN5-1 同族 internal 权衡，不升仲裁。**历史登记原文保留可追溯——播放控制就绪判定数据通路冲突：顶层详设 §4.3 要求 Play 在 clip Loading 期间同步返回 ClipNotReady，但 split_L1 §2 层内边集中 AN-1 为纯契约底座（零层内出边、Asset 符号零引用），AN-1 无就绪状态数据通路——详设契约与拆分边集存在结构性冲突 | **历史候选 A/B/C 原文保留**：A=就绪查询面注入：AN-2 提供模块内就绪查询（IsClipReady 类只读面），AN-5 在 Init 装配期注入 AN-1（回调/函数对象面），静态层内边集不变（逻辑依赖经 AN-5 装配面登记留痕）；B=新增层内边 AN-1→AN-2（须修订 split_L1 §2 边集，随 split 工单重审）；C=Play 零就绪检查，ClipNotReady 改由 AN-4 采样链兜底产出（触碰顶层 §4.3 契约语义，须顶层详设修订） | AN-1/AN-2/AN-5 三叶接缝、顶层 §4.3 契约面、split_L1 边集 | **已判定=A（批处理 BP-3，2026-11-29）**：B 违 DEP-R01（层内双向依赖环）排除；C 触顶层 §4.3 v1-frozen 契约面须 ARB-D06，排除（判定依据三条见归档 AN-LEAF-1.md §4） |
 | AN1-2 | PlaybackInfo 获取形态：组件直读聚合（当前，ECS Get 授权模型零拷贝）vs 独立快照结构返回 | A=直读聚合（零分配、零拷贝，与 E-ARB-5 授权模型一致）；B=快照结构（跨帧快照能力，超出现语义需求且引入一致性窗口） | 面板/调试消费方 | 倾向 A |
 | AN1-3 | 错误码 0x000B 子表常量定义位置：本叶契约头（当前）vs 集中至 Core 错误码头 | A=本叶定义（模块自治，Core §2.2 仅登记段）；B=Core 集中定义（单点，但 Core 需感知 Animation 具名错误，违依赖方向） | Core §2.2 段登记、AN-2/AN-4 消费 | 倾向 A（B 存在 Core→Animation 反向感知嫌疑，登记留档备查） |
 

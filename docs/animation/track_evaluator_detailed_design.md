@@ -1,6 +1,6 @@
 # Animation 叶子详设：AN-3 轨道求值与插值核心（track_evaluator）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审（待 engine-architecture-guardian 叶子评审）**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §2.4 全部（插值语义 v1-frozen）/ §2.6 ABI"轨道求值实现/混合权重曲线实现"internal 行 / §5 表骨骼集不匹配行（算法侧）/ §6 热点前二项与单实体求值预算 · [Math](../math_module_detailed_design.md) §5/quat 叶 §4（Slerp 短弧 v1-frozen 语义）/ §6（批量插值组织归调用方口径）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-3 行（纯函数面——无 ECS 无 Asset 无 Profiler；层内边 AN-4→AN-3 唯一消费方）
 > 宪法锚点：MEM-R01/R02/R05 / THR-R01（本叶无共享状态，天然无跨线程约束面）· MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，Tag=Animation 第 12 值——**本叶为模块仅有的两个分配点之一**：帧内求值临时）
@@ -14,6 +14,7 @@
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
 | — | 待评审 | 首版产出，提交 engine-architecture-guardian 叶子评审 |
+| guardian 叶子评审 | 评审通过 | 新模块第一批叶子评审（2026-11-29，归档 MODULE1-LEAF-RELEASE.md）：无硬违规，叶内 internal 权衡（AN3-1~AN3-4）全部放行；文档级缺口 = §1.3 依赖清单补登模块级 Core（FrameArena），归批处理 BP-1 回填（本批回填，未冻结落卷） |
 
 ---
 
@@ -38,7 +39,7 @@
 ### 1.3 允许依赖
 
 - 层内：AN-1（BoneLocalPose 等值类型消费；split_L1 边集 AN-3→AN-1）；
-- 模块级：Math（Quat Slerp 短弧 / Vec3 Lerp——单次插值原语由 Math 提供，**批量组织归本叶**调用方口径，Math quat 叶 §6）。
+- 模块级：Math（Quat Slerp 短弧 / Vec3 Lerp——单次插值原语由 Math 提供，**批量组织归本叶**调用方口径，Math quat 叶 §6）；**Core（FrameArena——本叶帧内求值临时唯一分配面，MEM-R02/R05 分配约束载体；global_deps v1.4 animation 允许集内，与 §1.4/§3/§6 已有分配面表述一致）**（批处理 BP-1，2026-11-29 补登——依赖清单遗漏登记，评审缺口回填）。
 
 ### 1.4 禁止依赖 / 禁止调用清单
 

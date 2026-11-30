@@ -12,6 +12,7 @@
 | R1 | **通过** | 顶层复合模块详设（批次最后一个模块，受人工执行令跳过 outline 直接产出），guardian R1 评审结论=**通过**；意见清单 = P2×4 + 建议项×3，全部转入 R2 修订核销（生成侧前置自查见文末"自查记录"） |
 | R2 | **修订完成（本轮）** | 逐条核销清单：**P2-1** NW-ARB-5 先例引述差异注记——§1.2/§4.2②/§9 ST-ARB-8 三处"NW-ARB-5 方案 A 放行先例同构"引述补注"放行 A 的前提是 B 被'违 Core 单帧 ≤1000 事件告警'排除（唯一可行方案放行），该排除依据不外溢至 streaming 低频批次事件场景"，ST-ARB-8 表内改标"同构 LC-ARB-4① 口径（两合规候选权衡），NW-ARB-5 仅支持 A 方向、其 B 排除依据不适用低频批次事件"（教训②：引用先例方向+适用域双一致）；**P2-2** 容量口径统一——预算基准改为 @满容量 4160 条目（queueCapacity 4096 + maxInFlight 64），§2.1/§6/§8 全文同步消除矛盾，压测验收补配置覆盖声明（1 万条目场景须 capacity≥16384 显式调容，或注明"1 万"指累计提交量）；**P2-3** ST-ARB-5 批处理范围增补附带项——pipeline_status streaming 行观测边漏记订正（[core, asset] → [core, asset, profiler]，LC 批次同构先例）；**P2-4** 头注宪法规则引用清单补 MEM-R07/ASSET-R01/API-R02；**建-1** §8 补 SetResidencyPolicy 生效路径正向用例（dispatchPerTick 覆盖生效断言、releaseOnCancel=true 时 Dispatched 取消后 Unload 意图提交断言）；**建-2** §1.3 "层级 L1" 括注加注"层级归属效力 = G-ARB-20261128-2 推荐留档口径（非人工已决议）"；**建-3** §4.2① 优先级更新/取消生效时点落名（调用即登记入结算队列、Update 结算点统一生效——与单写面一致）+ §8 用例可判定性联动。**时点约束：R2 核销完成前不进拆分派发**（本行七项核销完成即解除） |
 | R3 | 批次决议回填（module-designer 执行，2026-11-29） | 工单包 ⑪~⑲ 人工决议落定（归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md，宪法升 v1.5：MemTag v1.2 九新 Tag + THR-R06 三增补）：**ST-1=A（维持无边，服务注入承接）、ST-2=C（MemTag=Streaming，Core §2.3 v1.2）、ST-3=A（零专属线程 [Game] tick）、ST-4=A（Asset 类型擦除异步加载入口 + 流式分块入口增补——派发面可编码时点 = Asset 回填完成，Asset 详设 v1.3 已同日回填落账）、ST-8=A（轮询拉取主通道）**；正文落定值回填点位 = §1.2 双条目 / §1.3 App 边承接注记 / §3.1 派发回执形态与 MemTag 记账 / §4 头注与 §4.1/§4.2③/§4.3 / §5 降级表 / §6 预算表 / §8 合规扫描 / §9 五行状态改写；模块边界、DAG 边集、既有冻结签名零改动 |
+| 勘误 | ST-RE-R1（批处理，2026-11-29） | §2.5 dispatchPerTick 表述勘误（A 口径，guardian 批处理裁定，依据 guardian 评审报告 2026-11-29）：明确「0 恒非法（设置 0 → 0x0013_0005 具名失败）；『缺省沿用 StreamConfig』= 未调用 SetResidencyPolicy 的初始态沿用 StreamConfig 值」——字段注记与 SetResidencyPolicy 校验两处表述并存歧义消除（ST-6 叶 §9 ST-RE-R1 行同步改标已执行闭合）；模块边界、DAG 边集、既有冻结签名零改动 |
 
 ---
 
@@ -148,13 +149,17 @@ fn Cancel(StreamBatchHandle) -> ErrorCode          // [Game]；语义分层：Qu
 
 ```
 type ResidencyPolicy {                             // v1-evolving 字段集（只增）
-  u32 dispatchPerTick;         // 每帧派发预算覆盖（缺省沿用 StreamConfig）
+  u32 dispatchPerTick;         // 每帧派发预算覆盖（勘误 ST-RE-R1（批处理，2026-11-29），A 口径——
+                               //  0 恒非法：设置 0 → SetResidencyPolicy 返回 0x0013_0005 具名失败；
+                               //  「缺省沿用 StreamConfig」= 未调用 SetResidencyPolicy 的初始态
+                               //  沿用 StreamConfig 值——两处表述并存歧义消除）
   bool completeAsPinned;       // 完成即常驻建议面：派发时映射为 Asset LoadFlags Pinned
                                //  （ASSET-R03 常驻态——映射发生在派发调用点 [Game]）
   bool releaseOnCancel;        // Dispatched 态取消时是否提交 Unload 意图（默认 true，仅临时态）
 }
-fn SetResidencyPolicy(ResidencyPolicy) -> ErrorCode    // [Game]；参数非法（dispatchPerTick=0）
-                                                   //  → 0x0013_0005
+fn SetResidencyPolicy(ResidencyPolicy) -> ErrorCode    // [Game]；参数非法（dispatchPerTick=0——
+                                                   //  0 恒非法，ST-RE-R1 勘误口径，2026-11-29）
+                                                   //  → 0x0013_0005 具名失败
 划界声明：本面仅经 Asset 既有契约面意图（Load/Warmup/Unload/SetPinned 派发映射）影响驻留；
 **驱逐执行唯一权归 Asset LRU**（ASSET-R03/MEM-R07）；Streaming 零自持账本、零自建 LRU、
 零 Pinned 拒绝/冲突处置（Pinned 冲突处置 = Asset §5 既有面）；运行时解常驻禁令见 §1.2
@@ -392,3 +397,4 @@ App（装配，服务注入通道 = G-ARB-20261128-1 推荐方案 B 承载；**S
 - **零代码核查**：全文无 C++ 代码/shader/CMake（伪签名为 Core §2 记法约定的意图级描述）；无 error_segments 自行回填、无 DAG 边自行修改、无 Asset 登记表自行回填（ST-4 契约面增补由 Asset 侧详设落账）。
 - **R2 修订核销自查（2026-11-28，guardian R1 结论=通过）**：P2-1~P2-4 + 建-1~建-3 七项逐条核销（清单见 §0 R2 行），修订范围仅限意见覆盖面——模块边界、DAG 边集（Streaming→Core/Asset + Profiler 观测）、当时 ST-ARB-1/2/3/4/8 waiting-arbitration 口径（维持登记，不降级不升级）零触碰，无越界改动、无代码。
 - **R3 批次决议回填自查（2026-11-29，工单包 ⑪~⑲，归档 MODULE-BATCH-ARB11-19）**：ST-ARB-1/2/3/4/8 五项落定值回填（清单见 §0 R3 行），修订范围仅限决议覆盖面——模块边界、DAG 边集（Streaming→Core/Asset + Profiler 观测）、既有 v1-frozen 签名、§7 持久化零自有格式口径零触碰；ST-4 = Asset 侧增补裁决（Asset v1.3 §2.2 同日回填落账），本模块未自行增补任何 Asset 契约面、未虚构设施；无代码。
+- **ST-RE-R1 勘误自查（2026-11-29，guardian 批处理裁定）**：§2.5 dispatchPerTick 字段注记与 SetResidencyPolicy 校验注记两处按 A 口径勘误（0 恒非法 + 缺省 = 初始未设置态沿用 StreamConfig 值），消除两处表述并存歧义；v1-evolving 字段面零扩张（A 口径零字段面变更）、既有冻结面零触碰；ST-6 叶 §9 ST-RE-R1 行同步改标已执行闭合。

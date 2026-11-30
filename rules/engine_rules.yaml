@@ -76,6 +76,23 @@ banned_edges:
   #   机读校验不再误报
   # 人工规则 4（行为边界）：streaming 仅负责资源流式加载，不介入渲染、动画播放逻辑（无独立边禁令，评审/ARB 口径）
 
+# ============ 错误码分段登记（Core 详设 §2.2 错误码分段登记表机读镜像）============
+# 新建节依据：撞号回填合并执行单（NV-ARB-6 ∪ LC-ARB-6 ∪ ST-ARB-5，含既往 0x000B~0x000E 各段
+# 批处理 AN-ARB-8/IN-ARB-4/AU-ARB-5/UI-ARB-5/NW-ARB-8/PF-ARB-5）——合并执行单 2026-11-29，
+# guardian 批处理裁定（依据 guardian 评审报告 2026-11-29）；AN-ARB-8 执行注记先例口径
+# 「先建键再登记」，本节九段键先建；权威登记表 = docs/core_module_detailed_design.md §2.2
+#（各段详设子表权威 = 各模块详设 §2.x 段子表；各段语义一句话与 Core §2.2 逐字镜像）
+error_segments:
+  0x000B: {module: Animation,    note: 动画采样/骨骼姿势/混合域错误（姿势上限/采样失败类）}
+  0x000C: {module: Input,        note: 输入设备/绑定映射域错误（设备不可用/绑定失效类）}
+  0x000D: {module: Audio,        note: 音频设备/混音/资源解码域错误（DeviceLost/MixerFail 类）}
+  0x000E: {module: UI,           note: UI 图形资源未就绪/样式度量不匹配/元素未找到（GraphicNotReady/StyleResourceMismatch/ElementNotFound）}
+  0x000F: {module: Network,      note: socket/监听/帧收发域错误（ListenFailed 等）}
+  0x0010: {module: Profiler,     note: 导出失败/关断态请求/Zone 注册冲突/并发导出冲突（0001~0004）}
+  0x0011: {module: Navigation,   note: 导航查询/烘焙/存储域错误（PathNotFound/OutOfRange 等）}
+  0x0012: {module: Localization, note: 本地化表回退链/表槽位耗尽域错误（TextNotFound/TableSlotExhausted 等）}
+  0x0013: {module: Streaming,    note: 流式请求非法/队列容量/批次句柄/策略非法（RequestInvalid 等 0001~0005）}
+
 # ============ 符号边界扫描（DEP-R03~R08）============
 symbol_bans:
   - rule_id: DEP-R04
@@ -94,7 +111,7 @@ symbol_bans:
     allowed_dirs: ["src/physics/"]
     # ---- 2026-11-28 注记（工单包⑩ W-2 已决议·路线②，world 详设 v1.1 回填）----
     # 模块内加严：JPH:: 符号扫描限 6 白名单叶（world/shape_build/body_registry/body_sync/stepper/query），
-    # 非全 src/physics/（见 docs/physics/split_L1.md §1.3/§5）。机读双向校验落位：
+    # 非 全 src/physics/（见 docs/physics/split_L1.md §1.3/§5）。机读双向校验落位：
     # ① JPH:: 符号扫描限 6 白名单叶（其余 5 叶 contracts/writeback/events/stats/facade 零 JPH:: 命中）；
     # ② JoltPassport 持有者名单核对（名单=world/shape_build/body_registry/body_sync/stepper/query；
     #    world 叶为唯一签发点且自身访问形态维持直持不经 Passport；Passport 禁出 6 叶集，
@@ -118,6 +135,16 @@ symbol_bans:
     # ARB-D06 修订（人工决议 APP-DEP-R03-1，2026-11-28）：增补 App 平台入口，限定仅此单目录，不得泛化
     allowed_dirs: ["src/core/platform/", "src/rahi/backends/", "src/app/platform_entry/"]
     note: src/app/platform_entry/ 为分平台编译单元（每平台一个 main_*.cpp，构建系统按平台选择性编译），源码内零平台宏
+  # ---- DEP-R10 机读条目增补（第二批叶子评审 P2-2 增补，2026-11-29，依据 guardian 评审报告 2026-11-29）----
+  # 边禁令见 banned_edges DEP-R10 行；本条为 pattern 扫描面增补（docs/network/ 各叶 §8 合规用例
+  # 所述「FRepLayout/ReplicationGraph/快照复制/属性同步对标符号 pattern 扫描」自此机读可执行）；
+  # 扫描对象 = UE 复制层对标符号/表述，src/network/ 全域禁命中
+  - rule_id: DEP-R10
+    check_type: pattern
+    what: ue_replication_layer_ban
+    patterns: ["FRepLayout", "ReplicationGraph", "FRepMovement", "snapshot replication"]
+    allowed_dirs: []
+    note: 网络不做内置网络快照/自动复制——UE 复制层对标符号/表述全域禁命中（与 banned_edges DEP-R10 边禁令互补，schema 同 DEP-R03 pattern 条目风格）
 
 # ============ 授权 API 名单（API-R01 定性 + DEP-R04/GPU-R03 授权点的 [AUTO] 校验入口）============
 authorization_lists:

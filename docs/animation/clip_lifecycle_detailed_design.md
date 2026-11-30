@@ -1,6 +1,6 @@
 # Animation 叶子详设：AN-2 资源消费与句柄结算（clip_lifecycle）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审（待 engine-architecture-guardian 叶子评审）**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §2.3 全部 / §4.3 异步路径 / §3.2 资源所有权 / §3.4 禁持条款第二条 / §5 表 clip 四行 · [Asset](../asset_module_detailed_design.md) §2.5（SubmitRefDeltas）/ §3.1（Record/禁持条款）/ §8（Retain/Release 守恒）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-2 行（Asset **唯一接缝叶**——其余四叶 Asset 符号零引用）
 > 宪法锚点：ASSET-R01/R02/R03/R05/R06 / API-R04/R06 / THR-R01/R04 / MEM-R01/R04/R05 · MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，Tag=Animation 第 12 值）
@@ -14,6 +14,7 @@
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
 | — | 待评审 | 首版产出，提交 engine-architecture-guardian 叶子评审；§9 含 AN-LEAF-1 关联落位引用（就绪查询面提供方） |
+| guardian 叶子评审 | 评审通过 | 新模块第一批叶子评审（2026-11-29，归档 MODULE1-LEAF-RELEASE.md）：无硬违规，叶内 internal 权衡（AN2-2~AN2-4）放行；AN-LEAF-1 已判定=A（归档 AN-LEAF-1.md）；文档级缺口 = SyncSettle 驱动编排点显式落位 + §9 改标，归批处理 BP-2/BP-3/BP-4 回填（本批回填，未冻结落卷） |
 
 ---
 
@@ -33,7 +34,7 @@
   - ClipNotReady / 加载 Failed / 句柄失效三降级路径的 DEBUG 计数与视图兜底（绑定姿态视图）；
   - 实体销毁时 Pinned 漏项帧末对账（Retain/Release 守恒，Asset §8 联测口径）；
   - 热重载代际感知（ASSET-R05：句柄不变只换内容版本，采样侧经代际/版本感知自动取新内容，无契约动作）；
-  - 就绪查询面（IsClipReady 类模块内只读面）——供 AN-1 播放原语就绪判定消费（数据通路 = §9 AN-LEAF-1 工单，落定前默认表述 = 经 AN-5 装配注入 AN-1，本叶静态边集不变）；
+  - 就绪查询面（IsClipReady 类模块内只读面）——供 AN-1 播放原语就绪判定消费（数据通路 = 经 AN-5 装配期注入 AN-1——AN-LEAF-1 已判定=A（2026-11-29，guardian 判定，归档 AN-LEAF-1.md），装配期注入=正式机制，本叶静态边集不变）；
   - AN-ARB-2 未决项登记面：骨骼定义资源默认表述 = 并入 .kanim 子格式扩展字段（不改 Asset 登记表 schemaId 集）。
 - **不做**：轨道数据解析/寻轨/插值（AN-3，本叶只交付只读视图值）；播放状态翻转（AN-1）；采样期 Zone 打点（AN-4）；Asset LRU 驱逐决策（驱逐权归 Asset evictor，本叶无驱逐决策权，仅 Unpin）；组件注册/序列化钩子（AN-5）。
 
@@ -70,7 +71,8 @@ fn ReleaseClip(World&, Entity, clipGuid: Guid) -> Result<void>
   // 未加载的 clipGuid → Result{NotFound}（Core 通用段，幂等释放不崩溃）
 fn IsClipReady(clipGuid: Guid) -> bool
   // [Any]；只读就绪查询面（LoadState==Ready 判定，零锁原子读，O(1)）；
-  // 消费方 = AN-1 播放原语就绪判定（数据通路 = §9 AN-LEAF-1 工单，落定前默认表述 = 经 AN-5 装配注入）；
+  // 消费方 = AN-1 播放原语就绪判定（数据通路 = 经 AN-5 装配期注入——AN-LEAF-1 已判定=A（2026-11-29，
+  //   guardian 判定，归档 AN-LEAF-1.md），装配期注入=正式机制，见批处理 BP-3/BP-4）；
   // 模块内消费面，非跨模块公开 API
 
 // ── 模块内消费面（AN-4 采样链 / AN-5 关停链专用）──
@@ -84,6 +86,9 @@ fn AcquireBindPoseView(skeletonGuid: Guid) -> BindPoseView?
   // AN-ARB-2 落定前默认表述：随 .kanim 子格式扩展字段交付，本叶经同一 Asset 接缝取视图
 fn SyncSettle(frameIndex) -> Result<void>
   // [Game]（同步点执行：S1/S2 CommandBuffer flush 段，ECS §4.2 权威流水线口径）；
+  // 驱动编排点显式落位（批处理 BP-2，2026-11-29）：调用方 = AN-5 模块生命周期编排 Update③
+  //   （每帧编排第③项，S1/S2 flush 段驱动调用本 API）+ 关停前检查点（最后一次 SyncSettle
+  //   清空待结算队列）；
   // 本帧累计的 Retain/Release/Unpin 批量提交 Asset SubmitRefDeltas（同帧合并由 Asset 侧保证）；
   // 稳态零分配（结算批量缓冲 = FrameArena 线性分配或复用 Asset 结算池，分配记账 Tag=Animation）
 fn FrameEndReconcile() -> ReconcileReport
@@ -116,7 +121,7 @@ fn FrameEndReconcile() -> ReconcileReport
 
 - **初始化（[Game]，被 AN-5 编排）**：本叶无独立初始化面（就绪查询面注入 AN-1 的装配动作由 AN-5 编排，§9 AN-LEAF-1）；结算队列为帧内临时，无长生命周期构造。
 - **异步加载时序（顶层 §4.3 全量落位）**：EnsureClipLoaded → Asset `Load<AnimationClip>(guid, Pinned)`（异步，IO 线程解码，THR-R04：IO 产物经队列交主线程装配）→ LoadState=Loading 期间 IsClipReady=false（Play 请求在 AN-1 得 Result{ClipNotReady}，播放器态保持空闲，不排队自动接续）→ Ready（AssetLoaded 事件经 Core 总线，Game 同步点消费；本叶帧末对账纳入 Pinned 登记）→ IsClipReady=true → Play 可成功 → Failed（原因链经 Asset GetFailure 查询，API-R04 显式失败终态）→ 播放器保持空闲 + DEBUG 告警计数（依赖传播链由 Asset 保证）。
-- **同步点结算时序**：帧内 Ensure/Play/Release 产生的 Retain/Release/Unpin 记入待结算队列 → S1/S2 同步点 flush 段 SyncSettle 批量提交 Asset SubmitRefDeltas → 队列清空。
+- **同步点结算时序**：帧内 Ensure/Play/Release 产生的 Retain/Release/Unpin 记入待结算队列 → **AN-5 模块生命周期编排 Update③（每帧编排第③项）** 在 S1/S2 同步点 flush 段驱动本叶 SyncSettle 批量提交 Asset SubmitRefDeltas → 队列清空；关停前检查点由 AN-5 编排最后一次 SyncSettle 清空待结算队列（驱动编排点显式落位 = 批处理 BP-2，2026-11-29）。
 - **采样链视图供给时序**（AN-4 调用，PreRender 阶段 S2 后）：AcquireTrackView（代际校验）→ 失效 → 空可选值（AN-4 本帧绑定姿态回退 + skippedSamples 计数）；有效 → TrackView 交付 AN-3 求值。
 - **帧末对账时序**：FrameEndReconcile 差集对账 → 漏项补偿 Unpin + 结算 → DEBUG 计数上报。
 - **热重载时序**：句柄不变、内容版本递增（Asset 侧重走管线）→ 本叶无契约动作；下次 AcquireTrackView 经代际/版本感知自动取新内容。
@@ -180,7 +185,7 @@ fn FrameEndReconcile() -> ReconcileReport
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| （关联）AN-LEAF-1 | 就绪查询面提供方落位：本叶为 IsClipReady 的数据权威（LoadState 观测）；消费注入方式（AN-5 装配注入 vs 层内新边 AN-1→AN-2）见 AN-1 §9 工单主登记，本叶不重复裁决 | 同 AN-1 §9 A/B/C | AN-1/AN-2/AN-5 接缝 | 随 AN-LEAF-1 主登记 |
+| （关联）AN-LEAF-1 | 就绪查询面提供方落位：本叶为 IsClipReady 的数据权威（LoadState 观测）——**已判定=A（2026-11-29，guardian 判定，归档 AN-LEAF-1.md）：消费注入方式 = AN-5 装配期注入（正式机制），本叶静态边集不变；注入机制选型维持 AN5-1 同族 internal 权衡**（批处理 BP-3，2026-11-29）；本叶不重复裁决 | **历史候选原文保留于 AN-1 §9 主登记（可追溯）**：A=AN-5 装配期注入（放行，正式机制）；B=层内新边 AN-1→AN-2（违 DEP-R01 层内双向依赖环，排除）；C=AN-4 采样链兜底产出 ClipNotReady（触顶层 §4.3 v1-frozen 契约面须 ARB-D06，排除） | AN-1/AN-2/AN-5 接缝 | 已判定=A |
 | AN2-2 | SkeletonMismatch 校验抛出点：EnsureClipLoaded 后置校验（加载完成即校验，错误前置）vs 首帧采样前校验（延迟到消费点） | A=加载完成后置校验（错误前置，播放前可感知；代价=Ready 事件路径多一次骨骼集比对）；B=首帧采样前校验（零额外加载期开销；代价=错误延迟到采样链，AN-4 降级路径承担） | AN-1 错误码消费面、AN-4 降级编排、0x000B_0002 语义归属 | 倾向 A（错误前置，播放控制契约可同步表达；比对为 O(骨骼集) 低频一次性） |
 | AN2-3 | Unpin 提交时机：Stop/Release 即登记、同步点批量提交（当前）vs 帧末统一 Unpin（防同帧 Stop→Play 抖动重复结算） | A=同步点批量（结算及时，Asset 计数窗口精确）；B=帧末统一（同帧重播零重复结算，但 Unpin 延迟扩大驱逐竞态窗口） | Asset RefDelta 结算、LRU 驱逐竞态窗口、§5 降级表 | 倾向 A（结算及时性优先；同帧抖动为低频路径，B 留作压测暴露结算风暴时演进项） |
 | AN2-4 | FrameEndReconcile 对账数据源：遍历 World 查询激活播放器组件集（当前，无自有状态）vs 本叶维护播放中 clip 登记表（差集对账更快，但引入状态同步问题） | A=World 遍历（零自有状态、零漂移风险；代价=帧末遍历成本 O(激活播放器数)）；B=登记表（对账 O(1) 差集；代价=双源真值漂移风险） | 帧末路径、守恒对账正确性 | 倾向 A（正确性优先；激活播放器规模内遍历成本可接受） |

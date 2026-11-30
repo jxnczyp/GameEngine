@@ -1,6 +1,6 @@
 # Animation 叶子详设：AN-5 模块生命周期与观测（module_lifecycle）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审（待 engine-architecture-guardian 叶子评审）**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §4.1 初始化全部 / §4.4 关停全部（THR-R09 段位）/ §2.5 观测与错误码段口径 / §3.1 MemTag 落位 / §7 序列化规则 / §8 测试点"合规"类 · [ECS](../ecs_module_detailed_design.md) §5（工程错误）/ §7（ComponentSerializerHooks 契约）· [Core](../core_module_detailed_design.md) §2.10（Zone 登记）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-5 行（**唯一 Init/Shutdown 入口**；层内边 AN-5→AN-1/AN-2/AN-4）
 > 宪法锚点：ECS-R06（全局注册）/ ECS-R05 / THR-R01/R08/R09 / API-R04 / MEM-R01/R05 / 06 §3（Zone 口径）· MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，Tag=Animation 第 12 值——**本叶为零分配面，承担 Tag=Animation 核账执行点**）
@@ -14,6 +14,7 @@
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
 | — | 待评审 | 首版产出，提交 engine-architecture-guardian 叶子评审；§9 含 AN-LEAF-1 装配注入落位引用 |
+| guardian 叶子评审 | 评审通过 | 新模块第一批叶子评审（2026-11-29，归档 MODULE1-LEAF-RELEASE.md）：无硬违规，叶内 internal 权衡（AN5-1~AN5-4）放行；AN-LEAF-1 已判定=A（归档 AN-LEAF-1.md）；文档级缺口 = AN-2.SyncSettle 驱动编排点对齐注记 + §9 改标，归批处理 BP-2/BP-3/BP-4 回填（本批回填，未冻结落卷） |
 
 ---
 
@@ -21,7 +22,7 @@
 
 ### 1.1 单一职责
 
-模块**唯一 Init/Shutdown 入口**与观测统计面：三组件类型注册、采样系统注册转发、序列化钩子登记（提供给 Scene）、Profiler Zone 登记、关停序列（停产帧全停 + Pinned 逐一释放 + 有界超时）、QueryAnimationStats/AnimationStats 聚合、MemTag=Animation 记账核账面、事件总线发布面持有确认、AN-1 就绪查询面装配注入（AN-LEAF-1 落定前默认表述）。
+模块**唯一 Init/Shutdown 入口**与观测统计面：三组件类型注册、采样系统注册转发、序列化钩子登记（提供给 Scene）、Profiler Zone 登记、关停序列（停产帧全停 + Pinned 逐一释放 + 有界超时）、QueryAnimationStats/AnimationStats 聚合、MemTag=Animation 记账核账面、事件总线发布面持有确认、AN-1 就绪查询面装配注入（AN-LEAF-1 已判定=A——装配期注入=正式机制）。
 
 ### 1.2 做什么 / 不做什么
 
@@ -31,12 +32,12 @@
     - 转发 RegisterAnimationSystems（AN-4 面；ECS-R05 校验失败 = 启动失败）；
     - ComponentSerializerHooks 三组件登记提供给 Scene（Scene 遍历序列化，ECS §7 契约；**PoseOutput 不序列化**——每帧派生数据，登记即标注跳过）；
     - Profiler Zone 登记：SampleMs/BlendMs 两 Zone（低侵入打点；Zone 标识供给 AN-4 调用面；调用归属 = Animation→Profiler 观测边）；
-    - AN-1 就绪查询面装配注入（AN-2.IsClipReady → AN-1 播放原语就绪判定——数据通路 = §9 AN-LEAF-1 工单，落定前本项为本叶默认装配职责）；
+    - AN-1 就绪查询面装配注入（AN-2.IsClipReady → AN-1 播放原语就绪判定——数据通路 = AN-LEAF-1 已判定=A（2026-11-29，guardian 判定，归档 AN-LEAF-1.md），装配期注入=正式机制，本项为本叶正式装配职责）；
     - 事件总线发布面持有确认（AnimationClipFinished 发布通道就绪性校验）；
     - 无资源加载、无 GPU 依赖（顶层 §4.1 口径）。
   - **关停（[Game]，THR-R09 段位）**：停产帧最后一次 RunSystems 完成后 → 全部激活播放器 Stop（AN-1 原语）→ Pinned clip 逐一 ReleaseClip（调 AN-2，Unpin + 结算；**资源销毁权归 Asset evictor**——本模块对 Asset 管辖句柄无 Destroy 权，防双重销毁）→ 有界超时（THR-R08）→ 组件注销随 World 析构（模块逆序析构段）→ 无自有帧尾安全队列依赖（无 GPU 资源）。
   - **观测**：QueryAnimationStats/AnimationStats 聚合（[Any] 只读，性能面板数据源；本叶聚合 AN-4 采集数据源——拆分口径见 §9 AN4-4 关联）；MemTag=Animation 核账面（模块自有分配面面板口径核账：AN-3/AN-4 FrameArena 临时为预期仅有的两个分配点）；错误码 0x000B 段登记口径确认（权威位置 = Core §2.2，回填批处理 = AN-ARB-8）。
-- **不做**：每帧任何动作（帧内逻辑全部在 AN-4——本叶无每帧路径）；播放/采样/结算业务实现（AN-1/AN-4/AN-2）；根运动（预留位在 AN-1，本叶零注册零实现）；组件序列化**格式**定义（字段清单登记归本叶，schemaId 沿用 Scene 0x0003，格式归 Scene）；0x000B 段登记表本体维护（Core §2.2 权威，AN-ARB-8 批处理项非本叶产出）。
+- **不做**：每帧任何动作（帧内逻辑全部在 AN-4——本叶无每帧路径；AN-2.SyncSettle 编排驱动调用除外，见 §4 BP-2 落位注记）；播放/采样/结算业务实现（AN-1/AN-4/AN-2）；根运动（预留位在 AN-1，本叶零注册零实现）；组件序列化**格式**定义（字段清单登记归本叶，schemaId 沿用 Scene 0x0003，格式归 Scene）；0x000B 段登记表本体维护（Core §2.2 权威，AN-ARB-8 批处理项非本叶产出）。
 
 ### 1.3 允许依赖
 
@@ -71,7 +72,7 @@ fn Init(config: AnimationConfig) -> Result<void>
   //   → 转发 RegisterAnimationSystems（AN-4；ECS-R05 校验失败 = 启动失败）
   //   → ComponentSerializerHooks 三组件登记（PoseOutput 标注不序列化）
   //   → Zone 登记（SampleMs/BlendMs 两 Zone，Animation→Profiler 观测边）
-  //   → AN-1 就绪查询面装配注入（AN-LEAF-1 落定前默认表述）
+  //   → AN-1 就绪查询面装配注入（AN-LEAF-1 已判定=A——装配期注入=正式机制）
   //   → 事件总线发布面持有确认 → Result<void>；
   // 任一登记失败 → 原子回滚已登记项 + 失败原因链（API-R04 不静默）
 fn Shutdown() -> Result<void>
@@ -118,10 +119,10 @@ fn QueryAnimationStats() -> AnimationStats
     ├─ RegisterAnimationSystems()（AN-4 转发；读写集漏声明 = 启动失败）
     ├─ 序列化钩子登记：三组件 ComponentSerializerHooks 提供给 Scene（PoseOutput 不序列化）
     ├─ Profiler Zone 登记：SampleMs/BlendMs 两 Zone（观测边）
-    ├─ AN-1 就绪查询面装配注入（AN-LEAF-1 默认表述）
+    ├─ AN-1 就绪查询面装配注入（AN-LEAF-1 已判定=A——装配期注入=正式机制）
     └─ 返回 Result<void>；预算 <50ms
   ```
-- **每帧（零参与）**：本叶不在帧内执行任何动作；帧内权威流水线（ECS §4.2）由 AN-4 在 PreRender（S2 后）承担。
+- **每帧（零业务参与）**：本叶不在帧内执行任何帧内业务动作；帧内权威流水线（ECS §4.2）由 AN-4 在 PreRender（S2 后）承担。**编排驱动落位注记（批处理 BP-2，2026-11-29）**：AN-2.SyncSettle 的驱动调用点落位本叶模块生命周期编排——Update③（每帧编排第③项：S1/S2 CommandBuffer flush 段驱动调用）+ 关停前检查点（最后一次 SyncSettle 清空待结算队列）；编排驱动调用 ≠ 帧内业务实现（结算实现归 AN-2，本叶仅驱动）。
 - **异步路径（clip 加载）**：归 AN-2（§4.3）；本叶仅在 Init 完成发布面/就绪面装配，使异步链路可用。
 - **关停（顶层 §4.4 全量落位，THR-R09 段位）**：
   ```
@@ -191,7 +192,7 @@ fn QueryAnimationStats() -> AnimationStats
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| （关联）AN-LEAF-1 | AN-1 就绪查询面装配注入落位：本叶为装配执行点（Init 期把 AN-2.IsClipReady 注入 AN-1）——注入机制选型（函数指针 vs 索引表 vs 层内新边）见 AN-1 §9 工单主登记，本叶不重复裁决 | 同 AN-1 §9 A/B/C | AN-1/AN-2/AN-5 三叶接缝 | 随 AN-LEAF-1 主登记 |
+| （关联）AN-LEAF-1 | AN-1 就绪查询面装配注入落位：本叶为装配执行点（Init 期把 AN-2.IsClipReady 注入 AN-1）——**已判定=A（2026-11-29，guardian 判定，归档 AN-LEAF-1.md）：装配期注入=正式机制；注入机制选型（函数指针 vs 索引表等实现形态）维持 AN5-1 同族 internal 权衡，不升仲裁**（批处理 BP-3，2026-11-29）；本叶不重复裁决 | **历史候选原文保留于 AN-1 §9 主登记（可追溯）**：A=AN-5 装配期注入（放行，正式机制）；B=层内新边 AN-1→AN-2（违 DEP-R01 层内双向依赖环，排除）；C=AN-4 采样链兜底产出 ClipNotReady（触顶层 §4.3 v1-frozen 契约面须 ARB-D06，排除） | AN-1/AN-2/AN-5 三叶接缝 | 已判定=A |
 | AN5-1 | AnimationConfig 形态：单结构体入参（当前）vs 无参 Init（配置全走 EngineConfig 全局面） | A=单结构体（模块自治配置面，v1-evolving 只增；maxPoseBones 表达位明确）；B=无参（全局单点配置，但模块配置语义稀释进全局面） | App 装配面、AN-1 载体常量联动 | 倾向 A（模块自治；B 留作配置项膨胀至全局统一管理时的演进项） |
 | AN5-2 | MemTag 核账方式：面板聚合读面（当前，核账数据出口 = MemTag 速率表零本叶状态）vs 本叶自持分配计数器 | A=面板聚合（零自有状态、零漂移；核账真相源 = 内存子系统面板）；B=自持计数器（本叶可控，但引入双源真值漂移风险） | §5/§8 核账用例、内存面板 | 倾向 A（真相源单点原则；B 登记留档） |
 | AN5-3 | 关停超时阈值默认值：固定常量（当前，THR-R08 有界）vs AnimationConfig 可配项 | A=固定常量（关停为低频路径，简单可预期）；B=可配（灵活，代价=配置面膨胀 + 极端配置保护需求） | THR-R08、AnimationConfig 面 | 倾向 A（B 留作长跑场景暴露超时误杀时演进项） |

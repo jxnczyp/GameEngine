@@ -15,6 +15,7 @@
 | 回填 | 宪法 v1.5 | 工单包 ⑪~⑲ 决议落地（2026-11-29）：§1.2 线程创建权封闭面修订（登记归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md） |
 | 回填 | 签名级增补 | 工单包 ⑪~⑲ 决议回填缺口（2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）：§2.3 MemTag 权威定义 v1.1→v1.2（九新 Tag 增补，枚举 20 值）+ §2.9 增补网络原语组（NW-4）与统一 IO 投递通道（PF-9 ②，§1.2 划界注记同步）；均为签名级增补，不改既有冻结签名、不触碰模块边界与 DAG 边集 |
 | 回填 | W-A2 决议回填 | 批次 3 人工仲裁决议回填（2026-11-29，归档 docs/arbitration_records/BATCH3-WA-EDGZ-20261129.md）：错误码登记位 §2.2 的 0x0005 段增补具名码 **NotChunked = 0x0005_0009**（编号分配落定占用）——各模块文档口径所称「Core §7 错误码登记表」即本节错误码编号分段登记位。登记级增补，不改既有登记条目、不触碰模块边界与 DAG 边集 |
+| 回填 | 错误码分段登记 | 撞号回填合并执行单（NV-ARB-6 ∪ LC-ARB-6 ∪ ST-ARB-5，含既往 0x000B~0x000E 各段批处理：AN-ARB-8/IN-ARB-4/AU-ARB-5/UI-ARB-5/NW-ARB-8/PF-ARB-5）——§2.2 分段登记表登记 0x000B~0x0013 九段（合并执行单 2026-11-29，guardian 批处理裁定，依据 guardian 评审报告 2026-11-29）；机读镜像 = rules/engine_rules.yaml error_segments 节同批新建；登记级增补，不改既有登记条目、不触碰模块边界与 DAG 边集 |
 
 ---
 
@@ -90,6 +91,15 @@ type ErrorCode = u32                       // 0 = OK
   0x0008_xxxx  Scene
   0x0009_xxxx  Editor
   0x000A_xxxx  App
+  0x000B_xxxx  Animation （动画采样/骨骼姿势/混合域错误——姿势上限/采样失败类；AN-ARB-8 批处理）
+  0x000C_xxxx  Input     （输入设备/绑定映射域错误——设备不可用/绑定失效类；IN-ARB-4 批处理）
+  0x000D_xxxx  Audio     （音频设备/混音/资源解码域错误——DeviceLost/MixerFail 类；AU-ARB-5 批处理）
+  0x000E_xxxx  UI        （0001 GraphicNotReady / 0002 StyleResourceMismatch / 0003 ElementNotFound；UI-ARB-5 批处理）
+  0x000F_xxxx  Network   （socket/监听/帧收发域错误——ListenFailed 等；NW-ARB-8 批处理）
+  0x0010_xxxx  Profiler  （0001 ExportFailed / 0002 NotEnabled / 0003 ZoneRegisterFailed / 0004 ExportConflict；PF-ARB-5 批处理）
+  0x0011_xxxx  Navigation（导航查询/烘焙/存储域错误——PathNotFound/OutOfRange 等；NV-ARB-6 批处理）
+  0x0012_xxxx  Localization（本地化表回退链/表槽位耗尽域错误——TextNotFound/TableSlotExhausted 等；LC-ARB-6 批处理）
+  0x0013_xxxx  Streaming （0001 RequestInvalid / 0002 QueueCapacityExceeded / 0003 AlreadyFinished / 0004 BatchHandleInvalid / 0005 PolicyInvalid；ST-ARB-5 批处理）
 
 type Result<T>
   fields: ErrorCode code; T value               // T 为 void 特化时仅存 code
@@ -103,6 +113,8 @@ type Result<T>
 ```
 
 > 错误码登记注记（编号分配权唯一登记位 = 本节错误码编号分段）：0007/0008 为 A-ARB-5 配套迁移器失败码（asset_errors.h 镜像登记）；**0009 NotChunked = 0x0005_0009【W-A2 决议 A，2026-11-29】经 ARB 通道落定占用**（语义 = 非分块资产请求块表/块表不可用；方案 B——复用 0001 NotFound + 原因链文本区分——否决留档，避免语义过载污染 AS-3 LoadChunked 分流失败链）；跨模块文档口径所称「Core §7 错误码登记表」即本节登记位；归档 docs/arbitration_records/BATCH3-WA-EDGZ-20261129.md。
+
+> 错误码登记注记二（**合并执行单 2026-11-29，guardian 批处理裁定**——依据 guardian 评审报告 2026-11-29）：0x000B~0x0013 九段按登记序（0x000B→…→0x0013）一次性落定登记（撞号回填合并执行单 = **NV-ARB-6 ∪ LC-ARB-6 ∪ ST-ARB-5**，含既往 0x000B~0x000E 各段批处理工单 AN-ARB-8/IN-ARB-4/AU-ARB-5/UI-ARB-5/NW-ARB-8/PF-ARB-5——各段原批处理引用在案文档不逐一改，仅权威源两处落定：本节登记表 + rules/engine_rules.yaml error_segments 节）；各段语义一句话见上表，各模块详设段子表为其段内具名码权威子表；机读镜像 = rules/engine_rules.yaml **error_segments 节**（同批新建，先建键再登记——AN-ARB-8 执行注记先例口径）。**0x0002_0005 撞号收口注记同步**：该撞号发生于 Asset §7 schemaId 0x0002 子格式登记面（非本节错误码分段面），收口口径 = **登记序 Audio 在先（AU-ARB-3）**，navigation .knav 子格式编号顺延（NV-ARB-8 承接，Asset §7 落账）——注记随本合并执行单同步落账。登记级增补，不改既有登记条目、不触碰模块边界与 DAG 边集。
 
 ### 2.3 内存（MEM-R01/R02/R03）— v1-frozen（分配策略）/ v1-evolving（统计字段）
 
@@ -288,7 +300,7 @@ type BinaryWriter / BinaryReader                 // [Any]；绑定引擎 allocat
 
 | 接口组 | 档位 | 说明 |
 |---|---|---|
-| Handle / Result / ErrorCode 分段 / MemTag 枚举值 / FrameTime | **v1-frozen** | 全引擎公共类型源，任何变更走 ARB-D06（MemTag 已按此流程完成 v1.1→v1.2 修订：v1.1 = ARB-D06 + 人工决议 R-ARB-6+S-ARB-5，2026-11-28，增补 RAHI/Scene 两值；v1.2 = 工单包 ⑪~⑲ 人工决议，2026-11-29，增补 Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming 九值，见 §2.3 枚举版本递增记录；ErrorCode 分段 0x0005 段 0009 NotChunked = W-A2 决议 A 落定占用增补，2026-11-29，归档 BATCH3-WA-EDGZ-20261129.md——登记级具名码增补，非签名变更） |
+| Handle / Result / ErrorCode 分段 / MemTag 枚举值 / FrameTime | **v1-frozen** | 全引擎公共类型源，任何变更走 ARB-D06（MemTag 已按此流程完成 v1.1→v1.2 修订：v1.1 = ARB-D06 + 人工决议 R-ARB-6+S-ARB-5，2026-11-28，增补 RAHI/Scene 两值；v1.2 = 工单包 ⑪~⑲ 人工决议，2026-11-29，增补 Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming 九值，见 §2.3 枚举版本递增记录；ErrorCode 分段 0x0005 段 0009 NotChunked = W-A2 决议 A 落定占用增补，2026-11-29，归档 BATCH3-WA-EDGZ-20261129.md——登记级具名码增补，非签名变更；ErrorCode 分段 0x000B~0x0013 九段登记 = 合并执行单 2026-11-29，guardian 批处理裁定——登记级分段落位，非签名变更） |
 | Event 事件总线签名 | **v1-frozen** | **已随 EB-1 收口冻结（2026-11-28 批次 2 叶子评审 UE 对标放行，同步批处理回填）**：冗余 payloadSize 字段删除、span 长度即真值（docs/core/eventbus_detailed_design.md §2.2）；payload 生命周期契约"本帧末有效"零拷贝（C-ARB-5 放行口径）落定；后续任何变更走 ARB-D06 |
 | Job Submit/Wait 语义、FrameArena 语义、容器语义 | v1-frozen（语义） | 实现可变，行为契约冻结 |
 | 容器成员函数、MemStats 字段、Binary 基元、平台能力查询 | v1-evolving | 只允许新增 |
@@ -468,6 +480,7 @@ Worker(任务A 完成) → 自动释放 h1 依赖 → 调度任务B
 | IO 投递 | 投递→后台落盘→轮询完成全链；队列满载 Busy 拒绝不静默丢弃；错误码透传；投递票据幂等 |
 | 序列化 | 版本头往返；endianness 固定；非 POD 类型拒绝编译（static_assert 路径） |
 | 崩溃 | 崩溃报告生成（受控 SIGSEGV 注入测试）、应急储备分配器可用性 |
+| 错误码分段 | 0x000B~0x0013 九段机读镜像核对（engine_rules.yaml error_segments 与本节登记表逐段 module/语义一致——合并执行单 2026-11-29，guardian 批处理裁定） |
 
 ---
 

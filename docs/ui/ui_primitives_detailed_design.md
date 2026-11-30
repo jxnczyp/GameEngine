@@ -17,6 +17,7 @@
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
+| P2-1 | 已核销（批处理回填，2026-11-29） | guardian 批处理裁定（依据 guardian 评审报告 2026-11-29）：§2.1「Renderer PreRender order ≥2000 区间预留登记」的归属由「UI-ARB-5 批处理面」纠正为「上位详设 §9 批处理登记①（UI-ARB-9 附带核销义务，Renderer 侧执行）」——UI-ARB-5 边界仅限 0x000B~0x000E error_segments；其余零改动 |
 
 ---
 
@@ -81,8 +82,9 @@ type UiLayoutResult {                                                          /
 singleton UiViewportRect { rect: { x: f32; y: f32; w: f32; h: f32 } }
   // ECS 单例组件（非逐实体组件）；读方=UI 布局系统 GetSingletonRead [Any]（E-ARB-4 口径）；
   // 写方=App 适配/消费方，读写集显式声明（ECS-R05）；写入方 PreRender order <1000 时序声明
-  // 与 Renderer PreRender order ≥2000 区间预留登记 = 既有工单引用（上位详设 §9 批处理登记①/UI-ARB-9
-  // 附带核销义务，按工单口径归 UI-ARB-5 批处理面），引用不自行落账；本叶零写入路径
+  // 与 Renderer PreRender order ≥2000 区间预留登记 = 上位详设 §9 批处理登记①（UI-ARB-9
+  // 附带核销义务，Renderer 侧执行——P2-1 归属纠正，2026-11-29，guardian 批处理裁定：
+  // UI-ARB-5 边界仅限 0x000B~0x000E error_segments），引用不自行落账；本叶零写入路径
 ```
 
 ### 2.2 布局原语（v1-frozen 签名，[Any] 纯函数）
@@ -202,4 +204,4 @@ fn AssertValidAnchors(uiRect: UiRect)   // [Any]；DEBUG 断言面：anchorMin>a
 |---|---|---|---|---|
 | U1-1 | MeasureText 原语级失败表达：v1-frozen 签名无 Result 包装下字形缺失语义（当前=DEBUG 断言+零宽贡献，完整判定归 UI-2）vs 翻案为 Result<f32> 包装 | A=维持 v1-frozen（编排层兜底闭环，签名零变更）；B=Result 包装（显式化，但触碰 v1-frozen 签名，须 ARB-D06） | UI-3 编排、ABI 稳定总表 | 倾向 A（B 涉 v1-frozen 翻案，不预设结论） |
 | U1-2 | 非法锚点 Release 态语义：DEBUG 断言 + Release 钳位求值（当前）vs Release 返回错误码上抛 | A=钳位求值（工程错误口径，编辑方责任，零查询面污染）；B=错误码上抛（可观测性强，但 ResolveRect 签名翻案） | UI-3 编排、§5 表 | 倾向 A |
-| — | **既有模块级工单引用（非本叶新增）**：UI-ARB-2（UiText 载体翻案 = 本叶 v1-frozen 布局变更，须 ARB-D06）；UI-ARB-7（容器布局族——方案 B 扩 UiNode 字段在本叶 v1-evolving 只增通道内）；UI-ARB-3（AtlasMetrics 形态登记）；UI-ARB-5（0x000E 段批处理回填） | — | — | 引用留档 |
+| — | **既有模块级工单引用（非本叶新增）**：UI-ARB-2（UiText 载体翻案 = 本叶 v1-frozen 布局变更，须 ARB-D06）；UI-ARB-7（容器布局族——方案 B 扩 UiNode 字段在本叶 v1-evolving 只增通道内）；UI-ARB-3（AtlasMetrics 形态登记）；UI-ARB-5（0x000E 段批处理回填——**边界仅限 0x000B~0x000E error_segments，P2-1 归属纠正 2026-11-29**） | — | — | 引用留档 |
