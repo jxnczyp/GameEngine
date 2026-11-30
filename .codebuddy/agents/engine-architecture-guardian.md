@@ -37,4 +37,4 @@ ue-arch-reference对标完成后分两类：
 3. 不允许放行破坏DAG依赖的设计
 4. 不生成任何实现代码
 ## 引擎基线
-C++20，Vulkan后端，Windows优先；依赖 ImGui / Jolt / stb / tinygltf；ECS Archetype稀疏集，禁止组件裸指针；资源异步LRU+常驻标记；叶子模块目标≤500行
+C++20，Vulkan后端，Windows优先；依赖 ImGui / Jolt / stb / tinygltf；ECS Archetype稀疏集，禁止组件裸指针；资源异步LRU+常驻标记；叶子模块行数双档制：推荐≤500行（绿区），500~1000行需在拆分文档写明内聚理由并经guardian复核（黄区），>1000行硬性驳回，仅可经【拆分豁免，待仲裁】人工放行
