@@ -57,6 +57,8 @@
 
 ### 3.1 边清单（DEP-R01 的权威数据，与 `rules/engine_rules.yaml` 同步）
 
+> **维护源口径（v1.5 登记，2026-11-29 架构收口修订，与 engine_rules.yaml 头注、global_deps.md 头注三方一致）**：机读边集的唯一事实源 = **`rules/engine_rules.yaml` 的 `dag_edges`/`banned_edges`/`allowed_dirs`/`build_profiles`**（校验 Agent 唯一读取源）；本节与 `docs/global_deps.md` 为**文档镜像**，须与 YAML 同一提交内同步修改；M0 起校验 Agent 增加三方一致性对账（YAML ↔ 本节 ↔ global_deps），不一致 = 校验失败。首次集成验证的证据口径 = 校验 Agent 从**构建系统产物**（CMake 目标依赖/include 图）读取实际边并与 YAML 对账（08_roadmap M0）。
+
 ```
 Math   → (无，仅标准库)
 Core   → (无，仅标准库)
@@ -130,7 +132,7 @@ Streaming   → Profiler
 | `Physics → Asset` | 碰撞网格由 Physics 从 Asset 模块按 GUID 读取 CPU 侧数据；Jolt 类型不外泄 | — |
 | `Scene ✗ Renderer` | 场景层不依赖渲染器。渲染数据由 Renderer 通过 ECS 查询自行提取（数据拉取而非场景推送） | ARB-D04 |
 | `Editor ✗ RAHI` | 编辑器只通过 Renderer 的调试接口（拾取、线框、调试绘制）工作，不直接碰 RHI | — |
-| `App → Editor` | 编辑器编译进运行时包但可用构建开关整体裁剪；裁剪后 App 不感知 Editor（通过注册接口解耦） | ARB-D05 |
+| `App → Editor` | 编辑器编译进运行时包但可用构建开关整体裁剪；裁剪后 App 不感知 Editor（通过注册接口解耦）。**v1.4 落定（2026-11-29 架构收口修订）**：构建开关 = `GE_WITH_EDITOR`（构建期常量，非 EngineConfig 运行时字段）；裁剪构建（OFF）本边**整体不存在**（App 不链接 editor 目标、EditorInit 注册入口不登记，校验 Agent 按 build_profiles 取边集）；运行时隐藏（EditorSetVisible(false)）不改边集——三配置口径见 editor_module_detailed_design.md §10 | ARB-D05 |
 
 ## 5. 禁止出现的依赖（反向边）
 

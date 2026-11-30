@@ -1,6 +1,6 @@
 # App 模块详细设计（轻量版：装配流程 + 生命周期为主）
 
-> 文档版本：v1.1（2026-11-27）　评审状态：**R2 复审中**
+> 文档版本：v1.3（2026-11-29 架构收口修订批：§2 装配序补齐模块 Init 精确阶段位（0.5/3.5）、主循环逐帧驱动归属指针、关停序对齐预关停段+四段状态机+进程级终止兜底；**用户直接授权修订批，待 guardian 事后复核**；v1.1 = 2026-11-27 R2 复审版）　评审状态：**R2 复审中**
 > 【叶子层冻结落卷 2026-11-29】4 叶全部冻结，模块进入拆分后冻结态
 > 上位文档：[01 模块DAG](01_modules_dag.md)（唯一顶层汇聚模块）· [03 宪法](03_constitution.md)（THR-R09）· [02 分层契约](02_layers_contracts.md) §4
 > 轻量版说明：App 无领域逻辑，全部价值在**装配顺序与生命周期正确性**；平台入口薄壳随平台（不冻结）。
@@ -70,16 +70,26 @@ type IGameModule {                         // v1-frozen（插件 ABI 面；全�
 阶段 3  Asset::Init → Renderer::Init（**内含 RAHI CreateDevice**——P1-2 对齐 Renderer §4.1；
         Asset 先于 Renderer 就绪以满足材质变体表构建与上传路径前提，P1-3）
         → Physics::Init → Scene::Init
-阶段 4  Editor::Init（editorEnabled 时；失败→禁用编辑器继续运行）
+阶段 3.5 服务注入模块装配段（v1.3 落定，展开序与注入契约见 APP-3 §4.1/§4.1.1）：
+        Audio::Init → Network::Init（静态边直调）→ Input::Init → Streaming/Localization/
+        Navigation 注入 + Init → Animation::Init → UI::Init
+阶段 0.5 Profiler::Init（Core 之后业务 Init 前——PROF_GUARDED，序位列于阶段 0 后；
+        精确全序见 APP-3 §4.1 v1.1 装配序）
+阶段 4  Editor::Init（editorEnabled 且编辑器构建时；失败→禁用编辑器继续运行）
 阶段 5  IGameModule 注册回调就绪 → Enter 主循环
-主循环（每帧）：BeginFrame → 输入聚合 → EditorTick（可见态）→ RunSystems(三阶段)+Physics.Step
-  → OnUpdate（插件，RunSystems 之后，经运行态回调通道由主循环驱动器调用——见 APP-4 详设 §4.2）
-  → 场景事务轮询 → 渲染执行（Compile+Execute；提取属 PreRender/S2 内——RD-ARB-6 方案 A
-  现状口径，P2-7 消除"重复提取"误读）→ EndFrame → 平台事件泵 → 退出判定
-关停（对装配序严格逆序，THR-R09——R-AP-1 修正）：游戏插件 OnShutdown → Editor::Shutdown
-  → Scene → Physics → **Renderer（段内完成：对 Asset 管辖句柄的全部 Release/Unload 归还
-  + RAHI FlushIdle→DestroyDevice**——引用计数归零 + 排空校验为 Asset 段安全前提）→ Asset
-  （此时仅 CPU 侧残余释放，不触发 GPU 销毁路径）→ ECS → Core::Shutdown → 平台壳退出
+主循环（每帧，骨架；**逐帧驱动归属 v1.3 落定见 APP-4 §4.2 v1.1 帧驱动归属表**——新增
+  Profiler 帧界通知/Localization/Network.Update+PollMessages/Streaming/Animation Update③/
+  Audio Update 驱动步）：BeginFrame → 输入聚合 → EditorTick（可见态）→ RunSystems(三阶段)
+  +Physics.Step → OnUpdate（插件，RunSystems 之后，经运行态回调通道由主循环驱动器调用
+  ——见 APP-4 详设 §4.2）→ 场景事务轮询 → 渲染执行（Compile+Execute；提取属 PreRender/S2 内
+  ——RD-ARB-6 方案 A 现状口径，P2-7 消除"重复提取"误读）→ EndFrame → 平台事件泵 → 退出判定
+关停（v1.3 对齐 APP-3 §4.3/§4.5：预关停段 P + 四段状态机 + 进程级终止兜底；跨模块 GPU 关停
+  统一时序权威 = renderer/lifecycle §4.5）：游戏插件 OnShutdown → Editor::Shutdown → Scene
+  → Physics → 【阶段 P 预关停段：Asset.PreShutdownQuiesce（停止新请求→收口在途→全量 Unload
+  → Asset 自有 GPU 资产退役，设备有效窗口内）】→ **Renderer（归还残余句柄引用 + 退役自有
+  GPU 资源 + FlushIdle×2 + swapchain 销毁→池化释放 + DestroyDevice）** → Asset（CPU 残余，
+  不触发 GPU 销毁路径）→ ECS → Core::Shutdown → 平台壳退出；任一段等待超时未确认退出 →
+  进程级终止兜底（ProcessTerminate(3)，不跳过继续析构）
 边界定性（P1-2 闭合）：RAHI 生命周期 API（CreateDevice/DestroyDevice）由 Renderer 在其 Init/关停段
   内部调用，**不属 02 §4 "App 不直接调用 RAHI 细节 API" 的禁令范围**——App 永不直调设备 API
 ```
@@ -121,7 +131,7 @@ Fatal 崩溃路径：不经 App（Core CrashReporter → abort，无 ExitCode �
 | 阶段 4 失败（Editor） | 编辑器禁用，游戏照常运行（DED 裁剪路径验证点） | 软降级 |
 | 游戏插件加载失败 | ExitCode=3（开发期）/ 退出 + 错误屏（发布期） | — |
 | 平台生命周期异常（后台被杀） | 无法拦截（OS 行为）；恢复路径 = 冷启动 + 存档（游戏层） | 文档化 |
-| 关停阶段超时（模块 Shutdown 卡死） | 每阶段有界超时（5s）→ 跳过 + Fatal 日志 → 继续逆序 | 保退出（不悬挂进程）。跳过 Renderer 段时的安全前提（P2-4）：RAHI FlushIdle 强排空 + 帧尾队列残留泄漏上报（MEM-R06 口径），随后方可 DestroyDevice |
+| 关停阶段超时（模块 Shutdown 卡死） | 每段有界等待（5s，四段状态机）→ 超时未确认退出 → **进程级终止兜底**（Fatal 日志 → ProcessTerminate(3)，不跳过继续析构——APP-3 §4.5，2026-11-29 收口修订） | 保退出且无竞态析构。段完成但校验失败场景保留 P2-4 降级：RAHI FlushIdle 强排空 + 帧尾队列残留泄漏上报（MEM-R06 口径），随后方可 DestroyDevice |
 
 ## 6. 性能预算与约束
 
@@ -147,7 +157,7 @@ Fatal 崩溃路径：不经 App（Core CrashReporter → abort，无 ExitCode �
 |---|---|
 | 装配 | 阶段顺序矩阵断言；各阶段失败注入（每阶段一个用例）；Editor 裁剪态 |
 | 主循环 | 帧循环驱动正确性（FrameTime 传播）；退出三来源统一；重复退出请求幂等 |
-| 关停 | 逆序断言；每阶段超时跳过路径；1000 次冷启关停无泄漏 |
+| 关停 | 逆序断言（含预关停段 P）；超时 → 进程级终止兜底路径（ExitCode=3，APP-3 §4.5）；1000 次冷启关停无泄漏 |
 | 平台 | 5 平台入口薄壳冒烟；前后台切换 100 次（移动端）；CloseRequested 优雅路径 |
 | 插件 | IGameModule ABI 面编译期校验；缺失回调默认行为 |
 | 合规 | App 编译单元无 RAHI 细节符号；GetNativeHandle 授权名单核对；模块间私传指针扫描（internal 符号引用应为零） |

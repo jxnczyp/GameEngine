@@ -1,6 +1,6 @@
 # Asset 模块详细设计
 
-> 文档版本：v1.3（2026-11-29，回填 ST-ARB-4 决议：类型擦除异步加载入口 + 流式分块入口契约面增补）　评审状态：**通过**（架构收口官 R2 复审，2026-11-27；v1.3 = 工单包 ⑪~⑲ ST-ARB-4 路线 A 签名级增补回填——不改既有 v1-frozen 签名、不触碰模块边界与 DAG 边集）
+> 文档版本：v1.4（2026-11-29 架构收口修订批：§4.4 关停段对齐跨模块 GPU 关停统一时序（renderer/lifecycle §4.5 权威节）——Asset 自有 GPU 资产退役上移至预关停段，IO 线程 join 超时 → 进程级终止兜底；**用户直接授权修订批，待 guardian 事后复核**；v1.3 = 2026-11-29 ST-ARB-4 回填）　评审状态：**通过**（架构收口官 R2 复审，2026-11-27）
 > 上位文档：[03 宪法](03_constitution.md)（ASSET-R01~R06）· [05 资源/场景/ECS](05_asset_scene_ecs.md) §2 · [04 运行时模型](04_memory_thread_gpu.md)
 > 公共类型引用：Handle/Result/FrameArena/Watch（[Core](core_module_detailed_design.md)）；TexHandle/BufHandle/UploadQueue（[RAHI](rahi_module_detailed_design.md)）。
 
@@ -268,14 +268,18 @@ App（装配）→ Asset::Init(AssetConfig{ ioThreadQuota(来自 EngineConfig), 
   → Record 留存元数据（state=Unloaded，句柄代际递增——旧句柄失效但 GUID 可重载）
 ```
 
-### 4.4 关停（THR-R09 资源段；衔接说明：App v1.1 关停序下，本段 GPU 侧步骤（句柄归还→
-### Evicting→排空校验）由 Renderer 关停段的句柄归还链在 THR-R09 排空阶段内完成——
-### Asset 段自身仅执行 CPU 残余释放、IO 线程关闭与统计复核，禁止在 DestroyDevice 之后触碰 RAHI）
+### 4.4 关停（v1.1 修订对齐 renderer/lifecycle §4.5「跨模块 GPU 关停统一时序」权威节，2026-11-29 收口修订——取代 v1.0 衔接说明"本段 GPU 侧步骤由 Renderer 关停段句柄归还链完成"：Asset 自有 GPU 资产退役上移至预关停段，设备有效窗口内由 Asset 自行执行；THR-R09 资源段；禁止在 DestroyDevice 之后触碰 RAHI）
 
 ```
-停产帧 → IO 队列排空（未完成加载项标记 Cancelled）→ 全部 Ready 资源 Unload
-→ 等待全部 Evicting 完成 → **RAHI FlushIdle 排空帧尾安全队列之后**（THR-R09 排空阶段内，
-  Asset 侧不自行等待 GPU）→ RAHI 句柄统计归零校验（残留 = Error 日志）→ 关闭 IO 线程
+预关停段（阶段 P，App 触发 PreShutdownQuiesce——设备有效窗口内）：
+  停止新增请求（拒收态）→ IO 队列排空（未完成加载项标记 Cancelled；IO 线程 join 有界
+  超时，join 成功 = 线程退出唯一证明，超时 → Fatal + 本段失败上报 → 进程级终止兜底，
+  App §4.5——不继续后续步）→ 全部 Ready 资源 Unload → 等待全部 Evicting 完成
+  → evictor 退役自有 GPU 资产（销毁入帧尾安全队列，Asset 侧不自行等待 GPU——
+  排空归 Renderer 段 FlushIdle）
+Asset 段（设备销毁后，纯 CPU 清理）：
+  RAHI 句柄统计归零校验顺序引用（执行点 = Renderer 段）→ 关闭/收尾 IO 线程残余
+  → CPU 残余释放与账本对账 → 统计复核
 ```
 
 ---

@@ -1,6 +1,6 @@
 # Renderer 叶子详细设计：fg_execute（帧图执行编排/Submit/Present）
 
-> 文档版本：v1.1（2026-11-29 初版 v1；2026-11-28 工单包 ⑨ 多 View 执行面注记回填）　评审状态：**待 guardian 评审**
+> 文档版本：v1.2（2026-11-29 架构收口修订批：新增 §4.1 重建发现边界与录制中止收口语义（GPU-R06 v1.6 修订联动）；**用户直接授权修订批，待 guardian 事后复核**；v1.1 = 2026-11-29 初版 + 工单包 ⑨ 回填）　评审状态：**已冻结落卷 2026-11-29**
 > 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
 > 父详设：`docs/renderer_module_detailed_design.md` v1.1 —— 映射小节：§2.3（Execute 行）、§4.2（渲染帧段）、§4.3（交换链重建·消费侧）、§5（DeviceLost 行）、§8（重建/降级测试点）
 > 拆分文档：`docs/renderer/split_L1.md` —— 对应条目：REND-1c（§3 第二层）；拓扑位置与特化禁令见其 §4/§5
@@ -60,7 +60,7 @@ fn BindRebuildCallback(lifecycle 重建入口回调)   // internal；lifecycle I
 
 ## 3. 数据模型与所有权、生命周期、指针/引用约束
 
-- 编排状态机：{Running, RebuildPending, DeviceLostRetry(count)}——跨帧常驻，仅本叶所有；
+- 编排状态机：{Running, RebuildPending, **FrameAborted(录制中止收口态，v1.2 新增——单帧内态，收口后回到 RebuildPending)**, DeviceLostRetry(count)}——跨帧常驻，仅本叶所有；
 - CompiledFrame 只读消费（写路径合规扫描为零）；RenderViewSet 只读消费（extract 产物——**v1.4 多 View 化：逐 View 只读遍历，View 间零交叉写**）；
 - **禁止持有**：Pass 私有实现指针（仅注册表条目）；ECS 指针；跨帧缓存 RAHI 物理句柄（每帧按 resourcePlan 取用；**v1.4：池化目标经 RenderTargetPool 租借句柄使用，随用随取不缓存**）；CmdBuffer 跨帧引用。
 
@@ -73,6 +73,29 @@ fn BindRebuildCallback(lifecycle 重建入口回调)   // internal；lifecycle I
 - **异步**：async 队列标记 Pass 提交至声明的 QueueType（**单 QueueType 维持，v1.4 多 View 化不改变队列面**）；能力缺失 → 主队列合并（C7，DEBUG 计数）；
 - **销毁**：无自有 GPU 资源；DeviceLostRetry 计数复位；回调解绑（Shutdown 序由 lifecycle 编排）。
 
+### 4.1 重建发现边界与录制中止收口（v1.2 新增，GPU-R06 v1.6 修订联动，2026-11-29）
+
+**发现边界（三入口，全部收敛到 RebuildPending 标志）**：
+1. 帧边界（安全点）：resize 事件等在帧开始前已置位 → RenderFrame 入口检查 → 本帧起以新规格重建后编译录制（原路径）；
+2. Pass 边界检查点（§4 既有）：录制中在 Pass 间隙发现标志 → 当前帧**继续完成**（已录制段均引用重建前资源，本帧自洽），帧末 Present 前不销毁任何旧目标——重建执行推迟至帧边界；
+3. **录制中发现（v1.2 新增收口语义）**：Present 返回 Outdated/SurfaceLost，或录制中途被外部置位且当前帧继续执行已不安全（如 Acquire 返回 Outdated）→ **本帧中止**，进入 FrameAborted 收口：
+   - 已获取的交换链图像：不 Present、不回写，视为本次 Acquire 作废（下一次 Acquire 在重建后重新执行）；
+   - 未提交命令：已录制 CmdBuffer **Reset（不经 Submit）**——命令引用的旧附件句柄全部作废；
+   - 已提交仍在飞行的更早帧命令：**不受影响、不等待**（其引用的池化/非池化目标经代际句柄持有，安全队列延迟销毁保证在飞引用安全——MEM-R06）；
+   - 同步状态：本帧新建的 semaphore/fence 语义废弃，帧同步资源按 RAHI 帧槽环契约回收，不跨重建复用；
+   - 收口完成 → 置 RebuildPending → 下一帧边界（安全点）执行 lifecycle 注入回调 RecreateSwapchain → **重新 Compile（旧 CompiledFrame 全量作废，禁止沿用——fg_compile §4.2 失效边界）** → 重新 Acquire 图像 → 从头录制。
+
+**重建后禁令（GPU-R06 v1.6）**：重建完成后不得继续执行或提交任何引用旧附件句柄的命令、不得沿用旧 CompiledFrame/旧屏障表/旧池租借计划——旧计划全部经编译期全量失效（fg_compile §4.2）。
+
+**三类重建与设备丢失的处置边界（v1.2 落定）**：
+| 类型 | 触发 | 处置 |
+|---|---|---|
+| 同设备交换链重建 | resize / Present Outdated | 全量重建入口（lifecycle RecreateSwapchain）+ 池化目标代际失效；**兼容池项复用条件 = 同一逻辑设备 + 设备仍有效 + GPU 完成条件满足（在飞 fence 确认零引用，GPU-R06 v1.6）** |
+| Surface 丢失 | Present SurfaceLost | 走同一重建入口（Surface 重创建 ⊂ RecreateSwapchain）；Surface 重创建失败 → 事件上报上层（App 裁量退出/重试——本叶不自决，DeviceLost 行同口径） |
+| Vulkan 逻辑设备丢失/更换 | DeviceLost | **进入明确终止路径，不做运行中完整设备热重建**（v1.2 落定——设备更换伴随全部句柄代际失效，跨设备池化复用为零；完整重建 = App 优雅关停 → 重启装配，其 GPU 关停按 renderer/lifecycle §4.5 矩阵"设备已丢失"行执行） |
+
+DeviceLost 跳帧重试语义不变（RAHI §5：跳帧重试，连续 N 帧 → 事件上报上层 Fatal 决策，禁自决——§1.2 禁令原样保留）。
+
 ---
 
 ## 5. 异常失败路径、降级策略
@@ -80,7 +103,7 @@ fn BindRebuildCallback(lifecycle 重建入口回调)   // internal；lifecycle I
 | 失败场景 | 处理 | 降级/隔离 |
 |---|---|---|
 | Compile 失败 | Result 透传 + 诊断；本帧跳过渲染 | 开发期错误（启动/热载期暴露） |
-| Present 返回 Outdated/SurfaceLost | 置 RebuildPending → 下个 Pass 边界触发回调 | 期间不崩溃（GPU-R06）；重建后正常执行（v1.4：池化目标代际失效+重新租借） |
+| Present 返回 Outdated/SurfaceLost | 置 RebuildPending → 下一帧边界（安全点）执行重建（§4.1 收口语义：失败 Present 无图像返回，本帧自然终结） | 期间不崩溃（GPU-R06）；重建后重新 Compile/Acquire/录制（v1.4：池化目标代际失效+重新租借） |
 | DeviceLost | RAHI 隔离帧路径（§5）→ 跳帧重试 | **连续 N 帧失败 → 事件上报上层 Fatal 决策（禁自决）** |
 | async 能力缺失 | 主队列合并降级 | C7；DEBUG 计数 |
 | Pass execute 内句柄失效 | 消费侧已过滤 + 本叶防御计数；池化句柄失效 → 代际校验拦截 + 重新租借（v1.4） | 不中断帧（单 Pass 跳过实例级失败不成立——实例过滤在提取期） |
@@ -114,7 +137,7 @@ fn BindRebuildCallback(lifecycle 重建入口回调)   // internal；lifecycle I
 |---|---|
 | 正常 | RenderFrame 全链（声明→Compile→录制→Submit→Present）；barrierTable 按表转发与表条目一致；多激活 View 逐 View 编排序等价（v1.4） |
 | 边界 | Compile 失败跳帧；Present Outdated → Pass 边界重建恢复；async 降级矩阵（能力缺失×队列声明组合）；单 View 激活集（兼容原单相机语义，v1.4） |
-| 异常 | DeviceLost 跳帧重试序列 → 连续 N 帧事件上报（不 Fatal）；回调未注入时重建标志行为（告警+跳帧）；池化句柄失效重建租借路径（v1.4） |
+| 异常 | DeviceLost 跳帧重试序列 → 连续 N 帧事件上报（不 Fatal）；回调未注入时重建标志行为（告警+跳帧）；池化句柄失效重建租借路径（v1.4）；**录制中止收口（§4.1）：录制中置重建标志/Acquire Outdated → FrameAborted 收口断言（未提交命令 Reset、已获取图像作废、无旧计划沿用）** |
 | 并发 | 双模式等价断言（[Game] 合并 vs [Render] 独立线程，输出序列一致）；重建标志原子检查无竞态；RenderViewSet 逐 View 只读（View 间零交叉写扫描，v1.4） |
 
 ---

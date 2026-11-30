@@ -1,6 +1,6 @@
 # Asset 叶子详设：AS-11 模块门面（facade）
 
-> 文档版本：v1.1（2026-11-29，module-designer 签名级修订——11 叶评审批处理 3 项闭合：W-1/W-3，module-implementer 编码前必须闭合）　评审状态：**评审通过+冻结落卷（2026-11-29，批次 3）**
+> 文档版本：v1.2（2026-11-29 架构收口修订批：§4 关停段对齐跨模块 GPU 关停统一时序——新增 PreShutdownQuiesce 预关停段（Asset 自有 GPU 资产退役上移至设备有效窗口），取代 v1.1"GPU 侧步骤归 Renderer 关停段句柄归还链"表述，权威节 = renderer/lifecycle §4.5；**用户直接授权修订批，待 guardian 事后复核**；v1.1 = 2026-11-29 签名级修订 W-1/W-3 闭合）　评审状态：**评审通过+冻结落卷（2026-11-29，批次 3）**
 > **冻结落卷（2026-11-29，批次 3）**——叶子评审通过+叶内工单闭环（含仲裁 W-A1/W-A2 决议落地，归档 BATCH3-WA-EDGZ-20261129.md），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[asset_module_detailed_design.md](../asset_module_detailed_design.md) v1.3 §2 全部（对外 API 契约 + §2.8 ABI 总表模块级登记位——**v1-frozen 签名逐字收口**）、§4.1/§4.4（Init/Shutdown 编排）、§5 全表分流入口、§6（AssetStats 数据源/注册表常驻对账）、§8 合规行（banned_edges 扫描/白名单核对——扫描口径在本叶登记）、§7 错误码段对齐（0x0005_xxxx → Core §7 错误码登记表）· 拆分：[split_L1.md](split_L1.md) §3 AS-11 行 + §4 契约面归属总表
 > 宪法锚点：ASSET-R01~R06 全段（被依赖面枢纽义务——10 模块消费、唯一声明点收口）· DEP-R08（扫描口径登记位）· API-R01~R04/R06 · THR-R03/R09 · **仲裁锚点：ST-ARB-4 路线 A（Erased 族 = v1-evolving 只增通道，提交分派归本叶，管线语义零改动；工单包 ⑪~⑲，2026-11-29）**
@@ -164,7 +164,10 @@ fn QueryAssetStats() -> AssetStats   // [Any]；聚合源：AS-3（io 面装配�
   6. 返回 Result<void>（重复 Init 拒绝——AlreadyInitialized 语义）；
 - **每帧更新**：无主动轮询（提交点消费由 AS-5 在 [Game 提交点] 驱动；观测面按需查询）；
 - **异步语义**：全部异步经 AS-3 管线（ASSET-R02）；LoadSync 仅白名单路径（本叶核对）；
-- **关停（详设 §4.4，[Game]，THR-R09 资源段）**：停产帧 → AS-3 PipelineDrainAndStop（未完成标 Cancelled）→ 全部 Ready 资源 Unload 编排（AS-2 引用计数语义）→ 等待全部 Evicting 完成 → **RAHI FlushIdle 排空帧尾安全队列之后**（**RAHI FlushIdle = Renderer 关停段步骤，本叶不直接调用，仅编排顺序引用**【W-3 修订】——GPU 侧步骤归 Renderer 关停段句柄归还链，本叶不自行等待 GPU）→ RAHI 句柄统计归零校验（残留 = Error 日志）→ **关闭 IO 线程** → AS-2 清 CPU 残余 + AS-4 账本对账复核 → 统计复核（AssetStats 终值快照）→ 桥接拆除；**禁止在 DestroyDevice 之后触碰 RAHI**（THRA-R09 衔接口径原样保留）；
+- **关停（v1.1 修订对齐 renderer/lifecycle §4.5「跨模块 GPU 关停统一时序」权威节，2026-11-29 收口修订；详设 §4.4，[Game]，THR-R09 资源段）**：
+  - **预关停段（阶段 P，App 触发 `PreShutdownQuiesce`——本叶新增编排面，设备有效窗口内执行）**：停止新增请求（拒收态：新 Load/上传提交 → 具名拒绝）→ AS-3 PipelineDrainAndStop（未完成标 Cancelled；IO 线程 join 有界超时，join 成功 = 线程退出唯一证明，超时 → Fatal + 本段失败上报 → 进程级终止兜底，App §4.5——不继续后续步）→ 全部 Ready 资源 Unload 编排（AS-2 引用计数语义）→ 等待全部 Evicting 完成 → evictor 退役**自有** GPU 资产（销毁入 RAHI 帧尾安全队列，本叶不等待 GPU——排空归 Renderer 段 FlushIdle）；
+  - **Asset 段（设备销毁后，纯 CPU 清理）**：RAHI 句柄统计归零校验顺序引用（执行点 = Renderer 段步 6，【W-3 修订】口径不变）→ AS-2 清 CPU 残余 + AS-4 账本对账复核 → 统计复核（AssetStats 终值快照）→ 桥接拆除；
+  - **取代条款登记**：v1.0"GPU 侧步骤归 Renderer 关停段句柄归还链"表述废止——Asset 自有 GPU 资产退役由本叶在预关停段（设备有效期间）自行执行，不再寄宿 Renderer 段；生效口径 = renderer/lifecycle §4.5 v1.2；**禁止在 DestroyDevice 之后触碰 RAHI**（THRA-R09 衔接口径原样保留）。
 - **Erased 分派时序**（§2.2）：见分派路径——Guid 查 → 分派重入 AS-3（零分叉）。
 
 ---

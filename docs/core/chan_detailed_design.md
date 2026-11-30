@@ -82,7 +82,7 @@ type SPSCQueue<T>                                // 单生产者单消费者；�
 - **更新（生产路径）**：MPSC 多生产者竞争尾游标 → CAS 成功者写节点 → release 头游标；满载走构造期策略（默认拒绝；BlockingPush 显式变体经 condition_variable 等待）；
 - **更新（消费路径）**：消费者 acquire 读游标 → 批量搬运 → release 新游标 → notify 唤醒 BlockingPush 等待者；
 - **异步**：本叶本身即异步通道原语；无内部线程；
-- **销毁**：DEBUG 构建非空销毁断言（防静默丢数据）；RELEASE 允许丢弃残留（关停 detach 场景，jobs 叶消费）。
+- **销毁**：DEBUG 构建非空销毁断言（防静默丢数据）；RELEASE 允许丢弃残留（关停终止路径场景——2026-11-29 收口修订对齐 jobs §4.4 v1.2：join 失败 → 进程级终止兜底，chan 残留交 OS 回收；原"detach 场景"表述废止）。
 
 ---
 
@@ -94,7 +94,7 @@ type SPSCQueue<T>                                // 单生产者单消费者；�
 | 满载 BlockingPush | 阻塞节流（自旋 + condition_variable 族封装等待原语混合，CHN-2 已放行口径；futex 直用永久排除——违 DEP-R03） | Core::Shutdown 广播关停信号时唤醒并返回关停态（防关停死锁） |
 | 构造期容量分配失败 | 返回构造失败（Result 形态或 DEBUG 断言，按调用方） | 不降级为无界（THR-R03 红线，禁止"失败转无界"路径） |
 | 消费端线程违规（多消费者） | DEBUG 断言 | — |
-| 非空销毁 | DEBUG 断言；RELEASE 记 Warn 后丢弃 | jobs detach 残留场景 |
+| 非空销毁 | DEBUG 断言；RELEASE 记 Warn 后丢弃 | jobs 关停终止路径残留场景（OS 回收——jobs §4.4 v1.2 口径） |
 
 ---
 

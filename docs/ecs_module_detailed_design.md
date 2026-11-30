@@ -132,8 +132,9 @@ fn RegisterSystem(SystemDesc) -> SystemId     // [Game]（初始化期）
 fn RunSystems(World&, stage: SystemStage)     // [Game]；每帧由 App 驱动
 enum SystemStage { PrePhysics, PostPhysics, PreRender }    // 帧内三阶段（v1-frozen）
 
-调度器启动时校验（v1-frozen，ECS-R05）：
-  - 读写集覆盖完整性：Update 内访问未声明的组件 → DEBUG 运行时随机顺序可观测 + 断言
+调度器启动时校验（v1-frozen，ECS-R05；范围 = 声明层可判定项，v1.3 修订对齐宪法 v1.6/ECS-8 §1.1——取代"启动时捕获任意漏声明"表述：条件分支中的未声明访问启动期不可见，由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言 + RELEASE 接口封闭承接，ECS-8 §2.6 权威细则）：
+  - 声明层校验（启动）：引用组件 ID 已注册性 / 单例漏纳入 / 闭包相交与串行组划分
+  - 访问级一致性（运行期）：Update 内访问未声明的组件 → DEBUG 运行时随机顺序可观测 + 断言（ObserveRwsetAccess）；RELEASE = QueryView 受限访问面封闭，越界写无接口入口
   - 写冲突系统串行执行（读写集闭包相交即串行）；当前实现=按序串行，并行为 M8 项
   - 单例访问必须纳入 QueryDesc.read/write（C6 裁决方向）
 ```
@@ -236,7 +237,7 @@ App → ECS::Shutdown()
 | 失败场景 | 处理 | 降级/隔离 |
 |---|---|---|
 | 组件注册冲突（重名/哈希碰撞/非法字段类型） | 注册失败 + Result 错误（0x0004_xxxx ECS 段：0001 DuplicateName / 0002 InvalidComponentLayout / 0003 WriterSetIncomplete / 0004 DuplicateId） | 启动期失败 = App 终止（无法降级，属工程错误） |
-| 读写集校验失败（漏声明） | 启动失败同上（0003）；运行期 DEBUG 随机执行顺序暴露竞争 | 不静默放行（C6/R3 缓解） |
+| 读写集校验失败（声明层违规） | 启动失败同上（0003）；访问级漏声明 = DEBUG 随机执行顺序暴露竞争（断言）+ RELEASE 受限访问接口封闭（无写入口，发生前不可达——ECS-8 §2.6） | 不静默放行（C6/R3 缓解） |
 | chunk 容量满 | 追加新 chunk（O(1)），无失败路径（除 OOM→Core 失败路径） | — |
 | 结构变更 flush 中途 OOM | 事务回滚：按 undo 日志逆序撤销已执行命令（常规 flush 回滚默认机制），返回 OutOfMemory，World 保持一致（S1 前状态） | 下一帧重试；连续失败 → Fatal 日志 |
 | 悬垂 Entity/句柄访问 | Get→nullptr + DEBUG 告警； Destroy(死实体)→NotFound | 不崩溃（ECS-R03 结构性保证） |
@@ -282,7 +283,7 @@ App → ECS::Shutdown()
 | 组件 | 注册重复名失败；含指针组件注册被拒（静态+动态双重校验用例）；Tag 组件零占用；单例读写 |
 | 结构变更 | 同步点外直接 Add/Remove 的 DEBUG 断言；CommandBuffer 事务回滚（flush 中 OOM 注入）；命令引用已死实体跳过 |
 | 查询 | with/without 过滤正确性；QueryView 过期检测；chunk 满后追加；ForEachChunk SOA 列布局验证（stride/对齐） |
-| 调度 | 读写集漏声明捕获（注入错误系统）；写冲突串行序；SystemStage 分组执行顺序 |
+| 调度 | 声明层违规捕获（注入未注册 ID/单例漏纳入系统）；访问级漏声明：条件分支写未声明组件系统启动通过 + DEBUG 运行期断言命中；写冲突串行序；SystemStage 分组执行顺序 |
 | 边界 | 100 万实体目录分页；chunk 有效率告警线；组件数上限（TypeMask 溢出处理） |
 | 异常 | OOM 注入（目录页/chunk 分配失败路径）；EcsStats 一致性（统计 vs 实际） |
 | 性能 | §6 压测三项进回归基准 |

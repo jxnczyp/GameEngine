@@ -1,4 +1,4 @@
-# 03 · 架构规约宪法（Constitution v1.5）
+# 03 · 架构规约宪法（Constitution v1.6）
 
 > **本文档是全部规则的唯一权威源**。其他文档引用规则条目，不得复制修改后的版本。
 > 机读同步清单：`../rules/engine_rules.yaml`（校验 Agent 消费，编号与本文一一对应）。
@@ -85,7 +85,7 @@
 | **GPU-R03** | 资源屏障由 FrameGraph 自动推导；手写 barrier 必须出现在 RAHI 的显式屏障 API 且带注释 | [AUTO+ARB] |
 | **GPU-R04** | 每个提交的命令缓冲必须绑定 fence 并在完成回调中回收其帧池资源 | [AUTO](RAHI 内部断言) |
 | **GPU-R05** | 上传必须经 RAHI UploadQueue 分块执行，单次上传块 ≤ 16MB（移动端友好），上传完成回调不得做重活 | [ARB] |
-| **GPU-R06** | Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建。**v1.4 实施细则修订（ARB-D06，工单包 ⑧，2026-11-28）**：重建=全局事件不变；池化目标（RenderTargetPool 管辖）**不随 swapchain/Device 重建随建随毁**，重建期池化目标句柄经**代际失效语义**处理（对齐 MEM-R04）；非池化目标随建随毁口径不变（原 v1.0~v1.3 细则原文=「Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建（渲染目标随建随毁）」，保留于 §10 修订记录作历史记录） | [ARB] |
+| **GPU-R06** | Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建。**v1.4 实施细则修订（ARB-D06，工单包 ⑧，2026-11-28）**：重建=全局事件不变；池化目标（RenderTargetPool 管辖）**不随 swapchain/Device 重建随建随毁**，重建期池化目标句柄经**代际失效语义**处理（对齐 MEM-R04）；非池化目标随建随毁口径不变（原 v1.0~v1.3 细则原文=「Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建（渲染目标随建随毁）」，保留于 §10 修订记录作历史记录）。**v1.6 重建执行点与失效语义修订（2026-11-29 架构收口修订批，用户直接授权，待 guardian 事后复核）**：① 重建**执行点 = 帧边界安全点**（Pass 边界检查点仅承担发现与推迟——发现后当前帧若可自洽则完成，否则本帧中止收口：未提交命令 Reset、已获取交换链图像作废、本帧同步状态废弃，fg_execute §4.1）；② 重建完成后**禁止沿用任何引用旧附件句柄的命令/旧 CompiledFrame/旧屏障表/旧池租借计划**（编译计划全量失效，fg_compile §4）；③ **兼容池项复用三条件 = 同一逻辑设备 + 设备仍有效 + GPU 完成条件满足（在飞 fence 确认零引用）**；④ **DeviceLost = 进入明确终止路径（App 优雅关停 → 重启装配），不做运行中完整设备热重建**，跨设备池化复用为零；⑤ 三类重建处置边界（同设备交换链重建/Surface 丢失/逻辑设备丢失更换）落定于 fg_execute §4.1 | [ARB] |
 
 ## 第 6 章 ECS 规则（ECS）
 
@@ -95,7 +95,7 @@
 | **ECS-R02** | 组件是纯数据 POD/值类型；**禁止组件内裸指针、`std::unique_ptr`、引用**；对外引用一律 `Handle<T>` | [AUTO] |
 | **ECS-R03** | 实体是代际句柄；悬垂访问返回空且告警，禁止通过索引直访 | [AUTO](API 层面封死) |
 | **ECS-R04** | 组件指针仅在本帧同步点内有效；结构变更（增删组件）经命令队列在同步点执行 | [AUTO+ARB] |
-| **ECS-R05** | System 必须声明读写组件集（用于调度排序与未来并行）；读写冲突的 System 串行化 | [AUTO](调度器校验) |
+| **ECS-R05** | System 必须声明读写组件集（用于调度排序与未来并行）；读写冲突的 System 串行化。**v1.6 校验边界修订（2026-11-29 架构收口修订批，用户直接授权，待 guardian 事后复核）**：启动期校验**仅覆盖声明层**（引用组件 ID 已注册、单例漏纳入、闭包相交/串行组划分——仅凭 SystemDecl 可判定项）；**实际访问与声明的一致性不在启动期判定**（条件分支中的未声明访问启动时不可见），由**受限访问接口 + DEBUG 观测面**承接：并行执行前系统组件写访问必须经声明派生的 QueryView 访问面（越界写无接口入口，RELEASE 在违规访问发生前即不可达），DEBUG 下经 ObserveRwsetAccess 断言拦截；系统经受限接口外入口访问 World = 违规（world_facade 对系统上下文暴露受限 WorldView）——rwset_validator §2.6 为权威细则 | [AUTO](调度器校验) |
 | **ECS-R06** | 组件类型全局注册，禁止局部静态重复注册；类型 ID 稳定（序列化依赖） | [AUTO] |
 
 ## 第 7 章 资源规则（ASSET）
@@ -129,3 +129,4 @@
 | v1.3 | 2026-11-28 | 9 模块 DAG 追加（animation/input/audio/ui/network/profiler/navigation/localization/streaming）+ DEP-R10/R11 新增（同源人工输入 2026-11-28，合并登记为一条修订，不拆分）：DEP-R10 登记 Network 禁直连 ecs/scene、网络到实体映射经上层 App/Scene 适配层转发、引擎不做内置网络快照/自动复制；DEP-R11 登记 audio/navigation/localization 禁反向依赖 scene/renderer、profiler 不依赖任何业务模块。同步修订 engine_rules.yaml（banned_edges 正式编号落定、dag_edges 业务→Profiler 13 条显式允许边）与 docs/01 §3.1/§3.2/§5.1 |
 | v1.4 | 2026-11-28 | GPU-R06 实施细则修订 + RenderView/多 View ABI 修订（ARB-D06，人工决议=同源批次 2 叶子评审工单包 ⑧+⑨ 合并登记，2026-11-28，**不拆两行**；归档 docs/arbitration_records/LEAF-BATCH2-ARB6-10.md）。工单包 ⑧（RD-L-04+09，路线①，UE 池化口径支持）：GPU-R06 原细则「重建=全局事件、帧图任意 Pass 边界处理重建、渲染目标随建随毁」修订为——重建=全局事件不变，池化目标（RenderTargetPool 管辖）不随 swapchain/Device 重建随建随毁，池化目标句柄经代际失效语义处理（对齐 MEM-R04）；非池化目标随建随毁口径不变；连带 stats 显存记账口径变更（renderTargetBytes 按池化持有量记账）与 lifecycle Destroy 序重排（池化目标释放序列置于 swapchain 销毁之后）。工单包 ⑨（RD-L-12+RD-L-21-camera，路线①，UE FSceneViewFamily 同构）：RenderView 单结构→RenderViewSet（views 数组承载）、Camera API 由 MainCamera 唯一改为激活相机集（注册返回句柄、激活集由 App/Editor 维护）、ExtractFrame 签名由 out-of-band Result 通道修订为 Result\<RenderViewSet\>（原 v1-frozen 表述保留于 §2 注记及各归属文档加 v1.4 注记）。同步修订 engine_rules.yaml（GPU-R06 evidence_hints、abi_pending_freeze 三项挂起清账注记「v1.4 已修订（多 View 化）」）与 renderer 各叶详设 |
 | v1.5 | 2026-11-29 | 合并登记工单包 ⑪~⑲（ARB-D06 同批一次性决议，2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）：① MemTag 枚举 v1.1→v1.2 九 Tag 增补（Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming，11→20 值，u8 位段不变；工单 AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2；⑥ 决议「维持 11 值紧凑」结论保留，UE LLM tag 独立注册口径沿用）；② THR-R06 allowed_dirs 三增补（src/audio/ AU-ARB-1 路线①专用混音线程、src/network/ NW-ARB-1 路线①专用收发线程、src/profiler/ PF-ARB-2 路线B专属采样线程；模块自建线程白名单性质 = C-ARB-6 资源模块先例扩展，C-ARB-6 先例不外溢 Network 的登记已含 NW-1 决议）；③ 04 §2.1 三线程角色增补（AudioMixerThread/NetworkIOThread/ProfilerSamplerThread，创建权=模块自建 v1.5 登记白名单，关停序归 lifecycle 模块关停段联动）；④ Core 详设 §1.2 线程创建权封闭面修订（扩展为 ARB-D06 登记白名单：资源模块 C-ARB-6 + Audio 混音 + Network 收发 + Profiler 采样，工单 AU-1①/NW-1①/PF-2B）。同步修订 engine_rules.yaml（mem_tag_enum v1.2 九值、THR-R06 allowed_dirs 三行） |
+| v1.6 | 2026-11-29 | 架构收口修订批（用户直接授权修订批，**待 guardian 事后复核**——不属 ARB-D06 通道既有批处理，生效口径以本行登记为准）：① **GPU-R06 重建执行点与失效语义细化**：重建执行点=帧边界安全点（Pass 边界仅发现与推迟）、录制中止收口语义（未提交命令 Reset/已获取图像作废/同步状态废弃，fg_execute §4.1）、重建后禁止沿用旧附件命令与旧编译计划（fg_compile §4 全量失效边界）、兼容池项复用三条件（同设备+设备有效+GPU 完成零在飞）、DeviceLost=终止路径不做运行中热重建；既有 v1.4 池化细则不取代、叠加生效。② **ECS-R05 校验边界修订**：启动期校验范围收窄至声明层可判定项（取代 rwset_validator 既有"任意漏声明均在启动时捕获"表述与 M2 验收项同措辞——原因：条件分支中的未声明访问仅凭 SystemDecl 不可判定，原表述不可兑现）；访问级一致性由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言 + RELEASE 接口封闭承接（rwset_validator §2.6 权威细则）。③ 跨模块 GPU 关停统一时序（renderer/lifecycle §4.5 权威节）与 App 四段关停状态机 + 进程级终止兜底 ProcessTerminate(3)（App §4.5、THR-R09 v1.6 注记）登记。同步修订 engine_rules.yaml（GPU-R06/ECS-R05 evidence_hints、THR-R09 v1.6 注记、build_profiles 新增） |

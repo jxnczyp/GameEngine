@@ -1,6 +1,6 @@
 # Renderer 叶子详细设计：lifecycle（模块生命周期）
 
-> 文档版本：v1.1（2026-11-29 初版 v1；2026-11-28 工单包 ⑧ 决议回填 + RD-L 编号重编号）　评审状态：**待 guardian 评审**
+> 文档版本：v1.2（2026-11-29 架构收口修订批：新增 §4.5「跨模块 GPU 关停统一时序」权威节 + 五场景处置矩阵；§4.4/§5 关停 Job 超时口径对齐四段状态机；**用户直接授权修订批，待 guardian 事后复核**；v1.1 = 2026-11-29 初版 + 工单包 ⑧ 回填）　评审状态：**已冻结落卷 2026-11-29**
 > 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
 > 父详设：`docs/renderer_module_detailed_design.md` v1.1 —— 映射小节：§4.1、§4.3、§4.4（全部）、§3.1（arena 所有权段）、§3.3（渲染目标销毁口径）、§7（序列化钩子段）、§8（合规测试点关联）
 > 拆分文档：`docs/renderer/split_L1.md` —— 对应条目：REND-9（§2 第一层）；拓扑位置（唯一全向编排边·单向出边）与特化禁令见其 §4/§5
@@ -76,6 +76,34 @@ fn RecreateSwapchain() -> Result<void>           // 重建编排入口；经 Ini
 - **重建（§4.3）**：fg_execute Pass 边界触发回调 → RecreateSwapchain → 渲染目标重建（尺寸变化；**v1.4：非池化目标随建随毁重建；池化目标不随建随毁——旧规格池项句柄代际递增失效、新规格按池化分配（fg_compile §3.1 语义，GPU-R06 v1.4 细则）**）→ renderTargetBytes 记账 delta 投递（**v1.4：按池化持有量增减**，stats 叶）→ 正常执行；期间不崩溃（GPU-R06）；
 - **关停（§4.4·THR-R09 渲染段；v1.4 重排）**：停产帧 → 最后一个 CompiledFrame 执行完毕 → 取消/等待剔除 Job（有界超时，Job 撤销段）→ 自有**非池化**渲染目标/虚拟资源物理句柄 RAHI Destroy（入帧尾安全队列）→ 材质/网格等 Asset 句柄经 Asset Release/Unload 归还引用计数（**无 Destroy 权**）→ RAHI FlushIdle → 帧尾安全队列排空校验（第一轮）→ **swapchain 销毁 → 池化目标释放（RenderTargetPool 清池：池化句柄代际递增失效 + 物理 Destroy 入帧尾安全队列——v1.4 重排：池化目标释放序列置于 swapchain 销毁之后，工单包 ⑧；对齐 GPU-R06 v1.4「池化目标不随重建随建随毁、关停期延后集中释放」）** → RAHI FlushIdle → 帧尾安全队列排空校验（第二轮）→ RAHI DestroyDevice → 各叶逆序反初始化。
 
+### 4.5 跨模块 GPU 关停统一时序（**权威节，v1.2 新增，2026-11-29 架构收口修订**）
+
+> 本节为 Asset/Renderer/RAHI 三模块 GPU 关停的唯一权威时序（App 关停全序中的"阶段 P 预关停段 + Renderer 段 + Asset 段"展开）；asset/facade §4、asset_module §4.4、rahi/device §4.4、App §4.3 均以本节为序引用。**取代既有表述**：asset/facade §4 关停段"GPU 侧步骤归 Renderer 关停段句柄归还链"、App §4.3 v1.0"Renderer 段内完成 Asset 管辖句柄的全部 Release/Unload 归还"——归还语义保留，但 Asset **自有** GPU 资产的退役上移至预关停段（设备有效窗口内由 Asset 自己执行，不再寄宿于 Renderer 段）。生效口径 = v1.2 本节。
+
+| 步 | 动作 | 调用方 | 资源归属 | 完成条件（可进入下一步的证明） |
+|---|---|---|---|---|
+| 0 | 停产帧（停止新增渲染帧提交） | APP-4 退出帧边界（RunMainLoop 返回前） | 帧管线归 Renderer | 停产帧执行完毕，此后无新帧进入 |
+| 1 | 停止新增资产请求与上传（拒收态置位） | APP-3 阶段 P 调 Asset.PreShutdownQuiesce 第一段 | 加载/上传管线归 Asset | 拒收态生效，新 Load/上传提交 → 具名拒绝 |
+| 2 | 收口在途任务及回调（IO 线程 + 上传管线 join/收口，四段状态机段 ①→③） | Asset（自查自有线程与管线） | IO 线程/上传队列归 Asset | join 成功 / 收口原语 Ok（App §4.5 口径） |
+| 3 | 消费者归还引用（Scene/Editor/插件/Audio 对 Asset 句柄 Release/Unload） | 各消费者模块在**各自关停段**内执行（先于本表） | 句柄引用计数归 Asset | 归还后引用计数归零（残余 = 计数告警不阻塞） |
+| 4 | Asset 退役**自有** GPU 资产（全部 Ready 资源 Unload 编排 → evictor 销毁 GPU 实体，入 RAHI 帧尾安全队列——**设备有效窗口内执行**） | Asset（evictor 调用权归 Asset；销毁经 RAHI-5 帧尾安全队列，MEM-R06） | GPU 实体归 Asset | Unload 编排完成、evictor 队列零在飞（CPU 侧账面归零） |
+| 5 | Renderer 归还 Asset 管辖残余句柄引用（Release/Unload，无 Destroy 权）+ 退役**自有** GPU 资源（非池化 Destroy 入帧尾安全队列） | Renderer（lifecycle 关停段） | 池化/非池化目标归 Renderer（池 = RenderTargetPool） | 归还计数一致；自有 Destroy 全部入队 |
+| 6 | RAHI FlushIdle（第一轮）→ 帧尾安全队列排空校验（含步 4/5 全部销毁项）→ swapchain 销毁 → 池化目标释放（RenderTargetPool 清池，代际失效 + 物理 Destroy 入队）→ FlushIdle（第二轮）→ 排空校验 → **RAHI 句柄统计归零校验** | Renderer（编排）；FlushIdle/队列排空/句柄统计归 RAHI | 帧尾安全队列/句柄表归 RAHI | 两轮排空校验通过（失败 = Error 告警 + 泄漏登记，继续）+ 句柄统计归零 |
+| 7 | 销毁设备（DestroyDevice：钩子逆序 teardown → 后端实例销毁） | Renderer 经 RAHI（RAHI-1 唯一编排） | 设备归 RAHI | DestroyDevice 返回（GPU 工作全部完成 + 延迟销毁队列零残留，RAHI §4.4 口径） |
+| 8 | CPU 残余清理（**设备销毁后合法**）：Asset CPU 注册表/账本/统计复核、IO 线程收尾、Renderer 各叶逆序反初始化、RAHI 非设备态残余 | Asset 段 / Renderer 段 / RAHI 段 | 各自 CPU 态 | 各段自检通过（非零残留 = Error 告警不阻塞） |
+
+**CPU 清理与设备销毁的分界**：凡触碰 GPU 句柄/队列/交换链/设备的动作必须在步 7 前完成；步 8 起仅允许纯 CPU 态操作（内存释放、账本对账、统计落盘）。判断准则 = 是否引用任何 RhiDevice 派生句柄。
+
+**五场景 GPU 资源最终处置矩阵**：
+
+| 场景 | 处置 | 失败路径 |
+|---|---|---|
+| 正常退出 | 步 0~8 全序完成；GPU 资源按归属全退役 | — |
+| 仍有常驻资产（Pinned 未归还） | 步 3 残余引用计数告警 → 步 4 强制 Unload 编排（Pinned 强解引用 = 策略裁量点，默认记 Error 强制退役）→ GPU 资产最终处置方 = Asset（evictor，步 4） | 强解失败 → 计数不一致告警继续；销毁项仍入步 6 排空 |
+| 上传未完成（在途上传滞留） | 步 1/2 拒收 + 收口：在途上传取消/等待（取消点契约）；未能确认收口 → 本段失败上报 → **进程级终止兜底**（App §4.5） | GPU 资源交 OS 回收，不做部分销毁 |
+| 初始化只完成一部分（Renderer/RAHI Init 部分失败回滚后退出） | 已初始化叶逆序回滚（lifecycle §5）；未创建的 GPU 资源不存在；已创建部分按步 4~7 同序退役（池为空则空转） | 回滚失败 → Result 失败上交 App（ExitCode=1）；不进入步 8 之后依赖完整状态的段 |
+| 设备已丢失（关停前 DeviceLost） | 步 4~6 的 GPU 侧动作全部**跳过执行但保留账面注销**（销毁调用以 DeviceLost 短路返回，RAHI 侧标注设备无效）→ 直接步 7 DestroyDevice（短路清理路径）→ 步 8 CPU 清理；GPU 资源最终处置方 = OS/驱动（设备已失效，无destroy可执行） | DestroyDevice 失败 → Error 告警继续（设备丢失下唯一目标 = 进程干净退出） |
+
 ---
 
 ## 5. 异常失败路径、降级策略
@@ -84,7 +112,7 @@ fn RecreateSwapchain() -> Result<void>           // 重建编排入口；经 Ini
 |---|---|---|
 | RAHI CreateDevice 失败 | 降级保守管线（C7，能力裁剪） | 再失败 → Result 失败上交 App |
 | Init 部分失败 | **已初始化叶逆序回滚**（状态表驱动） | 无半初始化残留 |
-| 剔除 Job 等待超时（关停期） | 有界超时 → 强制收敛 + DEBUG 告警 | 关停不挂死（THR-R08） |
+| 剔除 Job 等待超时（关停期） | 有界超时未确认 → Fatal 日志 + 关停段失败上报编排面 → 进程级终止兜底（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订，取代"强制收敛 + DEBUG 告警后继续关停"表述：Job 未确认退出时继续触碰 GPU 资源与其构成竞态） | 关停不挂死（THR-R08——以终止路径保退出，不以跳过续析构保退出） |
 | FlushIdle 排空校验失败（第一轮/第二轮） | DEBUG 告警 + 泄漏登记 → 继续 DestroyDevice | 开发期暴露（长跑零泄漏验收兜底；第二轮为池化释放段专项校验，v1.4） |
 | 重建期间渲染目标重建失败 | 保守管线降档重试一次 → 失败跳帧；池化项代际失效路径按 fg_compile §3.1 重新租借 | 不崩溃（GPU-R06） |
 | Asset 句柄归还失败 | 计数告警（引用计数不一致信号） | 不阻塞关停序 |

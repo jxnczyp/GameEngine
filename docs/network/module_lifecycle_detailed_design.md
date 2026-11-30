@@ -1,6 +1,6 @@
 # Network 叶子详设：NW-8 模块生命周期与观测（module_lifecycle）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审）
+> 文档版本：v1.1（2026-11-29 架构收口修订批：§4/§5 关停段线程退出证明口径修订——join 成功为唯一证明，超时 → 进程级终止兜底 ProcessTerminate(3)（App §4.5）；**用户直接授权修订批，待 guardian 事后复核**；v1.0 = 2026-11-29 module-designer 首版）　评审状态：**已冻结落卷（2026-11-29，9 新模块叶子批次）**
 > **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[network_module_detailed_design.md](../network_module_detailed_design.md) v1.3 §4.1（初始化全部）/ §4.4（关停全部）/ §4.2（Update 入口编排）/ §2.5（观测面）/ §6（打点行/常驻内存行）/ §8（合规类核账）· 拆分：[split_L1.md](split_L1.md) §3 NW-8 行（**叶子表唯一权威**）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈**230 行**（**≤500 达标，零豁免**）
@@ -108,7 +108,7 @@ fn MemTagSelfAudit() -> void                       // internal；Shutdown 期 Ta
 - **初始化（§4.1 全部落位）**：App（装配，静态依赖边直调）→ Init(NetworkConfig{mtuBytes=1200, fragMax=32, tickRateHz=30, …}) → ① NW-4 预分配入口（句柄表/收发队列/帧缓冲/重组池一次性预分配，重组缓冲按 fragMax 上限核算；Tag=Network；稳态零分配）→ ② RegisterEvent(ConnectionStateChanged)（重名 → 启动终止）→ ③ NW-7 后端就绪（Udp/Tcp 经 Core §2.9；Loopback 无 socket）→ ④ NW-4 StartIoThread（[Network] 自建收发线程启动，创建权 = 宪法 v1.5 白名单）→ 返回 Result&lt;void&gt;；预算 <20ms（无资源加载、无 GPU 依赖）；
 - **每帧更新（§4.2 编排转发）**：Update [Game] → Zone(UpdateMs) → ① NW-3.RefreshWatermarks（水位统计，不搬运）→ ②③ NW-4 镜像消费/事件发布确认/统计刷新 → EndZone → 返回（App 随即 PollMessages 实际排空——NW-3 唯一排空点）；Zone(DispatchMs) 登记 = NW-3 排空关键路径包裹点（仅 2 Zone/帧）；
 - **异步路径**：无独立异步编排（异步面全在 NW-4 tick——本叶零 socket/零线程直触）；
-- **关停（§4.4 THR-R09 段位排布——唯一落位）**：停产帧 → Update 停调 → NW-2.CascadeDisconnectAll（逐一 DestroySession 级联：待发可靠队列尽力发送 + 有界窗）→ NW-4.StopIoThread（join 有界超时 THR-R08；超时项强制 Dropped + Warn，不无限等待）→ NW-7.CloseBackend（socket 关闭/Loopback 摘除）→ NW-4.ReleaseQueuesAndPools（释放预分配缓冲）→ MemTagSelfAudit（Tag=Network 残留自检——非零残留 Error 日志不阻塞退出）→ 模块逆序析构；无自有帧尾安全队列依赖（无 GPU 资源）、无 Job 依赖（NW-1 落定零 Job 提交）。
+- **关停（§4.4 THR-R09 段位排布——唯一落位）**：停产帧 → Update 停调 → NW-2.CascadeDisconnectAll（逐一 DestroySession 级联：待发可靠队列尽力发送 + 有界窗；会话层 Dropped 迁移为连接状态机终态，不构成 io_worker 线程退出证明）→ NW-4.StopIoThread（join 有界超时 THR-R08；**join 成功返回 = 线程退出唯一证明**；超时未确认退出 → 记 Fatal 日志 + 本段失败上报编排面 → 触发进程级终止兜底 ProcessTerminate(3)（App §4.5，2026-11-29 收口修订——取代 v1.1 原"超时项强制 Dropped + Warn，不无限等待"表述：Dropped 为会话状态而非线程退出证明，继续 ReleaseQueuesAndPools 与 io_worker 构成竞态））→ NW-7.CloseBackend（socket 关闭/Loopback 摘除）→ NW-4.ReleaseQueuesAndPools（释放预分配缓冲，仅 join 确认后执行）→ MemTagSelfAudit（Tag=Network 残留自检——非零残留 Error 日志不阻塞退出）→ 模块逆序析构；无自有帧尾安全队列依赖（无 GPU 资源）、无 Job 依赖（NW-1 落定零 Job 提交）。
 
 ---
 
@@ -118,7 +118,7 @@ fn MemTagSelfAudit() -> void                       // internal；Shutdown 期 Ta
 |---|---|---|
 | Init 失败（端口占用/权限/预分配失败/事件重名） | Result{ListenFailed/OutOfMemory/…} 状态上报 | App 裁量：退出 / 降级运行（单机模式，上层概念）；**模块不自裁**；Loopback 形态全量 API 可用 |
 | [Network] 收发面异常退出 | NW-3/NW-8 存活标志原子检出（R2/建-4）→ Err 上报 | 模块进入不可用态，App 裁量重启装配；不进程级 panic |
-| Shutdown 级联中有连接未及断开 | 有界窗尽力发送 → 强制 Dropped + Warn（不无限等待） | 关停路径有界（THR-R08/THR-R09），不阻塞退出 |
+| Shutdown 级联中有连接未及断开 | 有界窗尽力发送 → 强制 Dropped + Warn（不无限等待） | 关停路径有界（THR-R08/THR-R09），不阻塞退出；Dropped 仅为会话终态，线程退出以 NW-4.StopIoThread join 成功为准（join 超时 → 进程级终止兜底，App §4.5） |
 | MemTag 残留自检非零（Tag=Network） | Error 日志（不阻塞退出，Core §4.3 口径） | 定位面 = PERF 面板按 Tag=Network 分配点 |
 | 稳态堆分配 >0（运行期监控） | PERF 面板按 Tag=Network 定位 | MEM-R05 豁免须仲裁（ARB-D02）；默认实现零分配 |
 | Update 期间 NW-4 端点失败 | 失败经返回值透传（不吞错——API-R04 不静默） | 连接粒度隔离 |
@@ -154,7 +154,7 @@ fn MemTagSelfAudit() -> void                       // internal；Shutdown 期 Ta
 |---|---|
 | 正常 | Init→Update→Shutdown 全生命周期编排序（预分配→注册→后端就绪→线程启动 / 级联→join→后端关闭→释放→自检→逆序析构）；QueryNetworkStats 聚合出口与 NW-3/NW-4 镜像一致；Zone 包裹路径仅 2 处命中 |
 | 边界 | Init 预算 <20ms 实测；Loopback 形态全量 API 可用验证（非部分禁用）；Shutdown 在零会话/满会话两态的有界性；MemTag 残留自检零残留正例 |
-| 异常 | Init 端口占用 → ListenFailed Err 上报（App 裁量口径——模块不自裁验证）；事件重名 → 启动终止工程错误口径；收发线程异常退出 → 存活检出 → Err 上报链；MemTag 非零残留 → Error 日志不阻塞退出；Shutdown 中 join 超时强制终止路径 |
+| 异常 | Init 端口占用 → ListenFailed Err 上报（App 裁量口径——模块不自裁验证）；事件重名 → 启动终止工程错误口径；收发线程异常退出 → 存活检出 → Err 上报链；MemTag 非零残留 → Error 日志不阻塞退出；Shutdown 中 join 超时 → 进程级终止兜底路径（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订口径） |
 | 并发 | Shutdown 编排与 Update 停调的节拍对齐（停产帧语义——无新命令受理竞态）；QueryNetworkStats [Any] 读与 Shutdown [Game] 写并发安全 |
 | 合规 | **MemTag=Network 残留自检与记账核账（split_L1 待办⑤——分配记账仅 Tag=Network 扫描，MemTag v1.2 枚举合规）；Zone 仅 2 处审计（逐连接/逐消息 Zone 零出现——Network→Profiler 观测边归属核对）**；**分片阈值双口径 golden 对账核账（split_L1 待办②联动——mtuBytes 触发 / fragMax 派生上限唯一性）**；0x000F 段登记引用与 NW-ARB-8 批处理口径核对；**DEP-R10 扫描：零 ecs/scene 符号（banned_edges 机读 + 人工审计双保险）；零 FRepLayout/ReplicationGraph/快照复制/属性同步对标符号 pattern 扫描（硬红线 §8 用例）**；零自动重连注册/编排面扫描（§1.2 封口）；零 socket 符号（经 NW-7 核对）；零直接线程创建/join 原语（编排调用 NW-4 核对）；[Network] 线程创建合规联动核账（NW-4 落点 + THR-R06 allowed_dirs src/network/ 机读核对）；App 静态依赖边直调口径验证（服务注入零路径——NW-ARB-9 废止口径核对） |
 

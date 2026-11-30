@@ -1,7 +1,7 @@
 # Core/runtime 叶子详细设计（L1-10 生命周期骨架）
 
-> 文档版本：v1.1（2026-11-28 批次 2 叶子评审 UE 对标放行项回填：RT-4）　评审状态：**待 guardian 评审**
-> 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
+> 文档版本：v1.2（2026-11-29 架构收口修订批：§4.3 关停 jobs 两段 join 语义修订——detach 废止、进程级终止兜底；**用户直接授权修订批，待 guardian 事后复核**；v1.1 = 2026-11-28 批次 2 UE 对标放行回填 RT-4）
+> 【已冻结落卷 2026-11-29】评审通过+工单清账完成；2026-11-29 架构收口修订批经用户直接授权落笔，guardian 事后制衡复核
 > 父详设：docs/core_module_detailed_design.md v1.1（映射小节：§2.6 BeginFrame/FrameTime、§4.1、§4.2、§4.3、§4.4 样例验证归属、§5.1 未知异常逃逸行、§6 0.2ms 帧预算、C-ARB-3 / C-ARB-6）
 > 拆分文档：docs/core/split_L1.md（L1-10；§3 拓扑序末位，全 Core 唯一广依赖叶）
 > 行数预算：≈300 业务 C++ 行（≤500 规约内，无豁免）
@@ -104,15 +104,21 @@ BeginFrame() → FrameTime
   └─ （平台事件泵由 App 驱动，非本叶职责）
 ```
 
-### 4.3 关停（父 §4.3 编排归属）
+### 4.3 关停（父 §4.3 编排归属；v1.1 修订——detach 不构成线程退出证明，2026-11-29 收口修订）
 ```
 App → Core::Shutdown()
-  ├─ jobs：两段有界 join（5s → Cancelled 广播 → 2s → detach + Fatal 日志）
-  ├─ eventbus：拒绝新订阅 → 清空队列
+  ├─ jobs：两段有界 join（第一段 5s：等待全部活动 Job → 超时项 Cancelled 广播；
+  │   第二段 2s：join 全部 worker → **成功 = 线程退出唯一证明** → 继续后续步；
+  │   **失败（仍有 worker 未退出）→ 本叶不再返回**：记 Fatal 日志 → 调用 platform 叶
+  │   ProcessTerminate(3) 进程级终止（App §4.5 登记的唯一入口调用方之一）——
+  │   取代 v1.0/v1.1 原"2s → detach + Fatal 日志"表述：detach 后线程仍在运行，
+  │   继续析构 eventbus/memory/diag 与其构成数据竞态，且日志非退出证明）
+  ├─ eventbus：拒绝新订阅 → 清空队列（仅 jobs join 确认后执行）
   ├─ base_types：日志 flush；diag 打点缓冲落盘（若启用导出）
   ├─ memory：分配器自检（MemTag 逐项残留 → 非零残留 Error 日志，不阻塞退出）
   └─ diag：CrashReporterShutdown（最后卸载信号处理器）
 ```
+> App 外层等待预算（APP-3 每段 5s）覆盖 Core::Shutdown 全程（jobs 内部 5s+2s 两段计为其段内实现，外层预算不变）；内部预算超限在外层预算耗尽前触发终止兜底，两层预算不冲突。
 
 ### 4.4 公共边界 catch-all（C-ARB-3 落位；RT-4 已放行 A 口径）
 - **四大入口最小 catch-all**（Init/BeginFrame/EndFrame/Shutdown——RT-4 已放行 A）：仅此四处为公共边界 catch-all 拦截点，拦截未知异常逃逸 → Fatal 日志 → 崩溃报告（diag SIGABRT 管线承接）；

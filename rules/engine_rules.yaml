@@ -1,12 +1,17 @@
 # engine_rules.yaml — 机读规则清单（校验 Agent 消费）
 # 与 docs/03_constitution.md 条目一一对应（rule_id 双向映射）。
 # 修改规则时：先改宪法文档，再同步本文件，二者编号必须一致。
+# 维护源口径（2026-11-29 架构收口修订登记）：本文件的 dag_edges/banned_edges/allowed_dirs/
+# build_profiles 为**机读边集唯一事实源**（校验 Agent 唯一读取源）；docs/01_modules_dag.md §3.1
+# 与 docs/global_deps.md 为文档镜像，须与本文件同一提交内同步；M0 起校验 Agent 增加三方
+# 一致性对账 + 构建产物边对账（08_roadmap M0 验收项）。
 # schema_version: 1
 
 meta:
   schema_version: 1
   constitution_doc: docs/03_constitution.md
   dag_doc: docs/01_modules_dag.md
+  deps_doc: docs/global_deps.md
   # 2026-11-28：人工架构师输入新增 9 个一级顶层模块（animation/input/audio/ui/network/profiler/navigation/localization/streaming）
   modules: [Core, Math, RAHI, ECS, Asset, Renderer, Physics, Scene, Animation, Audio, UI, Network, Navigation, Input, Profiler, Localization, Streaming, Editor, App]
   check_types: [include_graph, symbol_scan, pattern, runtime_metric, struct_assert]
@@ -47,6 +52,19 @@ dag_edges:
   #（2026-11-29，归档 NW-ARB-9.md；与 docs/01_modules_dag.md §3.1、docs/global_deps.md app 行
   # 三处权威源同步回填；DEP-R01 [AUTO] 机读校验随本条目生效）
   - {from: App,      to: [Editor, Renderer, Physics, Scene, Animation, Input, Audio, UI, Network, Profiler, Asset, ECS, RAHI, Core, Math]}
+
+# ============ 构建剖面（2026-11-29 架构收口修订，editor_module_detailed_design §10 / APP-3 §4.1.2）============
+# 裁剪开关 GE_WITH_EDITOR 为构建期常量（非 EngineConfig 运行时字段）；校验 Agent 按 build_profiles
+# 取生效边集：trimmed 剖面下 App→Editor 边不存在（App 不链接 editor 目标、EditorInit 注册入口不登记），
+# DEP-R07 ImGui 白名单校验按无 Editor 面执行；运行时隐藏（EditorSetVisible(false))不改边集
+build_profiles:
+  - profile: full        # 带编辑器（可见/隐藏由 editorEnabled 运行时字段裁量，边集一致）
+    dag_edges_source: dag_edges          # 默认边集原样生效
+  - profile: trimmed     # 构建时完全移除编辑器（GE_WITH_EDITOR=OFF）
+    dag_edges_source: dag_edges
+    exclude_edges: [{from: App, to: Editor}]
+    excluded_modules: [Editor]
+    note: 裁剪构建须在无 Editor/ImGui 对象代码条件下完成 App 链接与启动（M6 首次集成验证项）
 
 banned_edges:
   # 任何未在 dag_edges 中出现的边都是违规；以下为显式强调的典型反向边
@@ -288,6 +306,10 @@ ecs_rules:
     check_type: struct_assert
     what: system_rw_conflict
     enforcement: AUTO   # 调度器启动时校验读写集，冲突系统串行
+    # v1.6 校验边界修订（2026-11-29 架构收口修订批，宪法 v1.6）：启动期校验仅覆盖声明层
+    #（引用 ID 已注册/单例漏纳入/闭包相交/串行组划分——仅凭 SystemDecl 可判定项）；
+    # 访问级一致性由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言
+    # + RELEASE 接口封闭承接（rwset_validator §2.6 权威细则）
   - rule_id: ECS-R06
     check_type: pattern
     what: duplicate_component_registration
@@ -353,14 +375,18 @@ arb_rules:
   # GPU-R06 v1.4 实施细则修订（ARB-D06，工单包 ⑧，2026-11-28，宪法 v1.4）：
   # 重建=全局事件评审口径更新为「重建=全局事件 + 池化目标不随 swapchain/Device 重建随建随毁、
   # 重建期池化句柄代际失效处理（对齐 MEM-R04）」；非池化目标随建随毁口径不变
-  - {rule_id: GPU-R06, evidence_hints: swapchain 重建=全局事件评审（v1.4 细则：池化目标不随重建随建随毁，重建期池化句柄代际失效处理——对齐 MEM-R04；非池化目标随建随毁口径不变）}
+  # v1.6 修订（2026-11-29 架构收口修订批，宪法 v1.6）：重建执行点=帧边界安全点（Pass 边界仅发现
+  # 与推迟）；录制中止收口语义（未提交命令 Reset/已获取图像作废/同步状态废弃，fg_execute §4.1）；
+  # 重建后禁止沿用旧附件命令与旧编译计划（fg_compile 全量失效边界）；兼容池项复用三条件
+  # （同一逻辑设备+设备仍有效+GPU 完成零在飞）；DeviceLost=终止路径，不做运行中热重建
+  - {rule_id: GPU-R06, evidence_hints: swapchain 重建=全局事件评审（v1.4 细则：池化目标不随重建随建随毁，重建期池化句柄代际失效处理——对齐 MEM-R04；非池化目标随建随毁口径不变；v1.6 细则：重建执行点=帧边界安全点+录制中止收口+重建后编译计划全量失效+兼容池项复用三条件+DeviceLost=终止路径，fg_execute §4.1/fg_compile §4）}
   - {rule_id: MEM-R03, evidence_hints: 跨模块 shared_ptr / 裸所有权扫描告警}
   - {rule_id: MEM-R06, evidence_hints: 录制期销毁断言（RAHI 帧尾安全队列唯一入口）}
   - {rule_id: MEM-R08, evidence_hints: 跨边界传递类型的 trivially-copyable 检查}
   - {rule_id: THR-R04, evidence_hints: IO 线程回调中 ECS/Renderer 符号扫描}
   - {rule_id: THR-R05, evidence_hints: 渲染线程对 ECS 的可变访问扫描（应恒为空）}
   - {rule_id: THR-R07, evidence_hints: 物理回调内直接 ECS 写入扫描}
-  - {rule_id: THR-R09, evidence_hints: 关停顺序集中审查（App 层唯一关停路径；v1.4 注记：渲染段含 swapchain 销毁后池化目标释放段序，lifecycle §4；v1.5 注记：AudioMixer/NetworkIO/ProfilerSampler 三模块自建线程的停止/排空/join 编入 lifecycle 模块关停段联动，04 §2.1）}
+  - {rule_id: THR-R09, evidence_hints: 关停顺序集中审查（App 层唯一关停路径；v1.4 注记：渲染段含 swapchain 销毁后池化目标释放段序，lifecycle §4；v1.5 注记：AudioMixer/NetworkIO/ProfilerSampler 三模块自建线程的停止/排空/join 编入 lifecycle 模块关停段联动，04 §2.1；v1.6 注记 2026-11-29 架构收口修订：各模块关停段执行四段状态机（停止接收新工作→发出取消→等待退出确认→释放资源），join 成功/收口原语成功 = 线程退出唯一证明——detach/取消标志/Dropped 状态/Fatal 日志均非退出证明；任一段等待超时未确认退出 → 进程级终止兜底 ProcessTerminate(3)，不跳过继续析构；预关停段 P（Asset GPU 资产退役编排）编入 App 关停全序，App §4.3/§4.5）}
 
 # ============ 豁免登记（EXEMPT）============
 # 豁免必须登记 here + 理由 + 过期里程碑；过期后校验 Agent 自动重新报警

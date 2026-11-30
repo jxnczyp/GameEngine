@@ -1,6 +1,6 @@
 # RAHI-1 设备与能力（device）叶子详细设计
 
-> 文档版本：v1.1（2026-11-28 批次 2 叶子评审回填：TW-DEV-1 登记备查 / TW-DEV-2 勘误落档）　评审状态：**待 guardian 评审**
+> 文档版本：v1.2（2026-11-29 架构收口修订批：§4.4 销毁序 RAHI 收口确认义务显式化（GPU 工作完成确认点 + 延迟销毁队列零残留收口证明 + DeviceLost 短路路径），权威节 = renderer/lifecycle §4.5；**用户直接授权修订批，待 guardian 事后复核**；v1.1 = 2026-11-28 批次 2 回填 TW-DEV-1/2）　评审状态：**已冻结落卷 2026-11-29**
 > 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
 > 父详设：[rahi_module_detailed_design.md](../rahi_module_detailed_design.md) v1.1 —— 映射小节：§2.1、§2.8、§4.1、§4.4、§5（requiredFeature/设备丢失行）、§5.4、§8
 > 拆分依据：[split_L1.md](split_L1.md) §3 RAHI-1　层内边集（权威）：本叶**无层内出边**（纯输入侧，被 RAHI-2/3/4/6 消费）
@@ -92,11 +92,16 @@ CreateDevice：Desc 校验（越界→InvalidParam）→ Backend_Select（R-ARB-
 ### 4.3 异步
 无（装配期全同步；能力探测不引入后台线程）。
 
-### 4.4 销毁（父 §4.4 THR-R09 GPU 段编排）
+### 4.4 销毁（父 §4.4 THR-R09 GPU 段编排；v1.2 修订——RAHI 侧收口确认义务显式化，跨模块统一时序权威 = renderer/lifecycle §4.5）
 ```
 DestroyDevice：钩子逆序 teardown 触发（Swapchain → Upload → Command → FrameSync）
-→ FrameSync 钩子内 FlushIdle（全量 fence 等待）→ Resource 钩子内安全队列全量排空
+→ FrameSync 钩子内 FlushIdle（全量 fence 等待——**GPU 工作全部完成确认点**）
+→ Resource 钩子内安全队列全量排空（**延迟销毁队列收口确认：队列零残留 = 收口证明**；
+  排空前已入队的销毁项含 Asset 预关停段（GPU 资产退役）与 Renderer 段（自有资源+池化释放）
+  全部条目——统一时序步 4~6，本叶只执行排空与确认，不做归属判定）
 → Swapchain 销毁 → 后端实例销毁（接缝）→ 句柄表残留检查（残留 = Error + 泄漏告警）
+→ 设备丢失态（关停前 DeviceLost）：上述 GPU 侧动作以 DeviceLost 短路返回（账面注销
+  保留，无 destroy 可执行）→ 走统一时序步 7 短路清理路径（lifecycle §4.5 矩阵）
 ```
 
 ## 5. 异常失败路径、降级策略

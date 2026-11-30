@@ -1,7 +1,6 @@
 # Core/jobs 叶子详细设计（L1-6 任务系统，拆分豁免叶）
 
-> 文档版本：v1.1（2026-11-28 批次 2 叶子评审 UE 对标放行项回填：JB-6）　评审状态：**待 guardian 评审（含豁免复核）**
-> 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
+> 文档版本：v1.2（2026-11-29 架构收口修订批：§4.4 关停第二段 join 失败处置——detach 废止、进程级终止兜底 ProcessTerminate(3)；**用户直接授权修订批，待 guardian 事后复核**；v1.1 = 2026-11-28 批次 2 UE 对标放行回填 JB-6）　评审状态：**已冻结落卷（2026-11-29）**；本次修订经用户直接授权落笔，guardian 事后制衡复核
 > 父详设：docs/core_module_detailed_design.md v1.1（映射小节：§2.7、§4.1 Job 启动、§4.3 关停序列、§4.4 fork/join 样例、§5.1 死锁嫌疑/watchdog、§8 Job 行）
 > 拆分文档：docs/core/split_L1.md（L1-6；§3 拓扑序第 6 位，与 diag 并行层）
 > 行数预算：≈520 业务 C++ 行（超 500 上限，走拆分豁免——见 §0 豁免登记条款）
@@ -106,13 +105,17 @@ Worker(任务A 完成) → 自动释放 h1 依赖 → 调度任务B；依赖次�
 ### 4.3 watchdog 周期
 - 周期检测：10s 无进展的依赖环 → 记 Fatal 日志 + 强制打破等待（相关句柄标记 Cancelled），不进程级 panic（父 §5.1）。
 
-### 4.4 关停（父 §4.3 Core 段，本叶执行）
+### 4.4 关停（父 §4.3 Core 段，本叶执行；v1.2 修订——detach 废止，2026-11-29 收口修订）
 ```
 Shutdown（runtime 编排调用）：
   第一段：等待全部活动 Job（有界超时 5s）
-  → 超时项强制标记 Cancelled → 取消信号广播
-  → 第二段：有界 join（2s）→ 仍未退出者 detach 并记 Fatal 日志
-    （其 JobContext 不再被触碰，避免析构竞态）
+  → 超时项强制标记 Cancelled → 取消信号广播（取消标志不构成线程退出证明）
+  → 第二段：有界 join（2s）→ 全部 worker join 成功 = 退出唯一证明 → 返回成功
+  → 失败（仍有 worker 未退出）→ 本叶不提供 detach 兜底（v1.1 原"detach + Fatal 日志，
+    其 JobContext 不再被触碰"表述废止：detach 后线程仍在运行，继续析构与其构成竞态，
+    且 Fatal 日志非退出证明）→ 记 Fatal 日志 → 上报 runtime（编排层）→
+    调用进程级终止路径 ProcessTerminate(3)（App §4.5 登记；Core::Shutdown 内执行）——
+    worker 持有的队列/节点池/线程局部 Arena 全部交 OS 回收，永不销毁
 ```
 
 ---
@@ -126,7 +129,7 @@ Shutdown（runtime 编排调用）：
 | Job 内嵌套 Wait 死锁 | IsInWorkerThread 检查 + 回调内阻塞未提交依赖 = 违规断言（DEBUG）；RELEASE 依赖 watchdog 兜底 | — |
 | fork 深度超 64 | JobContext::Sub 返回失败/DEBUG 断言 | 调用方拆分任务 |
 | Job 内失败（**JB-6 已放行：异常支持范围 = 错误码通道**） | 回调错误码/失败标志位落 JobHandle 状态 → Wait 返回 InternalFatal（不进程级传播，父 §5.2 语义承接）；**Job 边界不设 try/catch 包边界**（UE check 直接 crash 口径：-fno-exceptions 下无异常面，桌面异常构建亦不逐点包裹——与 runtime RT-4 四大入口最小 catch-all 分工，进程级兜底归 runtime） | — |
-| Background 任务未完成即关停 | 关停两段序列（§4.4）；detach 残留不触碰 Context | 进程退出兜底 |
+| Background 任务未完成即关停 | 关停两段序列（§4.4）；第二段 join 全部成功方返回；join 失败 → Fatal 日志 + 进程级终止兜底（ProcessTerminate(3)，App §4.5——v1.2 修订：detach 残留表述废止，detach/Cancelled 标志/Fatal 日志均非线程退出证明） | 进程退出兜底（终止路径 OS 回收，永不析构残留上下文） |
 | 提交时关停中 | Submit 返回 Null 句柄 + Warn | — |
 
 ---
@@ -157,7 +160,7 @@ Shutdown（runtime 编排调用）：
 | 正常 | Submit/Wait/WaitAll 往返；fork/join 深度内多层嵌套；Parallel 与 Background 双队列隔离；ShouldCancel 生效 |
 | 边界 | fork 深度恰 64/超 64；deps 空集与多依赖汇聚；Wait timeout=0（立即判定）；WorkerCount 边界（1 核 = 0 额外 worker） |
 | 异常 | Wait 超时语义（父 §8）；依赖环检测（watchdog 触发→Cancelled）；嵌套 Wait 死锁用例；Job 内失败 → 错误码通道落 JobHandle → Wait InternalFatal 不进程级传播（JB-6 已放行口径：无异常面依赖） |
-| 并发 | 4 线程 fork/join 往返 <10µs 基准；高并发 Submit（8 线程 × 10^6）无丢失；关停两段序列（有任务运行中关停；超时项 Cancelled 广播；detach 残留不触碰 Context） |
+| 并发 | 4 线程 fork/join 往返 <10µs 基准；高并发 Submit（8 线程 × 10^6）无丢失；关停两段序列（有任务运行中关停；超时项 Cancelled 广播；第二段 join 失败 → 进程级终止兜底断言——v1.2 修订，无 detach 路径） |
 | 契约 | Job 内创建线程 DEBUG 断言（THR-R06）；Wait 无默认参数（签名级编译验证）；无完成回调接口（符号扫描零导出，C-ARB-1）；Job 边界无 try/catch 包边界扫描（JB-6 已放行，-fno-exceptions 编译验证联动） |
 | 豁免复核 | 实施阶段行数对账登记（≤500 或豁免维持论证，随 §0 条款闭环）——工程验收项，非运行时用例 |
 

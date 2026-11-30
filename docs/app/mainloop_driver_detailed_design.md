@@ -1,6 +1,6 @@
 # APP-4 主循环驱动器（mainloop_driver）详细设计
 
-> 文档版本：v1.0（2026-11-28）　评审状态：**待 engine-architecture-guardian 评审**
+> 文档版本：v1.1（2026-11-29 架构收口修订批：§4.2 每帧序列逐帧驱动归属落定补齐（Profiler/Localization/Network/Streaming/Animation/Audio 驱动位 + 帧驱动归属表），v1-frozen 骨架不变；**用户直接授权修订批，待 guardian 事后复核**；v1.0 = 2026-11-28 初版）　评审状态：**待 engine-architecture-guardian 评审**
 > 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
 > 父详设：[../app_module_detailed_design.md](../app_module_detailed_design.md) v1.1（R3 通过）——承接其 §2 主循环段、§2 平台生命周期转发段、§4 退出链/消费登记/Fatal 路径、§5 关停超时行（触发侧）、§6 主循环开销与生命周期回调预算、§8 测试点"主循环/平台"两类
 > 拆分文档：[app/split_L1.md](app/split_L1.md) v1.1（split-reviewed）——依据 §2 依赖链图 + §3 "APP-4 主循环驱动器"叶子明细；§4 待办"关停传输机制须落定并与 APP-3 关停序触发点闭环"在本篇 §4.3 落定
@@ -73,16 +73,44 @@ APP-3 阶段 5 填充 AppRuntimeState（句柄集合 + 配置面快照 + shutdow
   → 单向移交 → 本叶 RunMainLoop 进入稳态（无自设初始化；一切就绪前提由装配序保证）
 ```
 
-### 4.2 每帧序列（v1-frozen，父详设 §2 主循环段）
+### 4.2 每帧序列（v1.1：v1-frozen 骨架不变 + 逐帧驱动归属落定补齐——2026-11-29 架构收口修订；父详设 §2 主循环段）
 
 ```
-BeginFrame → 输入聚合 → EditorTick（可见态；editorEnabled=false 时经 EditorSetVisible(false)
-  裁剪路径零 ImGui 开销）→ RunSystems(三阶段) + Physics.Step → OnUpdate（插件，经运行态回调
-  通道调用——通道以运行态回调指针承载，不新增 APP-4→APP-3 叶边、不 include game_module_abi.h）
+BeginFrame → Profiler.BeginFrameSample（帧界通知，[Game] 微秒级——无 Profiler 构建经
+  PROF_GUARDED 空展开零开销）→ 输入聚合（Input 快照聚合——Input 公共面）
+  → Localization Update（LC-6 服务注入面逐帧驱动步；注入槽为空 = 跳过）
+  → EditorTick（可见态；editorEnabled=false 时经 EditorSetVisible(false) 裁剪路径零 ImGui
+  开销；构建裁剪（GE_WITH_EDITOR=OFF）整步不编入）→ Network.Update + PollMessages
+  （NW-8 每帧固定入口——NW-ARB-9 静态边直调，App 网络驱动唯一落位）→ StreamingSys.Update
+  （ST 请求派发逐帧驱动——服务注入面；注入槽为空 = 跳过）→ RunSystems(三阶段；Animation
+  AN-2 SyncSettle 的 S1/S2 flush 段驱动与 UI layout_system 均经 RunSystems 系统驱动，
+  App 零直调) + Physics.Step → OnUpdate（插件，经运行态回调通道调用——通道以运行态回调
+  指针承载，不新增 APP-4→APP-3 叶边、不 include game_module_abi.h）
+  → Animation::Update③（SyncSettle 收尾段驱动——AN-2 编排第③项，App 逐帧调用位）
+  → Audio::Update（AU-7 三步——排空回写/镜像刷新/Stats；Null 后端与注入失败禁用态跳过）
   → 场景事务轮询（Scene 公共只读查询面——split_L1 v1.2 变更单口径）→ 渲染执行（Compile+Execute；
-  提取属 PreRender/S2 内——RD-ARB-6 方案 A 现状口径，P2-7）→ EndFrame → 平台事件泵 →
-  退出判定（幂等标志 + 挂起态检查）→ 达成则写 shutdownRequest 并返回（交 APP-3 执行逆序关停）
+  提取属 PreRender/S2 内——RD-ARB-6 方案 A 现状口径，P2-7）→ Profiler.EndFrameSample
+  → EndFrame → 平台事件泵 → 退出判定（幂等标志 + 挂起态检查）→ 达成则写 shutdownRequest
+  并返回（交 APP-3 执行逆序关停）
 ```
+
+**帧驱动归属表（v1.1 落定，逐帧推进服务的驱动位核对——2026-11-29 收口修订）**：
+
+| 服务 | 驱动模型 | 驱动位 | 未启用/注入缺失时 |
+|---|---|---|---|
+| Profiler | App 直调帧界通知 | BeginFrame 后 BeginFrameSample / EndFrame 前 EndFrameSample（PROF_GUARDED 空展开） | 裁剪构建整体不编入 |
+| Input | App 直调聚合 | 输入聚合步（本叶既有） | Input::Init 失败 → 空快照继续 |
+| Localization | 服务注入 + App 直调 | LC-6 Update（语言切换提交在语言切换请求置位的下一帧 Update 步落定——LC 模块口径） | 注入槽空 = 跳过 |
+| Editor | App 直调 Tick | EditorTick 步 | 隐藏态走 EditorSetVisible(false) 裁剪路径；构建裁剪整步不编入 |
+| Network | 静态边 App 直调 | Network.Update + PollMessages（每帧固定入口） | NW-8 静态边不裁剪（列入 App 链接集） |
+| Streaming | 服务注入 + App 直调 | StreamingSys.Update（请求派发位） | 注入槽空 = 跳过（App 空转步） |
+| Animation | RunSystems 系统驱动 + App 编排调用 | AN-2 S1/S2 flush 段经 RunSystems；Update③ 收尾段在 OnUpdate 后 | Init 失败 → 上报禁用，跳过 |
+| UI | RunSystems 系统驱动 | layout_system 经 RunSystems（order<1000 PreRender 时序） | 组件未注册则系统空转 |
+| Audio | App 直调 | Audio::Update（混音执行在 [Audio] 侧经设备回调驱动，与帧边界无绑定） | Null 后端静音降级 + 禁用态跳过 |
+| ECS/Physics | App 直调 | RunSystems 三阶段 + Physics.Step | 不可裁剪（核心面） |
+| Scene/Renderer | App 直调 | 场景事务轮询 + 渲染执行 | 不可裁剪 |
+
+> 驱动位裁决口径：凡走 ECS 系统驱动的服务（Animation 系统段/UI）App 不直调其系统实现，仅调模块编排入口；凡模块生命周期文档登记"每帧固定入口"的（NW-8 Update/PollMessages、AU-7 Update、LC-6 Update、ST Update）落位如上，与各模块 lifecycle §4.2 逐帧链一致。
 
 ### 4.3 退出收集与**关停传输机制落定（split_L1 §4 待办闭环）**
 

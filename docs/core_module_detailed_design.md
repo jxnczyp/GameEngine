@@ -390,7 +390,9 @@ BeginFrame() → FrameTime
 ```
 App → Core::Shutdown()
   ├─ Job: 等待全部活动 Job（有界超时 5s）→ 超时项强制标记 Cancelled → 取消信号广播后二次有界 join（2s）
-  │   → 仍未退出者 detach 并记 Fatal 日志（其 JobContext 不再被触碰，避免析构竞态）
+  │   → 仍未退出者 = join 未确认退出（2026-11-29 收口修订：detach 废止——detach/Fatal 日志
+  │     非线程退出证明，续行析构与 worker 构成竞态）→ Fatal 日志 + 进程级终止兜底
+  │     ProcessTerminate(3)（core/jobs §4.4 v1.2、App §4.5；残留上下文交 OS 回收）
   ├─ 事件总线：拒绝新订阅，清空队列
   ├─ 日志 flush；打点缓冲落盘（若启用导出）
   └─ 分配器自检：MemTag 逐项残留统计 → 非零残留 = Error 日志（不阻塞退出）

@@ -1,6 +1,6 @@
 # Editor 模块详细设计（轻量版：装配流程 + 生命周期为主）
 
-> 文档版本：v1.3（2026-11-28，ED-ARB-4 方案 A 回填）　评审状态：**通过**（架构收口官 R2 复审，2026-11-27）
+> 文档版本：v1.4（2026-11-29 架构收口修订批：新增 §10 构建裁剪与运行时隐藏（GE_WITH_EDITOR 构建期开关归属 + 三配置口径）；**用户直接授权修订批，待 guardian 事后复核**；v1.3 = 2026-11-28 ED-ARB-4 回填）　评审状态：**通过**（架构收口官 R2 复审，2026-11-27）
 > 上位文档：[01 模块DAG](01_modules_dag.md) · [03 宪法](03_constitution.md)（DEP-R07）· [02 分层契约](02_layers_contracts.md) §3
 > 轻量版说明：编辑器为纯消费层，接口面刻意最小；本详设聚焦装配/生命周期/隔离边界，面板内部设计随 M6 迭代（不冻结）。
 
@@ -144,3 +144,17 @@ Play 切换（P1-1 快照先行）：EditorPlayModeChanged 事件 → Scene Snap
 | ED-ARB-2 | Gizmo 拾取实现归属：Editor 直调 Physics Raycast（合法依赖边，直查世界）vs 经 IRendererServices 屏幕空间拾取（GPU 拾取） | 新增 | Raycast 是 Physics 公共 API（Physics §2.3），Editor 直调无需中转；两案取舍归仲裁 |
 | ED-ARB-4 | ImGui 平台后端绑定的窗口原生句柄授权（guardian 工单）：A=Core 在 DEP-R07 白名单目录提供绑定封装 API（扩展 authorization_lists 登记 Core 内部授权点）vs B=绑定上移 App 薄壳（扩名单含 App）vs C=authorization_lists 直加 Editor（ARB-D06 宪法变更） | guardian / DEP-R07 / API-R01 | ✅ **已决议**（2026-11-28，ue-arch-reference 对标非人工仲裁，按方案 A 放行；B/C 违反 DEP-R03/API-R01 不进入仲裁；归档见 docs/arbitration_records/ED-ARB-4.md） |
 | ED-ARB-3 | 编辑器运行帧率与渲染帧率解耦（编辑器 30Hz 节流省电） | 新增 | 影响手感；M6 观测后定 |
+
+## 10. 构建裁剪与运行时隐藏（v1.4 新增，2026-11-29 架构收口修订）
+
+**构建裁剪开关** = 构建系统目标选项 `GE_WITH_EDITOR`（构建期常量，非 EngineConfig 运行时字段——EngineConfig 只承载 editorEnabled 运行时开关，两者正交）。Editor 链接边（App→Editor 静态链接）与注册入口（EditorInit 注入面）**均归编辑器构建独有**：裁剪构建下 App 不链接 editor 目标与 ImGui 对象代码、装配阶段 4 条目编译期条件化剔除（App 对 Editor 符号零引用）、EditorInit 注册入口不登记、dag_edges 中 App→Editor 边不存在（engine_rules.yaml `build_profiles` 口径，校验 Agent 按 GE_WITH_EDITOR 取边集）。
+
+**三配置口径**：
+
+| 配置 | 依赖 | 入口 | 执行路径 |
+|---|---|---|---|
+| 带编辑器且可见（editorEnabled=true 且可见态） | App 链接 editor 目标（含 ImGui，经 DEP-R07 白名单）；注入 IWorldServices/ISceneServices/IAssetServices | EditorInit（装配阶段 4，服务注入通道③）+ EditorTick | 每帧 EditorTick 全量（ImGui 新帧→面板绘制→变更命令→S1/S2 flush）；§6 预算全档生效 |
+| 带编辑器但隐藏（editorEnabled=true 且 EditorSetVisible(false)） | 同上（对象代码全编入） | EditorInit/Tick 照常调用 | EditorTick 走裁剪态路径（≤0.1ms：绘制全跳过、事件订阅与 B/C 状态逻辑保留）；**运行时隐藏仅控制可见性与帧内工作，不改变链接与符号面** |
+| 构建时完全移除（GE_WITH_EDITOR=OFF） | App 不链接 editor/ImGui——**无 Editor/ImGui 对象代码条件下完成 App 链接与启动**；dag_edges 无 Editor 边、DEP-R07 白名单校验按无 Editor 面执行 | EditorInit 注册入口不登记（装配阶段 4 条目剔除，APP-3 §4.1.2） | 帧循环不含 EditorTick 步；editorEnabled 运行时字段无消费者（App 装配不读 Editor 面） |
+
+裁剪构建的验收（M6 对应里程碑）：无 Editor 构建链接成功 + 启动冒烟（08_roadmap M6 首次集成验证项）。

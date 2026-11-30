@@ -1,7 +1,8 @@
 # 全局模块DAG依赖表
 维护：engine-architecture-guardian
 2026-11-28 本次同步由 module-designer 代写、guardian 复核（guardian 红线不直接改文件）
-版本：v1.4（2026-11-29，NW-ARB-9 确认登记回填：app 行增补 network——App→Network 上行消费边 [AUTO]，归档 NW-ARB-9.md；v1.3 = 2026-11-28，对齐宪法 v1.3 与 docs/01_modules_dag.md §3.1 当前边集；旧名 resource→asset、render→renderer 已全量映射；2026-11-28 新增 9 个一级顶层模块全量登记，含业务→Profiler 13 条显式允许边）
+版本：v1.5（2026-11-29 架构收口修订：新增维护源口径头注——机读唯一事实源 = rules/engine_rules.yaml dag_edges/banned_edges/allowed_dirs/build_profiles，本文件为文档镜像，须与 YAML 及 docs/01_modules_dag.md §3.1 同一提交内同步，M0 起三方一致性对账；v1.4 = 2026-11-29 NW-ARB-9 确认登记回填：app 行增补 network——App→Network 上行消费边 [AUTO]，归档 NW-ARB-9.md；v1.3 = 2026-11-28，对齐宪法 v1.3 与 docs/01_modules_dag.md §3.1 当前边集；旧名 resource→asset、render→renderer 已全量映射；2026-11-28 新增 9 个一级顶层模块全量登记，含业务→Profiler 13 条显式允许边）
+**维护源口径（2026-11-29 架构收口修订登记）**：本表与 01 §3.1 均为 rules/engine_rules.yaml 的文档镜像；边集变更流程 = 先改 YAML（机读事实源）→ 同提交内同步本表与 01 §3.1；裁剪构建（GE_WITH_EDITOR=OFF）下 App→Editor 边不存在（build_profiles 口径）。
 规则：单向依赖，禁止环；只能依赖上游，不能反向依赖
 格式：模块名 → [依赖模块列表]
 
