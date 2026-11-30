@@ -28,7 +28,7 @@
 | 模块 | 层 | 目录 | 职责一句话 | 自研/外部 |
 |---|---|---|---|---|
 | **Core** | L1 | `src/core/` | 平台抽象、内存分配器、容器、日志、时间、任务系统(Job)、断言、序列化基类 | 自研 |
-| **Math** | L1 | `src/math/` | 向量/矩阵/四元数/AABB/视锥体/随机数；header-only 优先 | 自研 |
+| **Math** | L1 | `src/math/`（header-only；公共头唯一落位 `include/math/`，产物布局机读契约见 `rules/leaf_graph.yaml` layout 节，2026-11-30 记档） | 向量/矩阵/四元数/AABB/视锥体/随机数；header-only 优先 | 自研 |
 | **RAHI** | L1 | `src/rahi/` | 渲染硬件抽象：设备、命令缓冲、GPU 资源句柄、着色器接口，隔离 Vulkan | 自研 |
 | **Renderer** | L1 | `src/renderer/` | 渲染前端：帧图(FrameGraph)、Pass、材质、相机、可见性剔除 | 自研 |
 | **ECS** | L1 | `src/ecs/` | Archetype 稀疏集实体系统、查询、系统调度 | 自研 |

@@ -136,8 +136,29 @@ def load_graph():
             "max_leaves": int(constraints.get("max_leaves_per_cluster") or 4),
             "max_lines": int(constraints.get("max_lines_per_cluster") or 800),
         },
+        "layout": g.get("layout") or {},
         "leaves": leaves,
     }
+
+
+def _layout_line(lid, graph):
+    """产物布局契约 → 派发提示词注入行（2026-11-30 v1.7 事故记档后新增）"""
+    layout = graph.get("layout") or {}
+    conf = dict(layout.get("default") or {})
+    conf.update((layout.get("overrides") or {}).get(lid.split("/")[0], {}) or {})
+    short = lid.split("/")[-1]
+    module = lid.split("/")[0]
+    ns = str(conf.get("namespace") or f"engine::{module}").replace("{module}", module)
+    hdr = f"include/{module}/{short}.{conf.get('public_header_ext') or 'hpp'}"
+    parts = [
+        f"产物布局（机读契约，禁自创）：公共头 {hdr}；include 根=项目根，一律写 \"{module}/{short}.hpp\" 形式；"
+        f"命名空间 {ns}；头保护 {conf.get('header_guard') or '#pragma once'}"
+    ]
+    if conf.get("header_only"):
+        parts.append(f"【header-only】{conf.get('note') or '禁止任何 .cpp/编译单元'}")
+    else:
+        parts.append(f"实现落位：{conf.get('impl_dir') or f'src/{module}'}/（.cpp）")
+    return "\n".join(parts)
 
 
 def load_state(create=False):
@@ -297,6 +318,10 @@ def cmd_plan(args):
         print(f"             叶: {', '.join(c['leaves'])}")
     if args.write:
         state = load_state(create=True)
+        progressed = [l["id"] for l in state["leaves"] if l["status"] != "frozen"]
+        if progressed and not args.force:
+            sys.exit(f"[拒绝] 状态库已有编码进度（{len(progressed)} 叶非 frozen：{progressed[:5]}...）。"
+                     f"覆盖将丢失对账事实——确认重置请加 --force，或先 update 对齐实际进度。")
         state["clusters"] = [dict(c, phase="pending") for c in clusters]
         _save_state(state)
         _log_event("plan", clusters=len(clusters), leaves=len(graph["leaves"]))
@@ -317,7 +342,8 @@ def _implementer_leaf_prompt(lid, cluster, graph):
         f"锚定：rules/engine_rules.yaml + docs/03_constitution.md。\n"
         f"上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），"
         f"禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n"
-        f"产出：本叶头文件与 cpp 实现，仅按详设契约实现，禁新增对外接口。\n"
+        f"产出：仅按详设契约实现，禁新增对外接口。\n"
+        f"{_layout_line(lid, graph)}\n"
         f"预估 {lf['est_lines']} 行" + ("【拆分豁免叶】" if lf["exempt"] else "")
         + (("\n上游契约对齐清单：\n" + "\n".join(up_lines)) if up_lines else "\n零上游依赖。")
     )
@@ -330,6 +356,7 @@ def _test_writer_prompt(lid, graph):
         f"唯一真值：{lf['design_doc']} §单元测试清单 + 已实现代码。\n"
         f"产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、"
         f"不改源码/设计文档/CMakeLists。\n"
+        f"{_layout_line(lid, graph)}\n"
         f"比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。"
     )
 
@@ -461,6 +488,7 @@ def main():
 
     p = sub.add_parser("plan", help="拆簇（含环检测/边合法性校验）")
     p.add_argument("--write", action="store_true", help="写入状态库（首跑必带）")
+    p.add_argument("--force", action="store_true", help="覆盖已有编码进度（危险，须人工确认对账）")
     p.set_defaults(func=cmd_plan)
 
     p = sub.add_parser("next", help="就绪计算 + 派发包生成")

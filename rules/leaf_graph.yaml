@@ -18,6 +18,21 @@ constraints:
   max_leaves_per_cluster: 4
   max_lines_per_cluster: 800
 
+# ---- 产物布局契约（2026-11-30 v1.7 事故记档后新增：路径/扩展名/命名空间必须机读，
+# ---- 派发包由 pipeline_runner.py 自动注入，implementer 禁自创布局）----
+layout:
+  default:
+    public_header_dir: include/{module}
+    public_header_ext: hpp
+    impl_dir: src/{module}
+    include_root: 项目根（include 一律写 "math/vec.hpp" 形式，从 include/ 起算）
+    namespace: engine::{module}（单行风格，禁嵌套两行）
+    header_guard: "#pragma once"
+  overrides:
+    math:
+      header_only: true
+      note: split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位
+
 module_edges:
   core: []
   math: []

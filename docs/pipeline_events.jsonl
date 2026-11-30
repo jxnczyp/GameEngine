@@ -7,3 +7,7 @@
 {"ts": "2026-11-30T01:00:43", "event": "update", "cluster": "math-A", "phase": "pending", "note": "回滚演示态，恢复真实初始状态"}
 {"ts": "2026-11-30T01:06:53", "event": "update", "cluster": "core-A", "phase": "implementing", "note": "v1.7 逐叶并行派发 implementer ×1（core/base_types）"}
 {"ts": "2026-11-30T01:06:53", "event": "update", "cluster": "math-A", "phase": "implementing", "note": "v1.7 逐叶并行派发 implementer ×4（numeric/vec/quat/mat）"}
+{"ts": "2026-11-30T01:17:44", "event": "update", "cluster": "math-A", "phase": "testing", "note": "对账：include/ 7叶 #M1 编译验证已过（2026-11-30 事故后回填）"}
+{"ts": "2026-11-30T01:17:44", "event": "update", "cluster": "math-B", "phase": "testing", "note": "对账：include/ 7叶 #M1 编译验证已过；test_mat/test_frustum 已生成待跑"}
+{"ts": "2026-11-30T01:20:01", "event": "update", "cluster": "core-A", "phase": "pending", "note": "首轮派发零产物（include/core、src/core 均不存在），重置重派"}
+{"ts": "2026-11-30T01:20:17", "event": "update", "cluster": "core-A", "phase": "implementing", "note": "v1.7 重派 implementer ×1（core/base_types），首轮零产物已确认"}
