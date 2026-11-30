@@ -1,6 +1,7 @@
 # Animation 叶子详设：AN-5 模块生命周期与观测（module_lifecycle）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §4.1 初始化全部 / §4.4 关停全部（THR-R09 段位）/ §2.5 观测与错误码段口径 / §3.1 MemTag 落位 / §7 序列化规则 / §8 测试点"合规"类 · [ECS](../ecs_module_detailed_design.md) §5（工程错误）/ §7（ComponentSerializerHooks 契约）· [Core](../core_module_detailed_design.md) §2.10（Zone 登记）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-5 行（**唯一 Init/Shutdown 入口**；层内边 AN-5→AN-1/AN-2/AN-4）
 > 宪法锚点：ECS-R06（全局注册）/ ECS-R05 / THR-R01/R08/R09 / API-R04 / MEM-R01/R05 / 06 §3（Zone 口径）· MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，Tag=Animation 第 12 值——**本叶为零分配面，承担 Tag=Animation 核账执行点**）

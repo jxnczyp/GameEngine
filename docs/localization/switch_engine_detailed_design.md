@@ -1,6 +1,7 @@
 # Localization 叶子详设：LC-4 语言切换排定与帧同步点提交（switch_engine）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-4 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 **Asset 符号零引用**（SetPinned 提交点调用经 LC-2 面）、Profiler 直调点 = 提交 Zone 调用点（观测边内，Profiler 符号收敛 LC-3/LC-6——**本叶 Zone 调用点经守卫宏形态，符号面收敛口径随 LC-6 核账**，与 split_L1 §3 LC-4 依赖行"Profiler（提交 Zone 调用点——经显式允许观测边）"一致执行）。
 > 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-3=A**（提交 = [Game] Update② 帧同步点内，04 §2.2 口径内合法段位，零自有线程——候选 B 专职切换线程否决留档；旧表释放 = 延迟一同步点时序性出清，出清原语 LC-2 / 调度 LC-6 Update③）· **LC-ARB-4=①A**（**LanguageChanged 事件推送为落定感知机制——本叶提交点 = 全模块唯一事件发布点**，经 Core 事件总线单向发布（DEP-R09 发布者不知订阅者；Event ABI 冻结面零触碰——复用既有总线契约与 RegisterEvent 装配期登记，载荷 POD 值拷贝）；①B 轮询候选不采纳留档关闭，GetSwitchState 保留为 [Any] 状态查询面非感知主通道）· **LC-ARB-1=A**（本叶零消费面静态直调表述）· **LC-ARB-2=C**（pending 单槽与 SwitchMirror 镜像槽 Init 一次性预分配，Tag=Localization）。多字节镜像发布形态已落名：seqlock 序号校验镜像 / 双缓冲镜像二选一 = **internal 实现期选型**（选型落 LC-2 §9 LC2-R-1，本叶消费原语），契约面承诺 THR-R03 单写多读 + 读侧无撕裂（标量单原子/多字节镜像分档——对照 audio GetVoiceState 口径与 Asset §3.1 Record.state 先例，引用均已核对放行状态）。

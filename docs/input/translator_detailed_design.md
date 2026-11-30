@@ -1,6 +1,7 @@
 # Input 叶子详设：IN-2 平台事件转译器（translator）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈340 行（**≤500 达标，零豁免**）
 > 上位文档：[input_module_detailed_design.md](../input_module_detailed_design.md) v1.2 §1.1/§2.4/§5/§6/§8 · 拆分：[split_L1.md](split_L1.md) §3 IN-2 行 + §4 接缝 S-2/S-4/S-5
 > 宪法锚点：DEP-R03（零平台条件编译）· MEM-R01/R05 · THR-R01/R08 · API-R01

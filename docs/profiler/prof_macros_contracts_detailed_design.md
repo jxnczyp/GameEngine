@@ -1,6 +1,7 @@
 # Profiler 叶子详设：PF-A 打点宏与裁剪守卫契约（prof_macros_contracts）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审，无历史轮次）
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3 §1.4/§1.5/§2.1/§2.2/§2.6/§2.7 · 拆分：[split_L1.md](split_L1.md) §3 PF-A 行
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4（`profiler: [core]` 全图唯一权威出边）· [rules/engine_rules.yaml](../../rules/engine_rules.yaml)（dag_edges：12 条业务→Profiler 显式允许观测边（Input→Profiler 回填后 13 条，PF-ARB-5 批处理在途；Editor/App 两行顶层消费边不在观测边计数之列）· banned_edges `{from: Profiler, to: "*"}` 通配禁令）
 > 宪法锚点：DEP-R01/R03/R09/R11 · THR-R01/R03 · MEM-R01/R05/R08 · API-R01/R02/R04 · MemTag v1.2（**Tag=Profiler，PF-ARB-1 方案 A 落定**——本叶零分配面，记账空转）
@@ -14,6 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 
 ---

@@ -1,6 +1,7 @@
 # Input 叶子详设：IN-1 抽象类型与布局契约（input_types）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈160 行（**≤500 达标，零豁免**）
 > 上位文档：[input_module_detailed_design.md](../input_module_detailed_design.md) v1.2（R2 通过 + ⑪~⑲批次决议回填完成）· 拆分：[split_L1.md](split_L1.md) §3 IN-1 行
 > 宪法锚点：API-R01/R03/R04 · DEP-R01/R03 · MEM-R01/R05 · THR-R01（本叶无函数面，线程约束随消费方 API）

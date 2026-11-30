@@ -1,6 +1,7 @@
 # Localization 叶子详设：LC-2 表实例存储与代际槽（loc_store）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 C（LC2-R-4）：LoadTable 幂等面 × Failed 态重载衔接（联动 LC3-R-2），归档 MODULE3-LEAF-REVIEW.md），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-2 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 Asset 直调点（Load/SetPinned/Unpin）= 全模块三处直调点中本叶独占三处（另 GetLoadState 轮询归 LC-3），均在 `Localization→Asset` 权威边内。
 > 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（本叶零服务注入感知——纯内部实现面，经 LC-1 接口锚点被服务对象聚合转发）· **LC-ARB-2=C**（MemTag=Localization——本叶为模块主要分配点，全量记账见 §3）· **LC-ARB-3=A**（[Game] 帧同步点提交 + 延迟一同步点释放——本叶承载退役窗时序性出清原语与代际槽结构，写动作由 LC-4/LC-6 触发，槽结构归本叶、递增执行点归调用侧，不产生第二写点）· **LC-ARB-4=①A**（本叶零事件发布原语）。表状态翻转统一口径（R2b 修订后终态）：**Record.state 唯一写点 = LC-3 Update① 轮询 Asset GetLoadState 后镜像翻转**——本叶仅提供原子 u8 槽位与有界镜像翻转口，LoadTable 登记点仅创建初始态 Loading、非翻转写点。宽限窗可判定量表述（R2b 终态）：**时序性出清 = 提交点不释放、延迟一个同步点即出清，不判定"活跃视图票据引用"（[Any] 读面不可判定量，不作为出清条件）**。多字节镜像发布形态已落名：seqlock 序号校验镜像 / 双缓冲镜像二选一 = **internal 实现期选型**（§9 LC2-R-1），契约面承诺 THR-R03 单写多读 + 读侧无撕裂（标量走单原子、多字节走镜像机制分档——对照 audio GetVoiceState 口径与 Asset §3.1 Record.state 原子 u8 先例，引用均已核对放行状态）。

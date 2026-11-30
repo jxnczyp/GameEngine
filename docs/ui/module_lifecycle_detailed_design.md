@@ -1,6 +1,7 @@
 # UI 叶子详设：UI-4 模块生命周期与观测（module_lifecycle）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合），接口冻结，module-implementer 编码闸门开放
 > 叶子标记：【叶子，停止拆分】　预估业务 C++ ≈190 行（**≤500 达标，零豁免**）
 > 上位文档：[ui_module_detailed_design.md](../ui_module_detailed_design.md) v1.2（R3 回填：UI-ARB-4 = 方案 C，MemTag=UI 落定）§1.3/§2.2/§2.5/§4.1/§4.4/§7/§8/§9 · 拆分：[split_L1.md](split_L1.md) §3 UI-4 行（模板参照：asset/registry_detailed_design.md）
 > 宪法锚点：ECS-R05/R06/R03 · ECS §7 序列化契约 · THR-R01/R09 · MEM-R01/R05 · API-R03/R04 · DEP-R01/R02/R03/R07/R11 · 06 §3 CPU Zone 口径
@@ -16,6 +17,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 
 ---

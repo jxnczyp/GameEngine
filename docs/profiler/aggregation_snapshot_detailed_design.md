@@ -1,6 +1,7 @@
 # Profiler 叶子详设：PF-C 聚合与快照（aggregation_snapshot）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审，无历史轮次）
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3 §3.2/§3.3/§3.4/§4.2（采样线程交换点执行序列段）/§5（空态/时钟两行）/§6（聚合预算与风险②）· 拆分：[split_L1.md](split_L1.md) §3 PF-C 行
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4（`profiler: [core]` 唯一权威出边）· [rules/engine_rules.yaml](../../rules/engine_rules.yaml)（banned_edges `Profiler→*`；dag_edges `{from: Profiler, to: [Core]}`）
 > 宪法锚点：DEP-R01/R03/R11 · THR-R01/R03 · MEM-R01/R04（否决适用）/R05/R08 · API-R01/R06 · MemTag v1.2（**Tag=Profiler，PF-ARB-1 方案 A 落定**——快照槽池/注册表/历史环形/预算表预分配记账本叶执行）
@@ -14,6 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 
 ---

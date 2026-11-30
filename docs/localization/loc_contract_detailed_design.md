@@ -1,6 +1,7 @@
 # Localization 叶子详设：LC-1 契约与错误码基座（loc_contract）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2（R1 通过 + R2/R2b 核销 + R3 批次决议回填）· 拆分：[split_L1.md](split_L1.md) §3 LC-1 行（权威叶子表）
 > 依赖权威源核对（2026-11-29，逐处实证）：[global_deps.md](../global_deps.md) `localization: [core, asset, profiler]` 在位 / [engine_rules.yaml](../../rules/engine_rules.yaml) dag_edges `{from: Localization, to: [Core, Asset, Profiler]}` 在位 / banned_edges DEP-R11 `{from: Localization, to: [Scene, Renderer]}` 在位——**三处一致，无缺边、无冲突，本叶无需登记边回填工单**；本叶层内零出边（纯契约底座），模块级仅 Core 符号引用，**Asset/Profiler 符号零引用**。
 > 决议内化（工单包⑱，归档 [MODULE-BATCH-ARB11-19.md](../arbitration_records/MODULE-BATCH-ARB11-19.md)，2026-11-29）：**LC-ARB-1=A**（维持无边服务注入——本叶落位 LocSys 抽象接口定义，零 App/UI/Editor 静态直调边表述）· **LC-ARB-2=C**（MemTag=Localization——本叶设计为零堆分配面，不涉及记账点）· **LC-ARB-3=A** / **LC-ARB-4=①A**（LanguageChanged 载荷定义落位本叶，发布点唯一归 LC-4；本叶零事件发布原语）。

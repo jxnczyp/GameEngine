@@ -1,6 +1,7 @@
 # Localization 叶子详设：LC-6 模块生命周期、观测与服务注入挂载（module_lifecycle）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-6 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 **Asset 符号零引用**（释放/出清全经 LC-2 面）、Profiler 直调点 = Zone 登记与打点调用（观测边内，**Profiler 符号收敛 LC-3/LC-6 两叶**）。
 > 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（**LocSys 服务接口对象构造与注入挂载落位本叶**——Init 成功进入服务态后构造接口对象交付装配系统注入承接（G-ARB-20261128-1 推荐方案 B 承载形态）；App/UI/装配层持抽象接口指针调用，本模块对消费方零反向感知、零静态直调边；LC-ARB-9 装配效力确认待办随本叶登记）· **LC-ARB-2=C**（MemTag=Localization——本叶为**核账锚点**：LocStats 镜像槽 Init 预分配 + 合规核账落点，见 §3/§8）· **LC-ARB-3=A**（Update③ 退役窗出清调度落位本叶——调 LC-2 时序性出清原语：提交点不释放、延迟一个同步点即出清，不判定"活跃视图票据引用"（可判定量终态口径）；关停特判 = 关停后无后续同步点，不再延迟，关停即出清）· **LC-ARB-4=①A**（本叶零事件发布原语——唯一发布点在 LC-4 提交点；本叶仅消费镜像面）。多字节镜像发布形态已落名：seqlock 序号校验镜像 / 双缓冲镜像二选一 = **internal 实现期选型**（选型落 LC-2 §9 LC2-R-1，本叶 StatsMirror 消费原语），契约面承诺 THR-R03 单写多读 + 读侧无撕裂（标量单原子/多字节镜像分档——对照 audio GetVoiceState 口径与 Asset §3.1 Record.state 先例，引用均已核对放行状态）。

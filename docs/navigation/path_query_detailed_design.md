@@ -1,6 +1,7 @@
 # Navigation 叶子详设：NV-6 寻路查询核心（path_query）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 A（NV-QRY-1 ∪ LC5-R-1 并案）：查询面 [Game]→[Any] 放宽，归档 MODULE3-LEAF-REVIEW.md），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
 > 上位文档：[navigation_module_detailed_design.md](../navigation_module_detailed_design.md) v2.1 §2.4/§2.6（0004/0006/0009）/§5（三行查询侧）/§6（预算前三行与风险点①）· 拆分：[split_L1.md](split_L1.md) §3 NV-6 行（对 baked 只读不可变数据面的无锁查询纯几何面）
 > 宪法锚点：DEP-R11 · MEM-R02/R05 · THR-R01/R03 · MemTag v1.2（Tag=Navigation，NV-ARB-2=C）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈300 行（**≤500 达标，零豁免**）

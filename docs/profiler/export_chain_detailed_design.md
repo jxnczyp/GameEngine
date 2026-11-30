@@ -1,6 +1,7 @@
 # Profiler 叶子详设：PF-F 导出链（export_chain）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审，无历史轮次）
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3 §2.4 全部/§4.3 全部/§4.4（关停期导出收口段）/§5（导出链失败/超时/并发冲突三行）/§7 全部/§6（压测导出全链行）· 拆分：[split_L1.md](split_L1.md) §3 PF-F 行
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4（`profiler: [core]` 唯一权威出边——Core §2.9 统一 IO 投递通道为 Core 侧增补设施，**非新增出边**；Profiler→Asset 为禁边不可借用 Asset IO 管线）· [rules/engine_rules.yaml](../../rules/engine_rules.yaml)（banned_edges `Profiler→*`；THR-R04 落盘面归 IO 载体口径）
 > 宪法锚点：DEP-R01/R03/R09/R11 · THR-R01/R03/R04/R08 · MEM-R01/R05/MEM-R08 · API-R01/R04 · MemTag v1.2（**Tag=Profiler，PF-ARB-1 方案 A 落定**——组装缓冲记账本叶执行）
@@ -14,6 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 | P2-3 | 已核销（批处理回填，2026-11-29） | guardian 批处理裁定（依据 guardian 评审报告 2026-11-29）：PFF-T1 对账修正——以 split_L1 PF-F 权威口径为基准（**组装缓冲 = 采样线程预分配面，Tag=Profiler**）；叶内倾向 A（导出期一次性分配）改标为「与 split_L1 权威口径不一致，作留档演进项（压测实证需要时经 split_L1 修订通道重议）」；§9 PFF-T1 行及正文组装缓冲口径表述已同步对账（§1.4/§2/§3/§4/§6） |
 

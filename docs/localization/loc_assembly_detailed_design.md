@@ -1,6 +1,7 @@
 # Localization 叶子详设：LC-3 表装配轮询与注册校验（loc_assembly）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 C（LC3-R-2，联动 LC2-R-4）：LoadTable 幂等面 × Failed 态重载衔接，归档 MODULE3-LEAF-REVIEW.md），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-3 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 Asset 直调点 = **GetLoadState 轮询（全模块唯一轮询直调点）**，Profiler 直调点 = 装配轮询 Zone 调用点（全模块 Profiler 符号收敛 LC-3/LC-6 两叶，均在显式允许观测边内）。
 > 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（本叶零消费面感知）· **LC-ARB-2=C**（MemTag=Localization——本叶设计为零堆分配面）· **LC-ARB-3=A**（本叶零切换感知）· **LC-ARB-4=①A**（本叶零事件发布原语）。表状态翻转统一口径（R2b 修订后终态，本叶为执行主体）：**Record.state 唯一写点 = 本叶 Update① 逐表轮询 Asset GetLoadState 后镜像翻转——LoadTable 登记点不翻转、无"装配回调"双写点（P2-1 单口径收口）**；Asset 侧状态机翻转、本模块零写 Asset 面。宽限窗口径：本叶零退役窗感知（出清归 LC-6 调度 + LC-2 原语）。

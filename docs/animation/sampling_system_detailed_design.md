@@ -1,6 +1,7 @@
 # Animation 叶子详设：AN-4 采样系统与姿态输出（sampling_system）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审（待 engine-architecture-guardian 叶子评审）**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §2.2 全部 / §4.2 每帧更新 Animation 侧展开 / §3.3 帧内临时 / §5 表句柄失效/PoseOutput 写冲突/采样超预算行 / §6 预算表前三行与风险点① / §2.5 打点双通道口径 · [ECS](../ecs_module_detailed_design.md) §2.5（SystemStage v1-frozen）/ §4.2（权威流水线）/ §7（ECS-R05 读写集）· [Core](../core_module_detailed_design.md) §2.10（CPU Zone 原语）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-4 行（**唯一 PoseOutput 写路径**；层内边 AN-4→AN-1/AN-2/AN-3）
 > 宪法锚点：ECS-R05（读写集声明）/ ECS-R06 / THR-R01/R02 v2（读写授权）/ API-R05 通道 1（数据拉取）/ DEP-R09（事件单向发布）/ MEM-R02/R05 / 06 §3（CPU Zone ≤100ns）· MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，Tag=Animation 第 12 值——**本叶为模块仅有的两个分配点之一**：帧内求值临时）
