@@ -95,6 +95,9 @@ fn GetLoadStateErased(ErasedLoadHandle) -> LoadState     // [Any]；O(1)
 fn GetFailureErased(ErasedLoadHandle) -> FailureInfo     // [Any]
 fn UnloadErased(ErasedLoadHandle) -> ErrorCode           // [Game]；引用计数-1 语义同 Unload
 
+ST-D-R2=A：Asset 在异步管线内依据清单选择整读或渐进分块。声明分块但块表缺失或损坏时
+按 CorruptData 失败。显式 LoadChunked 对普通资产仍返回 NotChunked。
+
 ── 流式分块入口（ST-ARB-4 同批增补）──
 fn LoadChunked(Guid, LoadFlags) -> Result<ErasedLoadHandle>       // [Game]；分块资产渐进加载提交
                                                          //  （块索引解析归 §7 资源清单持久化面；
@@ -107,7 +110,7 @@ fn LoadChunked(Guid, LoadFlags) -> Result<ErasedLoadHandle>       // [Game]；�
 
 回填完成注记（2026-11-29）：本增补面已落账 = **Streaming 派发面可编码时点解除**（Streaming
   详设 v1.2 §3.1/§4.2③ 同步落定——其 ItemRecord 持 ErasedLoadHandle 类型擦除票据，经
-  LoadErased/LoadChunked 派发、UnloadErased 提交 Unload 意图）；本增补为提交面泛化，
+  LoadErased 统一派发、UnloadErased 提交 Unload 意图）；本增补为提交面泛化，
   管线语义（ASSET-R02 异步 / ASSET-R04 依赖取消 / 迁移器链 / RefDeltas 结算）零改动
 ```
 

@@ -22,7 +22,7 @@
    - **NV-2=C（MemTag=Navigation）**：不设独立记账子块——Tag 落位为模块级约定（见 §2 MemTag 落位段）；
    - **NV-3=A（v1 自研）**：不设第三方库桥接/符号隔离子块——体素化+poly mesh+A* 全自研拆分归烘焙算法两叶与查询叶，DEP-R08 白名单零改动；
    - **NV-4=①A（轮询拉取主通道）**：不设事件推送子块——零 Event ABI 触碰为终态；GetBuildState 轮询面归烘焙编排叶（NV-3），①B 已决议不采纳（留档关闭）。
-4. **NV-ARB-4② 未决议项（查询线程放宽）登记随本次叶子拆分评估**：FindPath [Game]→[Any] 放宽评估面落位查询叶（NV-6，见叶内登记段）；RaycastNav/ProjectPoint 本就 [Any] 不受影响；放宽与否不改变叶边界（仅改 NV-6 叶内线程标注口径），落定后叶内修订、无需重拆。
+4. **NV-ARB-4② 已裁定 A**：NV-6 的 FindPath 保持 [Game]，RaycastNav/ProjectPoint 保持 [Any]。
 5. **粒度务实原则**：详设 373 行，含烘焙管线体量（体素化/区域/轮廓/tile mesh/合并/空间索引/A*），预估业务 C++ 总量 ≈2010 行；**7 叶子为合理区间，全部 ≤500 行，无需 split_L2**。烘焙算法若预判单叶则达 ~650 行超限——预拆体素化链/网格构建链两叶即为对 500 行停止条件的提前履约，非强行切割（两段管线以中间结构单向衔接，耦合度低）。
 
 ## 2. 子模块总览
@@ -73,7 +73,7 @@ NV-7 → NV-6 (查询核心)                   # 关停无查询等待动作，�
 
 **烘焙轮询面落位（NV-4①方案 A）**：轮询主通道唯一落位 = **NV-3**——GetBuildState（[Any]，O(1)，读 BuildRecord.state 原子 u8 槽，THR-R03 可见性契约）/ GetBuildFailure（[Any]）/ CancelBuild（[Game]）三签名读写侧载体均落 NV-3 持有的 BuildRecord；上层同步点轮询感知 Ready → TakeBuildResult（NV-3 调 NV-2 注册发布）。**零事件发布面**（①B 不采纳留档关闭）：全层任何叶子禁止引入事件/回调/通知原语。
 
-**FindPath 查询接缝落位**：查询唯一数据供给缝 = **NV-6 → NV-2**（NavMeshHandle 经 NavGenerationSlot 代际校验 → 取 Record.baked 只读不可变视图 + NV-5 预构建空间索引只读使用）；查询侧对 baked 零写入（§3.2 不可变性契约）、无锁、稳态零堆分配。NV-6 不触碰烘焙链任何符号（NV-3/NV-4/NV-5 私有面隔离）；烘焙侧不调用查询符号。**NV-ARB-4② 放宽评估登记**：FindPath 因 arena 契约默认 [Game]（详设 §2.4），放宽至 [Any] 的评估以 NV-6 为唯一落位叶（涉及调用方 arena 线程归属与 FrameArena 线程安全口径核对），本拆分层不裁决、不预设放宽，随 NV-6 精细设计评估后单独提请。
+**FindPath 查询接缝落位**：查询唯一数据供给缝 = **NV-6 → NV-2**（NavMeshHandle 经 NavGenerationSlot 代际校验 → 取 Record.baked 只读不可变视图 + NV-5 预构建空间索引只读使用）；查询侧对 baked 零写入（§3.2 不可变性契约）、无锁、稳态零堆分配。NV-6 不触碰烘焙链任何符号（NV-3/NV-4/NV-5 私有面隔离）；烘焙侧不调用查询符号。**NV-ARB-4② 已裁定 A**：FindPath 保持 [Game]。
 
 **NavSys 服务接口注入落位（NV-1=A 方案 A）**：①**抽象接口定义落位 NV-1**（服务接口抽象 = Init/烘焙/查询/注册消费面的抽象方法面——仅接口形态定义，v1-frozen 签名即其唯一实现锚点，不引入静态依赖边）；②**接口对象构造与挂载落位 NV-7**（Init 成功进入服务态后构造服务接口对象并交付装配系统注入承接——G-ARB-20261128-1 推荐方案 B 承载形态；App/装配层持抽象接口指针调用，Navigation 对 App 零反向感知）；③ NV-1~NV-6 各算法/存储叶对注入机制零感知（纯内部实现面，经 NV-1 接口锚点被服务对象聚合转发）。App→Navigation 边维持未登记即终态，全层零静态直调表述。
 
@@ -152,7 +152,7 @@ NV-7 → NV-6 (查询核心)                   # 关停无查询等待动作，�
 
 - **单一职责**：对已发布 baked 只读不可变数据面的无锁查询纯几何面——A* 两点寻路（open list 二叉堆、起终点多边形定位）、RaycastNav 网格投射、ProjectPoint 贴面投影、PathNotFound 计数联动。
 - **职责边界**：
-  - 做：FindPath 求解（0.1ms @1 万 poly 预算：空间索引定位 + A* 主循环 + 点数硬顶钳位 maxPathPoints/maxPoints）、不可达三向区分执行（0009 PathNotFound = 覆盖范围内拓扑不可达；0006 OutOfRange = 越出覆盖包围盒——判定原语调 NV-1）、pathNotFoundCount 计数（与 NavStats 联动面，计数宿主归 NV-7 观测面汇集）、RaycastNav（NavRayHit 值语义失败表达，对齐 Math RayHit 约定）、ProjectPoint（maxSlop 贴面投影 + polyRef）、输出驻留调用方 FrameArena（稳态零堆分配 MEM-R05）、实例未就绪/代际失效的查询侧降级表达（0004 / 代际校验失败 → NotFound，经 NV-2 校验缝）、**NV-ARB-4② 放宽评估登记面**（FindPath [Game]→[Any] 唯一评估落位叶——涉及调用方 arena 线程归属核对，本层不裁决、维持 [Game] 默认表述）；
+  - 做：FindPath 求解（0.1ms @1 万 poly 预算：空间索引定位 + A* 主循环 + 点数硬顶钳位 maxPathPoints/maxPoints）、不可达三向区分执行（0009 PathNotFound = 覆盖范围内拓扑不可达；0006 OutOfRange = 越出覆盖包围盒——判定原语调 NV-1）、pathNotFoundCount 计数（与 NavStats 联动面，计数宿主归 NV-7 观测面汇集）、RaycastNav（NavRayHit 值语义失败表达，对齐 Math RayHit 约定）、ProjectPoint（maxSlop 贴面投影 + polyRef）、输出驻留调用方 FrameArena（稳态零堆分配 MEM-R05）、实例未就绪/代际失效的查询侧降级表达（0004 / 代际校验失败 → NotFound，经 NV-2 校验缝）、**FindPath 维持 [Game]**（NV-QRY-1=A）；
   - 不做：实例数据持有（经 NV-2 缝取只读视图，禁跨 Unregister 缓存内部指针）、A* 之外的移动/转向/到达判定（上层域）、动态避障/群体分离力（AI/上层域，本叶仅几何原语）、空间索引构建（归 NV-5，只读使用）、Zone 打点调用（FindPath Zone 调用点在编排侧——本叶为纯函数面，采样式打点挂载点归 NV-7 观测面登记、由调用侧包裹）。
 - **详设章节映射**：§2.4 全部签名、§2.6 0004/0006/0009 三条执行面、§5 表"起终点不可达/查询时实例未就绪/查询与 Unregister 竞态"三行查询侧、§6 预算前三行与风险点①（长直走廊启发式退化——跳层加速 internal）、§8 用例"路径连续性/同 poly 直线/钳位/越界/不可达三向区分/并发同实例 TSAN 干净"。
 - **依赖**：NV-1（值类型/错误码判定原语）、NV-2（代际校验 + baked 只读视图唯一数据供给缝）；模块级 Core（FrameArena、二叉堆原语面）、Math（Ray/Vec3/RayHit）。**Asset/Profiler/ECS 符号零引用**。
@@ -181,5 +181,5 @@ NV-7 → NV-6 (查询核心)                   # 关停无查询等待动作，�
 1. **依赖方向**：层内边集（§2）全部单向无环；全部叶子模块依赖落在父模块允许集合 `navigation: [core, math, asset, profiler]` 内（Asset 边为持久化登记关联边，运行时叶子零 Asset 直连符号；Profiler 边收敛至 NV-7 单叶）。
 2. **宪法禁边复核**：DEP-R11（Scene/Renderer 字面禁令）+ 无边即禁全集在 7 叶禁止清单逐叶封口；DEP-R01 未登记边零触碰；App→Navigation 维持未登记（NV-1=A 终态）。
 3. **粒度合理性**：7 叶全部 ≤500 行（最大 NV-5 ≈350），无拆分豁免项；NV-4/NV-5 预拆即对停止条件的提前履约，无强耦合强切。
-4. **决议一致性**：NV-1=A（服务接口抽象 NV-1 / 挂载 NV-7）、NV-2=C（MemTag=Navigation 全量落位段）、NV-3=A（零第三方库、零桥接叶）、NV-4=①A（轮询面 NV-3、零事件面终态）四项落定值在叶级零漂移；NV-ARB-4②/NV-ARB-5/NV-ARB-6/NV-ARB-7/NV-ARB-8 未决/工单项仅登记落位叶，本层不裁决、不自行回填。
+4. **决议一致性**：NV-1=A（服务接口抽象 NV-1 / 挂载 NV-7）、NV-2=C（MemTag=Navigation 全量落位段）、NV-3=A（零第三方库、零桥接叶）、NV-4=①A（轮询面 NV-3、零事件面终态）四项落定值在叶级零漂移；NV-ARB-5/NV-ARB-6/NV-ARB-7/NV-ARB-8 未决/工单项仅登记落位叶，本层不裁决、不自行回填。
 5. **冻结面零触碰**：v1-frozen 签名/POD/枚举/0x0011 段编号、既有 MemTag 枚举值、Event ABI 冻结面、THR-R02/E-ARB-5 授权口径（本模块零 ECS 组件写路径，不复用不外溢）——拆分未触碰任何既有冻结值。

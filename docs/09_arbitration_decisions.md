@@ -96,6 +96,16 @@
 
 **冻结挂起项**（工单落定前相应 ABI 档位维持 v1-evolving）：Core Event（C-ARB-5/6）· Editor EditorInit（ED-ARB-4）· RAHI 绑定类签名（R-ARB-3）。
 
+## 第三批叶子工单裁决（2026-11-29）
+
+| 工单 | 状态 | 决策与依据 |
+|---|---|---|
+| NV-QRY-1 ∪ LC5-R-1 | decided | 方案 A，FindPath/GetText 维持 [Game]，沿用 FrameArena 单线程归属。 |
+| ST-D-R2 | decided | 方案 A，Asset 按清单选择普通或分块加载，Streaming 统一调用 LoadErased。 |
+| LC2-R-4 / LC3-R-2 | decided | 方案 B / A，Failed 为本次登记终态，失败后退出轮询。释放后重新登记，旧句柄失效，以保留每次登记的失败信息不可变契约。 |
+
+决议原文与历史候选见 [第三批叶子评审归档](arbitration_records/MODULE3-LEAF-REVIEW.md) §9。
+
 ## 裁决流程约定（v2，2026-11-29 随 ARB-D06 方案 A 修订）
 
 1. 提案人提交：问题、选项、涉及规则条目、对价值优先级的影响分析；

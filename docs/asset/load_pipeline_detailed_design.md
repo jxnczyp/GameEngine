@@ -88,6 +88,7 @@ fn ResubmitForReload(Guid, SubmitRequest) -> Result<SubmitTicket>
 ## 4. 关键时序流程
 
 - **初始化（AS-11 编排）**：PipelineStart(quota) → IO 池就绪 → MPSC 容量 1024 建立 → 等待提交；
+- **泛化加载分流（ST-D-R2=A）**：`LoadErased` 经 `SubmitLoad` 提交后，AS-3 在 [IO] 依据 AS-9 清单识别资产形态。普通资产调用 `ReadAssetBlob`，分块资产复用 `ResolveBlockTable` / `ReadBlock` 渐进路径。声明分块但块表缺失或损坏时按 `CorruptData` 失败。显式 `SubmitLoadChunked` 对普通资产保持 `NotChunked`。
 - **单资源加载（详设 §4.2，依赖 A→B→C 拓扑）**：① [Game] SubmitLoad → AS-2 RecordCreate{Loading} → DFS 展开（遇环 → PublishFailure{DependencyCycle} + 整链取消）→ ② [IO] 读包（AS-9）→ hash 校验（CorruptData 分流）→ 迁移链（AS-7，按 Record 版本逐级）→ loader 解码（Tag=Asset）→ ③ [IO→MPSC] 装配消息投递（满载阻塞背压，>512 告警）→ ④ [Game 提交点] AS-5 经 PollAssemblyBatch 批量消费 → gpuAssembler → EnqueueUpload → 上传回调 → AS-2 Transition(→Ready) → AS-5 发布 AssetLoaded；
 - **失败传播**：依赖方 Failed → 沿 DFS 逆边标依赖者 Failed{原因链，保留最深失败码}；
 - **LoadChunked 时序**：块索引解析 → 块序列逐块走 ②~④（渐进）→ 全块完成 = Ready；进度仅状态轮询可见；

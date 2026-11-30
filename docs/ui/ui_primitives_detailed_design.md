@@ -1,6 +1,7 @@
 # UI 叶子详设：UI-1 组件契约与布局原语（ui_primitives）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合），接口冻结，module-implementer 编码闸门开放
 > 叶子标记：【叶子，停止拆分】　预估业务 C++ ≈300 行（**≤500 达标，零豁免**）
 > 上位文档：[ui_module_detailed_design.md](../ui_module_detailed_design.md) v1.2（R3 ⑪~⑲批次决议回填：**UI-ARB-4 = 方案 C，MemTag=UI 落定**）§2.1/§2.5/§2.6/§3.1/§3.4/§6/§8 · 拆分：[split_L1.md](split_L1.md) §3 UI-1 行（模板参照：asset/registry_detailed_design.md）
 > 宪法锚点：ECS-R02/R03/R05 · MEM-R01/R02/R05 · THR-R01 · API-R03/R04 · ASSET-R01 · DEP-R01/R02/R07/R11
@@ -16,6 +17,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 | P2-1 | 已核销（批处理回填，2026-11-29） | guardian 批处理裁定（依据 guardian 评审报告 2026-11-29）：§2.1「Renderer PreRender order ≥2000 区间预留登记」的归属由「UI-ARB-5 批处理面」纠正为「上位详设 §9 批处理登记①（UI-ARB-9 附带核销义务，Renderer 侧执行）」——UI-ARB-5 边界仅限 0x000B~0x000E error_segments；其余零改动 |
 

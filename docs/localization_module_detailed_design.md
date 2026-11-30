@@ -95,7 +95,7 @@ type LocTableHandle = Handle<LocTableInstance>      // 复用 Core 句柄语义�
 fn LoadTable(Guid tableGuid, LanguageTag tag) -> Result<LocTableHandle>   // [Game]；
                                                     //  内部 Load<LocTableData>(tableGuid, None) 异步
                                                     //  语义（ASSET-R02：LoadSync 零调用点；重复登记
-                                                    //  同 Guid = 返回同一句柄，幂等）；注册期校验
+                                                    //  同 Guid = 返回现存句柄，Failed 也不重新提交）；注册期校验
                                                     //  （表头 tag 与入参一致性等，§4.3）；
                                                     //  常驻上限校验（超限 → 0x0012_0006）
 fn ReleaseTable(LocTableHandle) -> Result<void>     // [Game]；引用结算 + Unpin。
@@ -106,6 +106,8 @@ fn ReleaseTable(LocTableHandle) -> Result<void>     // [Game]；引用结算 + U
                                                     //  Busy 先例，引用已核对放行状态）；
                                                     //  Unregister 后代际递增（§3.1 槽写侧）
 表生命周期语义：
+  - LC2-R-4=B / LC3-R-2=A：Failed 为本次登记终态，发布失败原因后退出装配轮询。
+    重试须成功 ReleaseTable 后再 LoadTable，取得新代际句柄；旧句柄失效。
   - Loading（Asset 管线中）→ Ready（解码产物注册 + 索引预建完成，§4.3）→ Active（入活动集）
     → Retired（退役宽限窗）→ 释放；
   - 激活期表必须 Pinned（防 LRU 驱逐撕裂，ASSET-R03）——激活提交点 SetPinned(true)，
@@ -166,9 +168,7 @@ type TextKey = string_view                          // 值语义借视图（API-
 type LocText { string_view text }                   // 输出驻留调用方 FrameArena（MEM-R02 帧内
                                                     //  重置语义；帧末失效）
 fn GetText(TextKey, FrameArena&) -> Result<LocText>   // [Game]（arena 契约约束，调用点为
-                                                    //  游戏逻辑帧内；跨线程自带 arena 调用形态放宽 =
-                                                    //  LC-ARB-4② 评估，v1 不预设——对齐 navigation
-                                                    //  FindPath arena 口径）；O(哈希查找) + O(文本
+                                                    //  游戏逻辑帧内，LC5-R-1 已裁定 A）；O(哈希查找) + O(文本
                                                     //  长度) 拷贝；回退链逐级查找；
                                                     //  全链未命中 → 0x0012_0001 TextNotFound（§5）
 type LocTextView { string_view text; u32 epoch }    // 零拷贝视图票据（epoch = 发出时活动代际；
@@ -349,7 +349,7 @@ App（装配，服务注入通道 = G-ARB-20261128-1 推荐方案 B，最终效�
 [Game] Update(FrameTime)（App 主循环驱动，帧 N 逻辑段）：
   ① 表装配轮询（Record.state 镜像唯一写点）：逐表轮询 Asset GetLoadState（Asset 侧
     状态机翻转，本模块零写 Asset 面）→ 镜像翻转 Record.state（Loading/Ready/Failed）；
-    Failed 态原因链落 Record.failure（[Any] 可查）；Ready 态调度索引预建 + 注册期校验
+    先写 Record.failure 再发布 Failed（[Any] 可查），随后退出轮询；Ready 态调度索引预建 + 注册期校验
     （一次性，O(键数)，§6/§4.3）；
   ② pending 切换提交（同步点内，切换契约核心，§2.3）：pending 存在 → 目标主表就绪校验
     （缺失 = 排定已在 SetLanguage 拒绝，此处仅防御断言）→ 活动集装配（主表 + 回退链
@@ -371,7 +371,7 @@ App（装配，服务注入通道 = G-ARB-20261128-1 推荐方案 B，最终效�
   （Asset 面写入，本模块零写 Asset 面）→ [Game] Update① 轮询 GetLoadState 消费 →
   Record.state 镜像翻转 Ready（**唯一写点 = Update① 轮询镜像翻转——无"装配回调"
   双写点口径，P2-1 收口**）→ 同段调度索引预建 + 注册期校验：解码产物键重复/索引段
-  违约/tag 不一致 → Record.state 翻转 Failed + 0x0012_0007 原因落 failure（区别 Asset
+  违约/tag 不一致 → 先写 0x0012_0007 至 failure，再发布 Failed 并退出轮询（区别 Asset
   侧 CorruptData/DecodeFailed 归因边界——字节损坏归 Asset，格式契约违约归本模块）
 [Game] 上层轮询 GetSwitchState/GetLoadState 面 → Ready 后 SetLanguage(tag)
   → pending 排定 → 下一帧 Update② 提交（§4.2）→ LanguageChanged 事件 → 新语言生效
@@ -403,7 +403,7 @@ App（装配，服务注入通道 = G-ARB-20261128-1 推荐方案 B，最终效�
 
 | 失败场景 | 处理 | 降级/隔离 |
 |---|---|---|
-| 表装载失败（Asset 侧：NotFound/CorruptData/DecodeFailed） | Record.state=Failed + FailureInfo 原因链（Asset 错误码透传，不静默——API-R04；翻转经 Update① 轮询镜像唯一写点，§3.1） | LoadTable 句柄可查失败态；上层决策重试/换表；不崩溃 |
+| 表装载失败（Asset 侧：NotFound/CorruptData/DecodeFailed） | Record.state=Failed + FailureInfo 原因链（Asset 错误码透传，不静默——API-R04；翻转经 Update① 轮询镜像唯一写点，§3.1） | 句柄在释放前可查失败态；重试须 ReleaseTable 成功后重新 LoadTable |
 | 注册期校验违约（键重复/索引段损坏/tag 不一致） | 0x0012_0007 TableFormatInvalid，注册拒绝（Update① Ready 消费段执行，§4.3） | 拒绝不影响既有实例；归因边界：字节损坏归 Asset、格式契约违约归本模块（§2.6） |
 | 表未 Ready 即查询/激活 | 0x0012_0002 TableNotReady | 上层等待 Ready 后重试；无排队自动接续（对齐 audio ClipNotReady 拒绝语义先例） |
 | SetLanguage 目标语言无就绪主表 | 0x0012_0003 LanguageNotAvailable | 不排定不等待；上层监听表 Ready 后重试 |
@@ -476,14 +476,14 @@ App（装配，服务注入通道 = G-ARB-20261128-1 推荐方案 B，最终效�
 | LC-ARB-1 | 上行消费边登记确认（App 及疑似消费方 UI/Editor）（NW-ARB-9 同构） | 01 §3.1 边清单 / global_deps.md / engine_rules.yaml dag_edges（三处权威源） | ✅ **已决议（2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）= 方案 A（维持无边，服务注入承接）**：上行消费边维持未登记口径（三处权威源零回填），App/UI/Editor 疑似消费面以服务接口注入承接（G-ARB-20261128-1 推荐方案 B 承载）；§1.3/§4.1 落定注记已同步；LC-ARB-9 装配效力确认随方案 A 承载。原文候选留档：A=维持无边（胜出）vs B=登记静态直调边（不采纳，不再提请） |
 | LC-ARB-2 | Localization 内部记账 MemTag 归属 | MemTag v1.1 枚举冻结面（04 §1.1/Core §2.3）/ MEM-R01 | ✅ **已决议（2026-11-29，归档 MODULE-BATCH-ARB11-19.md）= 方案 C（新增 Tag=Localization）**：MemTag 权威定义随 Core §2.3 v1.2 增补 Tag=Localization（同批九新 Tag：Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming；ARB-D06 枚举递增流程，R-ARB-6 先例），本模块 content/索引/镜像记账全量记 Tag=Localization（§3.1/§4.4/§5/§6/§8 已同步落定值）。原文候选留档：A=借 Tag=Temp（已被 R-ARB-6+S-ARB-5 否决）/B=借 Tag=Asset（语义失配）/C=新增 Tag（胜出） |
 | LC-ARB-3 | 切换提交点线程归属与旧表释放宽限策略 | 04 §2.1 线程角色定义面 / §2.3/§3.2/§4.2 | ✅ **已决议（2026-11-29，归档 MODULE-BATCH-ARB11-19.md）= 方案 A（[Game] 帧同步点提交 + 旧表延迟一个同步点释放）**：提交 = [Game] Update 段②（04 §2.2 口径内合法段位，零触碰线程角色定义面）；旧表释放 = 时序性出清延迟一同步点（§2.3/§3.1/§3.2 契约即终态）；候选 B 专职切换线程否决留档（未来若提请仍须 ARB-D06 修订 04 §2.1 + THR-R06 allowed_dirs 评估） |
-| LC-ARB-4 | 切换感知机制与查询线程放宽 | §2.5 / §2.4 / API-R05 | ✅ **已决议（2026-11-29，归档 MODULE-BATCH-ARB11-19.md）= ①方案 A（LanguageChanged 事件推送）**：感知机制 = LanguageChanged 事件经 Core 总线发布（低频事件合规，audio AudioDeviceChanged 放行先例同构落定，§2.5 已同步）；①B 轮询 GetSwitchState 候选不采纳留档；**②查询线程放宽（GetText [Game]→[Any]）未纳入本批决议**——随叶子拆分评估（原②子项维持登记，不随本项结项） |
+| LC-ARB-4 | 切换感知机制与查询线程放宽 | §2.5 / §2.4 / API-R05 | ✅ **已决议（2026-11-29，归档 MODULE-BATCH-ARB11-19.md）= ①方案 A（LanguageChanged 事件推送）**：感知机制 = LanguageChanged 事件经 Core 总线发布（低频事件合规，audio AudioDeviceChanged 放行先例同构落定，§2.5 已同步）；①B 轮询 GetSwitchState 候选不采纳留档；**②已由 LC5-R-1 裁定 A，GetText 维持 [Game]** |
 | LC-ARB-5 | 参数槽位替换原语边界与键归一化策略 | §1.2/§2.4/§7 / 职责口径（01 §2"本地化文本检索"） | **①放行（登记类）**。①槽位边界：A=最小 {n} 单层替换为 v1 职责内（本文默认表述，槽位越界降级为原样保留 + 计数）vs B=复数规则/性别选择器等 ICU 类方案（**职责扩权**，须人工确认后纳入，联动 LC-ARB-8①）；②键归一化：字节精确匹配（默认）vs 大小写折叠/NFC 归一化（实现复杂度与误匹配风险权衡，v1-evolving 候选）——两子项均登记不自行裁决 |
 | LC-ARB-6 | 0x0012 错误码段批处理回填 | Core §2.2 错误码分段登记表（分段权威位置）/ rules/engine_rules.yaml error_segments | 文档维护项（非裁决项；AN-ARB-8/IN-ARB-4/AU-ARB-5/UI-ARB-5/NW-ARB-8/PF-ARB-5/NV-ARB-6 同构）。批处理范围 = Core §2.2 分段表**同批回填 0x000B（animation）/0x000C（input）/0x000D（audio）/0x000E（ui）/0x000F（network）/0x0010（profiler）/0x0011（navigation）/0x0012（localization）**，按 0x000B→…→0x0012 序登记 + engine_rules.yaml **新建 error_segments 节**（动词统一"新建"）；**批处理范围与 0x000B~0x0011 合并执行单兼容**（0x0012 序尾追加不破坏已登记顺序）；回填覆盖 Localization 段子表 0001~0008 全集（§2.6）；**附带项（R2 登记，P2-5）：pipeline_status.md 模块清单 localization 行补记 Profiler 观测边**（依赖 [core, asset] → [core, asset, profiler]——NW-ARB 批处理"模块清单 Profiler 观测边漏记"同构勘误口径；pipeline_status 头注禁改，随本工单同批执行单落账，不在本文档改） |
 | LC-ARB-7 | LocTableData 资源形态 + .kloc 子格式登记回填（双登记口径） | Asset 详设 §2.2 资源形态登记表 / Asset 详设 §7 子格式登记表（v1-evolving）/ Core §7 迁移器规则 | 文档维护项（非裁决项），批处理范围全量清单（对齐 AU-ARB-3 "形态+子格式双登记"口径）：**① Asset §2.2 资源形态登记**——新增 LocTableData 资源类型/形态行 + RegisterResourceType 面；**LocTableData 登记 = CPU-only 序列化数据块资源形态（无 gpuAssembler/无显存份额面——本模块无 RAHI 边，纯 CPU 数据不入显存账本，§3.1/§7；同型先例 = Asset §2.2 资源形态约定「Level/Prefab → 序列化数据块」行，引用已核对；建-2 落档）**；**② Asset §7 子格式登记表增行 .kloc**（本地化表 blob：版本头 + 语言 tag + 键集 + UTF-8 文本块 + 键哈希索引段 + 可选资源变体映射段）——**编号 = 下一可用顺延号，具体编号以 Asset §7 批处理落账分配为准（登记序收口规则归档：子格式编号分配权 = Asset §7 落账时点，登记序在先者优先——Audio AU-ARB-3 主张 0x0002_0005 在先、navigation 已顺延勘误，本模块再顺延；本文档不预设具体编号）**；**③ 迁移器归属随 Asset 面**（A-ARB-5 方案 B 先例）。随 Asset 下一版批处理回填 |
 | LC-ARB-8 | 职责扩展确认项（防自行实现登记） | 职责口径（01 §2"本地化文本/资源检索与多语言切换"）/ 人工约束 6/8 | 登记**不做**清单的扩权出口（任何实现 = 职责扩权须人工确认，禁止自行实现）：① 复数/性别选择器等 ICU 类格式化方案（联动 LC-ARB-5①）；② 翻译工作流/导入导出管线业务；③ 伪本地化自动化测试工具；④ 语音本地化播放链路；⑤ 字体渲染/文本整形/双向布局；⑥ 通用键值存储/配置系统；⑦ 运行时表内容热改写（当前只读不可变契约的解除，触 §3.2 与查询并发模型重构）。若未来需求出现，走职责边界修订仲裁 |
 | LC-ARB-9 | 装配路径最终效力确认 | G-ARB-20261128-1 工单① / API-R05 通道 3 | 文档维护/确认项（非裁决项）：G-ARB-20261128-1 为对标放行·推荐结论留档（**非人工已决议**——引用前按 PF-ARB-lessons 教训②核对放行状态，本文档全文按"推荐复用、最终效力待人工确认"口径引用，无默认采纳表述）；本项仅登记"人工最终确认"待办（LC-1 方案 A 落定后，服务注入为主通道的承载形态已定，本项仅余确认待办） |
 
-> 工单移交：以上工单由 engine-architecture-guardian 收集为权衡工单；**LC-ARB-1/2/3/4 已于 2026-11-29 人工决议（LC-1=A / LC-2=C / LC-3=A / LC-4=①A，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md；宪法升 v1.5：MemTag v1.2 九新 Tag + THR-R06 三增补）并结项**（LC-4② 查询线程放宽子项除外——随叶子拆分另行评估）；**LC-ARB-5 放行（登记类）**；LC-ARB-6/7/9 为文档维护/确认批处理项（均非裁决项）；LC-ARB-8 为扩权出口登记（非当前裁决项）。全部工单不触碰：MemTag 既有枚举值（LC-2 经新增值通道 v1.2 落定，既有 11 值零改动）、Event ABI 冻结面（LanguageChanged 仅复用既有总线契约，载荷值拷贝；LC-4①A 落定不改变该复用口径）、THR-R02 v2（E-ARB-5 已决议面——本模块无 ECS 组件写路径，不复用不外溢其授权口径）、DEP-R08（无第三方依赖引入面）。
+> 工单移交：以上工单由 engine-architecture-guardian 收集为权衡工单；**LC-ARB-1/2/3/4 已于 2026-11-29 人工决议（LC-1=A / LC-2=C / LC-3=A / LC-4=①A，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md；宪法升 v1.5：MemTag v1.2 九新 Tag + THR-R06 三增补）并结项**（LC-4② 已由 LC5-R-1 裁定 A）；**LC-ARB-5 放行（登记类）**；LC-ARB-6/7/9 为文档维护/确认批处理项（均非裁决项）；LC-ARB-8 为扩权出口登记（非当前裁决项）。全部工单不触碰：MemTag 既有枚举值（LC-2 经新增值通道 v1.2 落定，既有 11 值零改动）、Event ABI 冻结面（LanguageChanged 仅复用既有总线契约，载荷值拷贝；LC-4①A 落定不改变该复用口径）、THR-R02 v2（E-ARB-5 已决议面——本模块无 ECS 组件写路径，不复用不外溢其授权口径）、DEP-R08（无第三方依赖引入面）。
 
 ---
 

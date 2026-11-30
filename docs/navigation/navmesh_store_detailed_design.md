@@ -1,6 +1,7 @@
 # Navigation 叶子详设：NV-2 网格实例存储与句柄生命周期（navmesh_store）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[navigation_module_detailed_design.md](../navigation_module_detailed_design.md) v2.1 §2.3/§3.1/§5（三行）/§7（编解码伴随面）· 拆分：[split_L1.md](split_L1.md) §3 NV-2 行（实例数据唯一 Owner，代际写侧唯一执行点）
 > 宪法锚点：MEM-R01/R04/R05 · THR-R01/R03 · DEP-R11 · MemTag v1.2（Tag=Navigation，NV-ARB-2=C）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈300 行（**≤500 达标，零豁免**）

@@ -1,6 +1,7 @@
 # Animation 叶子详设：AN-1 组件契约与播放原语（playback_primitives）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §2.1 全部 / §2.5 错误码段 / §2.6 ABI 总表组件与签名行 / §3.1 / §3.4 第一条 · [Core](../core_module_detailed_design.md) §2.2（错误码分段登记表，0x000B Animation 段权威登记位置）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-1 行 + §2 层内依赖记法（AN-1 为契约底座，零层内出边）
 > 宪法锚点：ECS-R02（组件纯 POD）/ ECS-R05/R06 / API-R04/R05/R06 / THR-R01 / MEM-R01/R05 · MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，`mem_tag_enum` 第 12 值 = Animation）

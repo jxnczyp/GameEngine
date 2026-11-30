@@ -278,7 +278,8 @@ App（装配，服务注入通道 = G-ARB-20261128-1 推荐方案 B 承载；**S
      Asset 详设 v1.3 §2.2 增补面 = 泛化提交 + ErasedLoadHandle 句柄返回 + LoadChunked 分块
      入口，UE FAsyncLoadingThread 泛化通道同构；**回填完成注记已落账 = Streaming 派发面
      可编码时点解除**；Load/Warmup 意图映射经泛化提交承载，派发调用点 [Game] 对齐 Asset
-     Load [Game] 契约）
+     Load [Game] 契约）。ST-D-R2=A：派发统一调用 LoadErased；Asset 按清单决定整读或分块，
+     Streaming 请求及驻留策略不携带分块提示。
   ④ 驻留策略评估：Release/派发 Pinned 映射水位评估（零自持账本——意图面经 Asset 契约提交）
   ⑤ 统计与打点更新（观测边，守卫宏形态——教训①）
 帧末：进度原子发布（[Any] 查询面可见，THR-R03）

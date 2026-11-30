@@ -24,7 +24,7 @@
    - **ST-1=A（无边服务注入）**→ 服务接口注入外壳独立成叶（ST-2），承接 G-ARB-20261128-1 推荐方案 B 承载形态；层内无静态直调 App 面；
    - **ST-2=C（MemTag=Streaming）**→ Tag=Streaming 记账落位集中在**请求台账叶**（ST-3：池空闲链/请求表/结算记账全量）+ 契约叶注记（ST-1），Core §2.3 v1.2 权威枚举；
    - **ST-3=A（零专属线程，[Game] tick）**→ 全部调度编排收拢于 tick 编排叶（ST-8）单写面；全模块零线程/零 Job 符号为合规红线（THR-R06），各叶禁止清单逐条登记；
-   - **ST-4=A（Asset 类型擦除入口）**→ 派发面叶（ST-4）经 Asset v1.3 §2.2 增补面（泛化提交 + ErasedLoadHandle 族票据返回 + LoadChunked 分块入口）派发；类型擦除票据落位登记于请求台账叶（ST-3）ItemRecord；**类型化 AssetHandle<T> 零进入本模块**；
+   - **ST-4=A（Asset 类型擦除入口）**→ 派发面叶（ST-4）经 Asset v1.3 §2.2 的 LoadErased 派发并取得 ErasedLoadHandle（Asset 内部选择读取路径）；类型擦除票据落位登记于请求台账叶（ST-3）ItemRecord；**类型化 AssetHandle<T> 零进入本模块**；
    - **ST-8=A（轮询主通道）**→ 在飞跟踪叶（ST-5）经轮询拉取感知完成，零事件发布面（Event ABI 零触碰）随之落定；跟踪叶禁止清单含零 RegisterEvent/Publish 调用点。
 4. **粒度务实原则**：streaming 模块预估总量约 1900~2000 行业务 C++，**8 叶子为合理区间**；全部叶子 ≤500 行满足停止条件，无需 split_L2。
 
@@ -109,12 +109,12 @@ ST1 ──▶ Core（Handle/Result/ErrorCode/MemTag 语义契约级复用，零�
 
 ### ST4 预算派发面（dispatch_plane）——派发面（经 Asset 类型擦除入口）落位
 
-- **单一职责**：候选拓扑切片与每帧预算派发决策——按 band 序 → weight → aging 补偿取项，经 **Asset 类型擦除异步加载入口**（ST-4=A：泛化提交 + ErasedLoadHandle 族票据返回 + LoadChunked 分块入口）执行派发，意图映射（Load/Warmup）与派发时 Pinned 映射。
+- **单一职责**：候选拓扑切片与每帧预算派发决策——按 band 序 → weight → aging 补偿取项，经 **Asset 类型擦除异步加载入口**（统一调用 LoadErased，分块由 Asset 决定）执行派发，意图映射（Load/Warmup）与派发时 Pinned 映射。
 - **职责边界**：
-  - 做：优先级候集实现（band 桶序 + 带内 weight + aging 窗口提权——internal 档位，惰性重排/增量堆允许，派发序语义不变）、dispatchPerTick 预算切片（超额项顺延下帧、进度不回退——预算参数由 ST8 传入：StreamConfig 值或 ResidencyPolicy 覆盖值，ST-8 预算调度落位的一部分）、**派发接缝**：Load/Warmup 意图经 Asset 类型擦除泛化提交承载（分块大资源走 LoadChunked 入口），派发调用点 [Game] 对齐 Asset Load [Game] 契约、completeAsPinned → LoadFlags Pinned 映射（映射发生在派发调用点 [Game]，§2.5）、回执票据写入 ST3 ItemRecord（ErasedLoadHandle 族，零类型信息回流）、maxInFlight 在飞上限判定（超限暂停派发）、饥饿计数上报（starvationCount → ST7）；
+  - 做：优先级候集实现（band 桶序 + 带内 weight + aging 窗口提权——internal 档位，惰性重排/增量堆允许，派发序语义不变）、dispatchPerTick 预算切片（超额项顺延下帧、进度不回退——预算参数由 ST8 传入：StreamConfig 值或 ResidencyPolicy 覆盖值，ST-8 预算调度落位的一部分）、**派发接缝**：Load/Warmup 意图经 Asset 类型擦除泛化提交承载（统一调用 LoadErased，分块由 Asset 决定），派发调用点 [Game] 对齐 Asset Load [Game] 契约、completeAsPinned → LoadFlags Pinned 映射（映射发生在派发调用点 [Game]，§2.5）、回执票据写入 ST3 ItemRecord（ErasedLoadHandle 族，零类型信息回流）、maxInFlight 在飞上限判定（超限暂停派发）、饥饿计数上报（starvationCount → ST7）；
   - 不做：命令结算（ST8①）、轮询结算（ST5）、驻留策略存储与校验（ST6）、Unload 意图提交（ST6）、任何 Asset 契约面自行增补（ST-4=A 为 Asset 侧裁决并回填，本模块零自建入口）、加载执行/IO（零自有 IO 面）；
 - **详设章节映射**：§4.2③ 预算派发段、§2.5 派发时 Pinned 映射、§3.1 派发回执形态（ST-ARB-4 方案 A）、§5 表行 5/6（预算超额/饥饿）、§6 热点函数（候选拓扑切片）、§8 派发序断言组。
-- **依赖**：ST1（契约类型）；ST3（候集只读切片 + 回执票据写入）；Asset（类型擦除异步加载入口族 + LoadChunked——DAG 合法边内）；Core（原子/容器原语）。
+- **依赖**：ST1（契约类型）；ST3（候集只读切片 + 回执票据写入）；Asset（类型擦除异步加载入口族——DAG 合法边内）；Core（原子/容器原语）。
 - **禁止调用清单**：Asset 类型化加载面（`AssetHandle<T>`/LoadSync——ASSET-R02 机读核对：LoadSync 调用点 = 0；只走 v1.3 §2.2 已回填的类型擦除增补面）；Asset loaders/importers 实现头（API-R02）；文件读写原语/FileSystem（零自有 IO）；Renderer/Animation/Scene 任何符号（§5.1 规则 4 加重项——优先级输入零场景/渲染/动画派生字段感知）；事件发布面（ST-8=A）；线程/Job 符号（THR-R06，ST-3=A）；直接 new/delete（MEM-R01）；LOD 决策/分区策略（ST-ARB-7 扩权出口，防自行实现）。
 - **预估业务 C++ 行数**：~320（候集与 aging ~130、预算切片与顺延 ~70、类型擦除派发接缝与意图/Pinned 映射 ~80、在飞上限与饥饿上报 ~40）。
 - **豁免标注**：无。

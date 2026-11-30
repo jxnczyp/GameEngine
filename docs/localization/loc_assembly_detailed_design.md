@@ -73,7 +73,7 @@ fn OnReady(LocTableHandle, span<const byte> decodedContent) -> Result<void>
 
 - **零自有状态**：本叶无自有存储——轮询游标/批次集为帧内临时（FrameArena 或栈面，MEM-R02）；Record/state/failure 槽位归 LC-2，本叶仅经有界写口（FlipRecordState/WriteFailureInfo）执行翻转与落档，**写权限单写者**（LC-3 独占，结构性保证）；
 - **所有权**：无（纯消费面）；
-- **生命周期**：随 Update① 段调用存续，无跨帧自有状态（Failed 表的轮询集成员资格语义 = LC3-R-2 登记权衡项，见 §9）；
+- **生命周期**：随 Update① 段调用存续，无跨帧自有状态（轮询集仅含尚未 Failed 的登记表，见 LC3-R-2）；
 - **指针/引用约束**：decodedContent 字节块借视图 = LC-2 content 驻留面的只读借用（校验与预建执行帧内完成，零跨帧持有）；禁持 Asset Record 内部指针/cpuBlob 指针（只允许 Guid/LocTableHandle）；禁持 LC-2 Record 内部指针（仅经槽位/预建面约定交接）；
 - **内存**：零堆分配面（比对逻辑 + 原子写口；临时面走调用方 FrameArena）——MemTag 记账：本叶无分配点（split_L1 §2 MemTag 落位段口径：LC-1/LC-3 设计为零堆分配面；LC-ARB-2=C 决议下本叶若有新增分配一律 Tag=Localization）。
 
@@ -81,8 +81,8 @@ fn OnReady(LocTableHandle, span<const byte> decodedContent) -> Result<void>
 
 ## 4. 关键时序流程
 
-- **每帧更新（被 LC-6 Update① 段委派）**：PollAssembly → 逐表 Asset GetLoadState（Asset 侧状态机翻转，本模块零写 Asset 面）→ 状态变化表 → FlipRecordState 镜像翻转（Loading/Ready/Failed；唯一写点——LoadTable 登记点不翻转、无"装配回调"双写点，P2-1 收口）→ Failed 态：WriteFailureInfo 原因链落档（Asset 错误码透传不静默）→ Ready 态：OnReady（注册期校验 → BeginIndexBuild 调度）→ Zone 打点采样收口；
-- **注册期校验子时序**：键重复扫描（对 LC-2 content 键集）→ 索引段完整性违约判定 → tag 一致性比对 → 违约任一 → 0x0012_0007 + Record 翻转 Failed（经唯一写点）+ 原因落档；
+- **每帧更新（被 LC-6 Update① 段委派）**：PollAssembly 遍历尚未 Failed 的登记表 → 轮询 Asset GetLoadState → Ready 路径执行注册校验及索引预建 → 经唯一写点发布结果。失败路径先 WriteFailureInfo，再 FlipRecordState 发布 Failed 并将该表移出轮询集。
+- **注册期校验子时序**：键重复扫描（对 LC-2 content 键集）→ 索引段完整性违约判定 → tag 一致性比对 → 违约任一 → 0x0012_0007 + 原因落档 → 经唯一写点发布 Failed → 退出轮询；
 - **异步流程（表装载全链装配侧）**：LC-2 RegisterTable{Loading} → [IO] Asset 解码 → Asset 状态翻转 → 本叶 Update① 轮询消费镜像翻转 → Ready 校验+预建调度 → LC-4 提交链消费（本叶零感知）；
 - **热重载时序（装配侧）**：Asset 原子替换内容 + 版本+1 → 本叶经轮询感知新内容 Ready 点 → 重建调度（BeginIndexBuild 再次一次性执行，LC-2 承接）→ 查询下一访问起取新内容；
 - **初始化/销毁**：本叶无自有 Init/Shutdown（随 LC-2 StoreInit/StoreShutdown 存续；关停时轮询随 Update 停止自然终止，零排空项）。
@@ -93,10 +93,10 @@ fn OnReady(LocTableHandle, span<const byte> decodedContent) -> Result<void>
 
 | 失败场景 | 处理 | 降级/隔离 |
 |---|---|---|
-| 表装载失败（Asset 侧 NotFound/CorruptData/DecodeFailed） | Record.state=Failed（唯一写点翻转）+ FailureInfo 原因链落档（Asset 错误码透传不静默——API-R04） | 句柄可查失败态；上层决策重试/换表；不崩溃（重载语义衔接 = LC2-R-4 权衡工单，本叶不裁决） |
+| 表装载失败（Asset 侧 NotFound/CorruptData/DecodeFailed） | 写入 FailureInfo 原因链后经唯一写点发布 Failed 并退出轮询（Asset 错误码透传不静默——API-R04） | 句柄在释放前可查失败；重试须释放后重新登记（LC2-R-4=B） |
 | 注册期校验违约（键重复/索引段损坏/tag 不一致） | 0x0012_0007 TableFormatInvalid，注册拒绝 | 拒绝不影响既有实例；归因边界：字节损坏归 Asset、格式契约违约归本叶 |
 | GetLoadState 轮询返回未知态（防御） | 断言 + 忽略该表本轮（不翻转） | 下一轮重试；不崩溃 |
-| BeginIndexBuild 失败（装载因子/预建异常） | 0x0012_0007/0006 分派回执 + Record 翻转 Failed | 同注册拒绝口径 |
+| BeginIndexBuild 失败（装载因子/预建异常） | 先写入 0x0012_0007/0006 原因，再发布 Failed 并退出轮询 | 同注册拒绝口径 |
 | 轮询表数超预期（防御） | maxRegisteredTables 上限钳制（登记期已拒，此处防御断言） | 不崩溃 |
 
 ---
@@ -111,7 +111,7 @@ fn OnReady(LocTableHandle, span<const byte> decodedContent) -> Result<void>
 | 堆分配 | 0（全叶） | MEM-R05 |
 
 - **热点**：逐表 GetLoadState 轮询（原子读）、键重复比对；
-- **性能风险点**：①超大表（10 万键级）校验+预建 spike（分帧预建候选 = LC2-R-2 internal，本叶零裁决）；②Failed 表滞留轮询集的无效轮询（LC3-R-2 权衡项）；
+- **性能风险点**：①超大表（10 万键级）校验+预建 spike（分帧预建候选 = LC2-R-2 internal，本叶零裁决）；
 - **压测指标**：32 表满载轮询每帧开销 ≤2µs 回归；装配全链（装载→Ready→预建完成）端到端时延随 Asset 管线压测对账。
 
 ---
@@ -127,7 +127,7 @@ fn OnReady(LocTableHandle, span<const byte> decodedContent) -> Result<void>
 | 类别 | 用例 |
 |---|---|
 | 正常 | Loading→Ready 全链镜像翻转对账；Ready 态校验通过→预建调度序（BeginIndexBuild 调用恰一次）；FailureInfo 原因链落档可查（Asset 错误码透传）；热重载新内容 Ready 点重建调度 |
-| 边界 | 32 表满载轮询；0 表轮询空转；键重复首键检出即拒绝（不部分注册）；tag 大小写差异不一致检出（字节精确比较口径） |
+| 边界 | 32 表满载轮询；0 表轮询空转；失败后下一帧跳过旧表，释放并重新登记后仅轮询新句柄；键重复首键检出即拒绝（不部分注册）；tag 大小写差异不一致检出（字节精确比较口径） |
 | 异常 | 装载失败原因链可查（Asset 侧三型错误码透传断言）；注册期键重复/索引段违约/tag 不一致 → 0007；**0007 与 Asset CorruptData 归因区分断言**（字节损坏归 Asset 通用段、格式违约归本叶）；未知态防御忽略路径 |
 | 并发 | 唯一写点断言：FlipRecordState 全部调用栈收敛于 PollAssembly 单写者（无"装配回调"双写点——P2-1 回归断言）；轮询与 Asset 侧状态翻转并发一致性（TSAN 干净——本模块零写 Asset 面） |
 | 性能 | 32 表满载轮询 ≤2µs/帧回归；Zone 采样对账 |
@@ -139,8 +139,8 @@ fn OnReady(LocTableHandle, span<const byte> decodedContent) -> Result<void>
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| LC3-R-1 | 轮询批次形态：每帧全表轮询（当前）vs 有界配额分批（每帧 ≤N 表轮转） | A=全表轮询（登记上限 32，O(32) 原子读开销可忽略，状态感知零延迟）；B=分批（极端表数下限帧开销，但状态感知延迟增加） | LC-6 Update① 预算 | 倾向 A |
-| LC3-R-2 | Failed 态表轮询集成员资格：移出轮询集（Failed 为轮询终态，重载经 LC2-R-4 决议语义重进）vs 持续轮询（轮询面零状态改动，代价 = 无效轮询） | A=移出集（终态语义清晰，零无效轮询；重进路径依赖 LC2-R-4 决议）；B=持续轮询（实现最简，但 Failed 态 GetLoadState 恒定返回造成稳态浪费） | LC-6 Update① 预算、LC2-R-4 衔接 | 倾向 A（与 LC2-R-4 联动收集，不单独落定） |
+| LC3-R-1 | 轮询批次形态：每帧全量轮询未失败的登记表vs 有界配额分批（每帧 ≤N 表轮转） | A=全表轮询（登记上限 32，O(32) 原子读开销可忽略，状态感知零延迟）；B=分批（极端表数下限帧开销，但状态感知延迟增加） | LC-6 Update① 预算 | 倾向 A |
+| LC3-R-2 | Failed 表轮询成员资格 | A：发布 Failed 后移出轮询集 | LC-6 Update① / LC2-R-4 | 联动裁定 A；释放后重新登记的新句柄从 Loading 加入轮询。 |
 | LC3-R-3 | 注册期校验执行时机：Ready 消费同帧校验全量（当前）vs 分帧摊还（超大表校验拆帧） | A=同帧（校验 O(键数) 与预建同段，预建 ≤5ms 预算已盖，拒绝语义原子——要么全过要么全拒）；B=分帧（校验中间态引入部分注册可见性复杂度） | LC-6 Update① 预算、0007 拒绝原子性 | 倾向 A |
 
 **既有工单分流状态对照（guardian 三清单终态口径，本叶不改判、仅对照登记）**：LC-ARB-1=A / LC-2=C / LC-3=A / LC-4=①A 已决议结项（归档 MODULE-BATCH-ARB11-19.md，2026-11-29）；LC-ARB-5 放行（登记类）；LC-ARB-6/7 文档维护批处理项（本叶零承接面）；LC-ARB-8 扩权出口登记（本叶禁止清单封口翻译工作流②）；LC-ARB-9 人工确认待办（本叶零感知）。表状态翻转单口径（P2-1/R2b 终态）在本叶为执行主体已落位（§2/§4/§8），无第二写点表述残留。

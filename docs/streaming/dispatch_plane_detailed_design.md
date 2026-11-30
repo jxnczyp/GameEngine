@@ -28,7 +28,7 @@
 - **做**：
   - 优先级候集实现（band 桶序 + 带内 weight + aging 窗口提权——internal 档位：惰性重排/增量堆允许，派发序语义不变）；
   - dispatchPerTick 预算切片（超额项顺延下帧、进度不回退；预算参数由 ST-8 传入：StreamConfig 值或 ST-6 策略覆盖值——ST-8 预算调度落位的切片执行端）；
-  - **派发接缝**：Load/Warmup 意图经 Asset 类型擦除泛化提交承载（分块大资源走 LoadChunked 入口——Asset 侧判定形态见 §9 ST-D-R2）；派发调用点 [Game] 对齐 Asset Load [Game] 契约；
+  - **派发接缝**：Load/Warmup 意图经 Asset 类型擦除泛化提交承载（统一调用 LoadErased，Asset 按清单判定分块，ST-D-R2=A）；派发调用点 [Game] 对齐 Asset Load [Game] 契约；
   - completeAsPinned → Asset LoadFlags Pinned 映射（**映射发生在派发调用点 [Game]**，顶层 §2.5 口径）；
   - 回执票据写入 ST-3 ItemRecord（ErasedLoadHandle 族，零类型信息回流）；
   - maxInFlight 在飞上限判定（超限暂停派发，结算后恢复）；
@@ -38,7 +38,7 @@
 ### 1.3 允许依赖
 
 - 模块内：ST-1（契约类型）；ST-3（候集只读切片 + 回执票据写入）；
-- 模块级：**Asset**（类型擦除异步加载入口族 + LoadChunked——DAG 合法边内，仅经 Asset v1.3 §2.2 已回填增补面）；**Core**（原子/容器原语）——依赖面以三处权威源为准（文头）；零 Scene/Math/RAHI/Renderer 等无边模块符号。
+- 模块级：**Asset**（类型擦除异步加载入口族——DAG 合法边内，仅经 Asset v1.3 §2.2 已回填增补面）；**Core**（原子/容器原语）——依赖面以三处权威源为准（文头）；零 Scene/Math/RAHI/Renderer 等无边模块符号。
 
 ### 1.4 禁止依赖 / 禁止调用清单
 
@@ -51,7 +51,7 @@
 
 ## 2. 对外公开 API 契约
 
-> 本叶为**模块内消费面**（被 ST-8 tick ③ 段编排调用），零跨模块对外签名（对外签名唯一定义点 = ST-1 契约面）。Asset 接缝签名以 Asset 详设 v1.3 §2.2 已回填契约为唯一依据（泛化提交 + ErasedLoadHandle 族 + LoadChunked），本叶零虚构、零自造 Asset 签名。
+> 本叶为**模块内消费面**（被 ST-8 tick ③ 段编排调用），零跨模块对外签名（对外签名唯一定义点 = ST-1 契约面）。Asset 接缝签名以 Asset 详设 v1.3 §2.2 已回填契约为唯一依据（泛化提交 + ErasedLoadHandle 族），本叶零虚构、零自造 Asset 签名。
 
 ```
 // ── 候集（internal 档位；[Game] 单写者）──
@@ -74,9 +74,6 @@ fn SubmitErasedLoad(派发提交参数) -> ErasedLoadHandle?      // [Game]；�
                                                      //  入口派发（Load/Warmup 意图承载）；成功 →
                                                      //  票据写 ST-3 ItemRecord（WriteTicket）+
                                                      //  itemState 翻转 Dispatched；零类型信息回流
-fn SubmitChunkedLoad(派发提交参数) -> ErasedLoadHandle?      // [Game]；分块大资源经 Asset LoadChunked
-                                                     //  分块入口派发（ST-4=A 增补面成员）；
-                                                     //  分块触发判定形态见 §9 ST-D-R2
 
 // ── 饥饿上报（[Game]）──
 fn ReportStarvation(顺延计数增量)                     // [Game]；starvationCount 落 ST-3 原子计数族
@@ -101,7 +98,7 @@ fn ReportStarvation(顺延计数增量)                     // [Game]；starvati
 ## 4. 关键时序流程（初始化 / 更新 / 异步 / 销毁）
 
 - **初始化**：无独立初始化时序（候集视图随 ST-3 Reserve 就绪、随批登记增量刷新）；
-- **每帧派发时序**（[Game]，ST-8 tick ③ 段）：ApplyAging（窗口提权）→ DispatchSlice（在飞上限判定 → band 桶序/weight/aging 取 budget 项）→ 逐项 MapIntentAndPinned（意图 + Pinned 映射）→ SubmitErasedLoad / SubmitChunkedLoad（Asset 类型擦除入口，[Game] 对齐 Asset Load 契约）→ 票据写 ST-3 + itemState 翻转 Dispatched → 顺延余量 ReportStarvation → 返回 dispatchedThisTick（ST-8 统计入账）；全程零阻塞等待（THR-R08）；
+- **每帧派发时序**（[Game]，ST-8 tick ③ 段）：ApplyAging（窗口提权）→ DispatchSlice（在飞上限判定 → band 桶序/weight/aging 取 budget 项）→ 逐项 MapIntentAndPinned（意图 + Pinned 映射）→ SubmitErasedLoad（Asset 类型擦除入口，[Game] 对齐 Asset Load 契约）→ 票据写 ST-3 + itemState 翻转 Dispatched → 顺延余量 ReportStarvation → 返回 dispatchedThisTick（ST-8 统计入账）；全程零阻塞等待（THR-R08）；
 - **异步**：派发后加载执行完全在 Asset 管线内（[IO] 读解码 → [Game 提交点] 装配 → Ready——streaming 全程不在链上）；完成感知 = ST-5 轮询主通道（ST-8=A 落定终态）；
 - **销毁**：无独立销毁时序（候集视图随 ST-3 ReleaseAll 一并回收；关停段派发停止 = ST-8 停产态后 DispatchSlice 不再被调用）。
 
@@ -158,5 +155,5 @@ fn ReportStarvation(顺延计数增量)                     // [Game]；starvati
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
 | ST-D-R1 | 候集实现形态：惰性重排（脏标记 + 取项时调整，当前口径允许）vs 每次变更全量重排 vs 增量堆 | A=惰性重排（风暴场景摊还最优、实现简单）；B=全量重排（派发序强确定，但风暴下 O(n log n)/帧）；C=增量堆（严格序，实现复杂度最高） | 顶层 §6 风险点①、优先级风暴压测 | 倾向 A（派发序语义不变承诺由测试断言锁定，实现可演进；C 留作风暴压测不达标时演进项） |
-| ST-D-R2 | **LoadChunked 分块入口触发判定落位**：Asset 泛化提交内部自决分块（Streaming 零感知）vs Streaming 携带块化提示位（ResidencyPolicy/StreamRequestDesc 增 v1-evolving 字段） | A=Asset 内部自决（Streaming 零资源大小感知——与"调度决策唯一输入 = 请求元数据 + Asset 契约面回查状态"口径一致，且零新增字段）；B=Streaming 提示位（派发侧可控，但引入资源大小/分块元数据感知，贴近 §5.1 规则 4 行为边界边缘且扩请求面） | Asset v1.3 §2.2 接缝对接、请求面 v1-evolving 字段集、规则 4 合规面 | 倾向 A（零新增感知字段、零请求面扩张；B 仅当 Asset 侧自决不可行的实证出现时提请——不预设 Asset 侧能力边界结论，交 guardian 连同 Asset 详设 v1.3 增补面语义核对） |
+| ST-D-R2 | 分块触发判定 | A：由 Asset 检查清单并选择读取路径 | Asset §2.2 / ST-4 派发 | 已裁定 A。Streaming 统一调用 `LoadErased`，请求描述与驻留策略无需分块字段。 |
 | ST-D-R3 | starvationCount 上报通道：落 ST-3 原子计数族、ST-7 只读聚合（当前拆分口径）vs 新增 ST-4→ST-7 层内边直写 | A=经 ST-3 计数族（真值源单一、不新增层内边——层内边集为 split_L1 §2 唯一权威）；B=直写 ST-7（少一跳，但新增层内边须 guardian 确认 + split_L1 边集修订） | 层内依赖图权威性、ST-7 聚合口径 | 倾向 A（不新增边；B 若提请属拆分权威文档修订，须走 §9 工单交 guardian，不自行回填） |

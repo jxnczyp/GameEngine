@@ -3,7 +3,7 @@
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-5 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 **Asset/Profiler/ECS 符号零引用**（零打点调用——GetTextFormat 采样式 Zone 调用点归 LC-6 观测面由调用侧包裹，本叶为纯查询面）。
-> 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（查询结果为值语义输出，到实体/UI/场景的应用归消费方经服务注入承接——本叶零呈现应用面）· **LC-ARB-2=C**（查询输出驻留调用方 FrameArena，Arena 分配不另记账——查询路径稳态零堆分配 MEM-R05；本叶自有预分配面若有记 Tag=Localization）· **LC-ARB-3=A**（本叶零写侧——对 LC-2 代际槽纯读侧无锁比对，与 [Game] 提交竞态经时序性出清 + 视图有效期契约结构性消解）· **LC-ARB-4=①A**（本叶零事件发布原语、零感知轮询通道——事件订阅归消费方）。**LC-ARB-4② 未决议项（GetText 查询线程放宽 [Game]→[Any]）登记落位本叶（§9 LC5-R-1），本层不裁决、维持 [Game] 默认表述**。表状态翻转/宽限窗口径：本叶为纯读侧——视图有效期契约 = issuing 时刻帧序号锚定（发出帧当帧内有效，非消费时点帧界）+ 提交帧内旧表驻留（延迟一同步点时序性出清，LC-3=A 终态）；多字节镜像：本叶零镜像消费（GetSwitchState/QueryLocStats 归 LC-4/LC-6）。
+> 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（查询结果为值语义输出，到实体/UI/场景的应用归消费方经服务注入承接——本叶零呈现应用面）· **LC-ARB-2=C**（查询输出驻留调用方 FrameArena，Arena 分配不另记账——查询路径稳态零堆分配 MEM-R05；本叶自有预分配面若有记 Tag=Localization）· **LC-ARB-3=A**（本叶零写侧——对 LC-2 代际槽纯读侧无锁比对，与 [Game] 提交竞态经时序性出清 + 视图有效期契约结构性消解）· **LC-ARB-4=①A**（本叶零事件发布原语、零感知轮询通道——事件订阅归消费方）。**LC-ARB-4② 已裁定 A，GetText 维持 [Game]（LC5-R-1）**。表状态翻转/宽限窗口径：本叶为纯读侧——视图有效期契约 = issuing 时刻帧序号锚定（发出帧当帧内有效，非消费时点帧界）+ 提交帧内旧表驻留（延迟一同步点时序性出清，LC-3=A 终态）；多字节镜像：本叶零镜像消费（GetSwitchState/QueryLocStats 归 LC-4/LC-6）。
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈320 行（**≤500 达标，零豁免**）
 
 ---
@@ -47,11 +47,7 @@
 ```
 // ── 文本检索（v1-frozen 签名实现锚点）──
 fn GetText(TextKey key, FrameArena& arena) -> Result<LocText>
-                                                // [Game]（arena 契约约束，调用点为游戏逻辑帧内；
-                                                //  跨线程自带 arena 调用形态放宽 = LC-ARB-4② 评估
-                                                //  登记面 §9 LC5-R-1，v1 维持 [Game] 默认——对齐
-                                                //  navigation FindPath arena 口径，引用已核对放行
-                                                //  状态）；O(哈希查找) + O(文本长度) 拷贝；回退链
+                                                // [Game]（arena 契约约束，调用点为游戏逻辑帧内，LC5-R-1 已裁定 A）；O(哈希查找) + O(文本长度) 拷贝；回退链
                                                 //  逐级查找；全链未命中 → 0x0012_0001 TextNotFound
                                                 //  + missCount（合法领域结果非告警级）
 fn GetTextView(TextKey key) -> Result<LocTextView>
@@ -91,7 +87,7 @@ fn LookupWithFallback(TextKey key, ActiveLocaleView active) -> LookupResult
                                                 //  ReadQueryCounters 拉取（本叶不反向调用）
 ```
 
-- **线程约束**（THR-R01 逐 API）：GetText/GetTextFormat = **[Game]**（arena 契约约束；放宽评估 = LC-ARB-4② 登记面 §9 LC5-R-1，不预设）；GetTextView/IsViewCurrent/QueryLocalizedGuid/LookupWithFallback = **[Any]**（只读不可变数据面——详设 §3.2 不可变性契约：content Ready 发布点后只读零写入，查询路径无锁；与 [Game] 提交竞态经视图有效期契约 + 时序性出清结构性消解）。跨线程调用未标注接口需走消息队列（THR-R01）。
+- **线程约束**（THR-R01 逐 API）：GetText/GetTextFormat = **[Game]**（arena 契约约束，LC5-R-1 已裁定 A）；GetTextView/IsViewCurrent/QueryLocalizedGuid/LookupWithFallback = **[Any]**（只读不可变数据面——详设 §3.2 不可变性契约：content Ready 发布点后只读零写入，查询路径无锁；与 [Game] 提交竞态经视图有效期契约 + 时序性出清结构性消解）。跨线程调用未标注接口需走消息队列（THR-R01）。
 - **ABI 稳定标记**：GetText/GetTextView/IsViewCurrent/GetTextFormat/QueryLocalizedGuid 签名、LocTextView/LocArg/LocalizedRef/TextKey POD 布局与语义、0x0012 段编号 = **v1-frozen**；查询 API 新增重载 = v1-evolving（只增）；键哈希算法选型、槽位替换实现形态 = internal。
 
 ---
@@ -178,7 +174,7 @@ fn LookupWithFallback(TextKey key, ActiveLocaleView active) -> LookupResult
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| LC5-R-1 | **LC-ARB-4② GetText 查询线程放宽 [Game]→[Any]**（工单包⑱未纳入本批决议，随叶子拆分评估登记落位叶 = 本叶） | A=维持 [Game]（当前默认表述——arena 契约约束调用点为游戏逻辑帧内，依赖面最小，零 Core 冻结面核对项）；B=放宽 [Any]（Worker Job 自带 arena 调用形态——**须先核对 Core FrameArena 契约面是否承诺跨线程使用（冻结面核对项），并评估 arena 线程归属责任转移**） | 模块 §2.4 签名线程标注（v1-frozen 面）、Core FrameArena 契约面 | **不预设结论**（B 涉 Core 冻结面核对与本模块 v1-frozen 签名线程标注修订——宪法/冻结面触碰不预设；A 为 v1 默认表述维持）。交 guardian 收集为权衡工单 |
+| LC5-R-1 | GetText 查询线程 | 方案 A：维持 `[Game]` | Core FrameArena 单线程归属 | 已裁定 A，与 NV-QRY-1 并案。 |
 | LC5-R-2 | 键哈希算法选型（详设 §2.7 internal 面）：**约束 = 哈希算法须与 .kloc 索引段资产端预计算算法一致**（详设 §7——子格式内固化为索引段，运行时仅对入参求哈希一次） | A=算法随 .kloc 子格式登记在 Asset §7 落账时一并固化（单一权威点，资产端与运行时零漂移）；B=本叶独立选型 + 资产端对齐（双点维护，漂移风险） | LC-ARB-7 批处理（Asset §7 子格式登记）、LC-2 BeginIndexBuild | 倾向 A（**不预设具体算法**——编号与算法以 Asset §7 批处理落账分配为准，登记序收口规则见 LC-1 §2 撞号注记） |
 | LC5-R-3 | GetTextFormat 槽位替换实现形态：单遍扫描 + arena 增长写入（当前倾向）vs 两遍扫描（先计输出长度再拷贝） | A=单遍（O(n) 单扫描；arena 尾部增长探测承接输出长度不可先知）；B=两遍（输出长度可先知精确预分配，但 O(2n) 扫描） | GetTextFormat ≤2µs 预算 | 倾向 A（文本输出有界 + arena 增长面成本低于二次扫描；B 留档——若 arena 增长探测开销实测超预算再评估） |
 

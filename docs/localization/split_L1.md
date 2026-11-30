@@ -22,7 +22,7 @@
    - **LC-2=C（MemTag=Localization）**：不设独立记账子块——Tag 落位为模块级约定（见 §2 MemTag 落位段），核账锚点收敛 LC-6 观测面；
    - **LC-3=A（[Game] 帧同步点提交 + 延迟一同步点释放）**：不设专职切换线程子块（候选 B 否决留档）——提交执行落位切换叶（LC-4）的 Update② 段，退役宽限窗时序性出清原语落位存储叶（LC-2），出清调度落位生命周期叶 Update③ 段（LC-6）；全层零 std::thread、零自有线程面；
    - **LC-4=①A（LanguageChanged 事件）**：事件发布面落位切换叶提交点（LC-4），载荷定义落位契约叶（LC-1）；①B 轮询候选不采纳留档关闭（GetSwitchState 保留为 [Any] 状态查询面，非感知主通道）；全层仅此一个事件发布点，Event ABI 冻结面零触碰（复用 Core 总线既有契约）。
-4. **LC-ARB-4② 未决议项（GetText 查询线程放宽 [Game]→[Any]）登记随本次叶子拆分评估**：放宽评估面落位查询叶（LC-5，见叶内登记段）；GetTextView/IsViewCurrent/QueryLocalizedGuid 本就 [Any] 不受影响；放宽与否不改变叶边界（仅改 LC-5 叶内线程标注口径），落定后叶内修订、无需重拆。
+4. **LC-ARB-4② 已裁定 A**：LC-5 的 GetText 保持 [Game]，GetTextView/IsViewCurrent/QueryLocalizedGuid 保持 [Any]。
 5. **粒度务实原则**：详设 502 行，含查询/切换/装配/存储四条业务线，预估业务 C++ 总量 ≈1630 行；**6 叶子为合理区间，全部 ≤500 行，无需 split_L2**。查询与切换虽共享只读数据面，但一个无锁只读、一个 [Game] 单写，按读写分治拆开即高内聚低耦合的自然断层，无强耦合强切。
 
 ## 2. 子模块总览
@@ -140,7 +140,7 @@ LC-6 → LC-5（LocStats 计数面拉取汇集）
 
 - **单一职责**：对已发布只读不可变数据面（§3.2 契约）的无锁查询面——GetText 拷贝路径（arena 驻留）、GetTextView 零拷贝票据、IsViewCurrent 代际比对、GetTextFormat 最小 {n} 单层槽位替换、QueryLocalizedGuid 变体映射、回退链逐级查找、miss/fallbackHit/fmtPlaceholderMiss 计数联动。
 - **职责边界**：
-  - 做：GetText（哈希查找 + ≤256B arena 拷贝；回退链逐级；全链未命中 → 0001 TextNotFound + missCount——合法领域结果非告警级）、GetTextView（[Any] 零分配零拷贝；**issuing 时刻帧序号内部捕获**——视图有效期锚定发出时点所在帧，非消费时点帧界；DEBUG 跨切换点缓存使用计数告警）、IsViewCurrent（epoch 与 LC-2 LocaleGenerationSlot 无锁比对；过期 false——字节仍有效至退役窗出清，契约性旧值非悬垂）、GetTextFormat（{n} 槽位 n∈[0,15]；槽位越界 = 占位符原样保留 + fmtPlaceholderMissCount——合法降级非 Err；**ICU 类复数/选择器方案 = LC-ARB-8① 扩权封口，不自行实现**）、QueryLocalizedGuid（映射段命中 → 变体 GUID；未命中 → canonical 原样返回 isVariant=false 合法领域结果；**只输出 GUID 不执行加载**——变体加载归消费方经 Asset）、回退链逐级查找原语、查询路径稳态零堆分配（MEM-R05：输出驻留调用方 FrameArena / 零拷贝视图）、查询侧降级表达（0002 TableNotReady）、计数宿主与 LocStats 计数面（汇集归 LC-6）、**LC-ARB-4② 放宽评估登记面**（GetText [Game]→[Any] 唯一评估落位叶——涉及调用方 arena 线程归属与 FrameArena 线程安全口径核对，本层不裁决、维持 [Game] 默认表述）；
+  - 做：GetText（哈希查找 + ≤256B arena 拷贝；回退链逐级；全链未命中 → 0001 TextNotFound + missCount——合法领域结果非告警级）、GetTextView（[Any] 零分配零拷贝；**issuing 时刻帧序号内部捕获**——视图有效期锚定发出时点所在帧，非消费时点帧界；DEBUG 跨切换点缓存使用计数告警）、IsViewCurrent（epoch 与 LC-2 LocaleGenerationSlot 无锁比对；过期 false——字节仍有效至退役窗出清，契约性旧值非悬垂）、GetTextFormat（{n} 槽位 n∈[0,15]；槽位越界 = 占位符原样保留 + fmtPlaceholderMissCount——合法降级非 Err；**ICU 类复数/选择器方案 = LC-ARB-8① 扩权封口，不自行实现**）、QueryLocalizedGuid（映射段命中 → 变体 GUID；未命中 → canonical 原样返回 isVariant=false 合法领域结果；**只输出 GUID 不执行加载**——变体加载归消费方经 Asset）、回退链逐级查找原语、查询路径稳态零堆分配（MEM-R05：输出驻留调用方 FrameArena / 零拷贝视图）、查询侧降级表达（0002 TableNotReady）、计数宿主与 LocStats 计数面（汇集归 LC-6）、**GetText 维持 [Game]**（LC5-R-1=A）；
   - 不做：表数据持有（经 LC-2 缝取只读视图；**禁跨切换点缓存视图；content/index 内部指针逃出 Record 边界 = §3.1 禁持条款**）、索引构建（归 LC-2，只读使用）、切换排定与提交（归 LC-4）、装配校验（归 LC-3）、Zone 打点调用（GetTextFormat 采样式 Zone 调用点在 LC-6 观测面登记、由调用侧包裹，本叶为纯查询面）、查询结果的呈现应用（UI/实体应用归消费方——LC-1=A 服务注入承接）。
 - **详设章节映射**：§2.4 全部签名、§2.6 0001/0002/0004 三条执行面、§2.3 契约②查询侧表述（ issuing 帧界锚定/禁跨切换点缓存）、§3.1 禁持条款、§5 表"键全链未命中/表未 Ready/槽位越界/过期视图使用"四行查询侧、§6 预算前四行与热点四项（键哈希求值/哈希查找/arena 拷贝/epoch 比对）与风险点①②、§8 用例"GetText 拷贝 arena 帧末失效/GetTextFormat golden/QueryLocalizedGuid 两分支/并发查询与提交竞态 TSAN/issuing 帧界锚定（Worker Job 跨帧边界）"。
 - **依赖**：LC-1（LocTextView/LocArg/LocalizedRef 值类型/错误码判定原语）、LC-2（代际校验 + 只读视图唯一数据供给缝）；模块级 Core（FrameArena、哈希求值原语面）。**Asset/Profiler/ECS 符号零引用**。
@@ -169,5 +169,5 @@ LC-6 → LC-5（LocStats 计数面拉取汇集）
 1. **依赖方向**：层内边集（§2）全部单向无环；全部叶子模块依赖落在父模块允许集合 `localization: [core, asset]` + Profiler 显式观测边内（**Asset 直调点收敛三处：LC-2 的 Load/SetPinned/Unpin、LC-3 的 GetLoadState 轮询**；Profiler 符号收敛 LC-3/LC-6 两叶）。
 2. **宪法禁边复核**：DEP-R11（Scene/Renderer 字面禁令 + banned_edges 机读条目）+ 无边即禁全集（ECS/RAHI/Math/Physics/Animation/Audio/UI/Network/Input/Navigation/Streaming/Editor）在 6 叶禁止清单逐叶封口；DEP-R01 未登记边零触碰；App/UI/Editor 上行消费边维持未登记（LC-1=A 终态，零静态直调表述）。
 3. **粒度合理性**：6 叶全部 ≤500 行（最大 LC-5 ≈320），无拆分豁免项；查询/切换按读写分治拆分即自然断层，无强耦合强切；LC-2 镜像槽原语登记了唯一 split_L2 裁剪方向（备而不决）。
-4. **决议一致性**：LC-1=A（LocSys 接口抽象 LC-1 / 挂载 LC-6）、LC-2=C（MemTag=Localization 全量落位段，既有 11 值零改动）、LC-3=A（提交 LC-4 Update② / 出清原语 LC-2 / 调度 LC-6 Update③ / 零自有线程）、LC-4=①A（LanguageChanged 唯一发布点 LC-4 / 载荷定义 LC-1 / Event ABI 冻结面零触碰）四项落定值在叶级零漂移；LC-ARB-4②（GetText 线程放宽）仅登记落位叶 LC-5，本层不裁决、不预设放宽；LC-ARB-5/6/7/9 未决/工单项仅登记落位叶与工单承接面，本层不裁决、不自行回填。
+4. **决议一致性**：LC-1=A（LocSys 接口抽象 LC-1 / 挂载 LC-6）、LC-2=C（MemTag=Localization 全量落位段，既有 11 值零改动）、LC-3=A（提交 LC-4 Update② / 出清原语 LC-2 / 调度 LC-6 Update③ / 零自有线程）、LC-4=①A（LanguageChanged 唯一发布点 LC-4 / 载荷定义 LC-1 / Event ABI 冻结面零触碰）四项落定值在叶级零漂移；LC-ARB-4② 由 LC5-R-1 裁定 A，GetText 维持 [Game]；LC-ARB-5/6/7/9 未决/工单项仅登记落位叶与工单承接面，本层不裁决、不自行回填。
 5. **冻结面零触碰**：v1-frozen 签名/POD 布局/LocTextView 帧界契约表述/0x0012 段编号（0001~0008 全段）、既有 MemTag 枚举值、Core Event ABI 冻结面、THR-R02 v2/E-ARB-5 授权口径（本模块零 ECS 组件写路径，不复用不外溢）——拆分未触碰任何既有冻结值。

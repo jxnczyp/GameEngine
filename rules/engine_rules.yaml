@@ -381,10 +381,13 @@ arbitration_points:
   - {id: ARB-D06, topic: 宪法规则/公共 API 破坏性变更, status: decided, decision: 方案 A 裁决即修订（2026-11-29）——架构负责人单签授权 ARB-D06，guardian 重评审事后制衡，会签前置取消；同源工单可合并登记一条修订；修订三件套强制（宪法版本递增+§10 修订记录+YAML 同步）；备选 B 双签/C 分级/D 冻结窗留档，单签失误或频次失控可升级 C}
   - {id: ARB-D07, topic: 裸 Pass（绕过 FrameGraph）的准入条件, status: decided, decision: 白名单函数级准入；每个裸 Pass 须 RAHI 层显式 API+注释；禁应用层直接裸录（authorization_lists 落地）}
   - {id: ARB-D08, topic: 渲染线程独立 vs 主线程合并, status: decided, decision: M3 起独立渲染线程；移动低端机允许合并；两模式长期并存（RD-ARB-2 口径）}
-  - {id: ARB-D09, topic: 物理步进频率与 ECS 结构变更时序, status: decided, decision: 固定 60Hz+渲染插值；高频物理走子步进可选通道（P-ARB-2 口径）；体增删同步点每帧一次（S1 消费延迟一帧，Physics 工单①方案 A），note: 同帧插值需求触发时再走 ARB-D06 修订 ECS §4.2}
+  - {id: ARB-D09, topic: 物理步进频率与 ECS 结构变更时序, status: decided, decision: '固定 60Hz+渲染插值；高频物理走子步进可选通道（P-ARB-2 口径）；体增删同步点每帧一次（S1 消费延迟一帧，Physics 工单①方案 A）', note: 同帧插值需求触发时再走 ARB-D06 修订 ECS §4.2}
   - {id: ARB-D10, topic: 资产打包格式（散文件 vs 打包容器）, status: decided, decision: 开发期散文件+目录清单、发布期容器+包内偏移；打包步骤转换、运行时同一读取接口；容器对齐/压缩为实现期参数}
   - {id: ARB-D11, topic: 着色器编写语言与预处理管线, status: decided, decision: 方案 A（2026-11-29）——GLSL + glslang/glslc 离线编译 → SPIR-V + 自研预处理宏最小集（变体 permutation+平台宏，禁图灵完备滥用）；SPIR-V 唯一运行时格式契约不变（RAHI 只消费不编译）；glslang 登记 ARB-D01 工具链依赖 + 版本锁定 + SPIR-V 回归用例进 assetc；债务 D3 挂账；备选 B HLSL+DXC / C Slang / D 延迟选型留档，双前端并存可经 ARB-D06 重开}
   - {id: ARB-D12, topic: 组件 chunk 大小与 Archetype 迁移策略调优, status: decided, decision: 16KB 以 M2 实测校准（M8 前）；滞留缓冲不引入（E-ARB-1 口径，迁移抖动实测出现再重开）}
+  - {id: NV-QRY-1, topic: 查询线程放宽（与 LC5-R-1 并案）, status: decided, decision: '方案 A：FindPath 与 GetText 维持 [Game]', date: '2026-11-29'}
+  - {id: ST-D-R2, topic: 分块加载触发判定, status: decided, decision: '方案 A：Asset 按清单自决分块，Streaming 统一调用 LoadErased', date: '2026-11-29'}
+  - {id: LC2-R-4, topic: 本地化表失败重载（联动 LC3-R-2）, status: decided, decision: '方案 B / A：Failed 为终态并退出轮询，释放后重登记', date: '2026-11-29'}
 # ---- 模块详设阶段新增工单（v1.1，2026-11-27；权威原文见各模块详设 §9，汇总见 docs/09）----
 # 决议同步：M-ARB-5 已决议（2026-11-28），status: decided / resolution: 方案A（模块内零依赖断言设施；方案 B 永久否决），
 # 归档见 docs/arbitration_records/M-ARB-5.md（本节为 ID 列表结构，无逐条 status 字段，故按注释标注）

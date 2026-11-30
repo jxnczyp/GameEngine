@@ -60,7 +60,7 @@ fn StoreShutdown() -> void                      // [Game]；关停逐项释放�
 
 // ── 表注册与结算（模块对外 LoadTable/ReleaseTable 的实现锚点）──
 fn RegisterTable(Guid tableGuid, LanguageTag tag) -> Result<LocTableHandle>
-                                                // [Game]；幂等：同 Guid 返回同一句柄；常驻上限校验
+                                                // [Game]；幂等：同 Guid 返回现存句柄（含 Failed）；常驻上限校验
                                                 //  （超限 → 0x0012_0006）、槽位上限校验
                                                 //  （超限 → 0x0012_0008）；初始态仅创建 Loading
                                                 //  （非 state 翻转写点——唯一翻转点归 LC-3 Update①）；
@@ -77,7 +77,7 @@ fn SettleRelease(LocTableHandle) -> Result<void>
 fn FlipRecordState(LocTableHandle, from: LoadState, to: LoadState) -> ErrorCode
                                                 // [Game]（写权限 = 仅 LC-3 Update① 轮询镜像翻转——
                                                 //  唯一写点口径 P2-1，本叶结构性单写者，自身零调用）；
-                                                //  CAS 翻转，from 不匹配 → Conflict（防御）
+                                                //  CAS 翻转，from 不匹配或试图离开 Failed → Conflict
 fn WriteFailureInfo(LocTableHandle, FailureInfo) -> ErrorCode
                                                 // [Game]（写权限 = 仅 LC-3；发布契约对齐 Asset §3.1：
                                                 //  Failed 翻转前完成写入并此后不可变，二次写入拒绝）
@@ -160,6 +160,7 @@ SwitchMirror / StatsMirror 镜像槽               // 多字节 POD 发布原语
 
 - **所有权**：TableRecord 归表实例表；content/index/resMap 归 Record；ActiveLocale 与退役窗归 LocStore；无 GPU 资源（无 RAHI 边，纯 CPU 数据，不入 Asset 显存账本）；常驻字节记账本叶自持，受 maxResidentBytesCap 硬顶（0x0012_0006）；
 - **生命周期**：RegisterTable{Loading} → Ready（索引预建，LC-3 调度）→ Active（入活动集，SetPinned(true)）→ Retired（退役窗，延迟一同步点）→ 出清（Unpin + content 释放 + 代际递增）；热重载（ASSET-R05）：句柄不变只换内容版本，索引在新内容 Ready 点一次性重建；
+- **失败与重载（LC2-R-4=B）**：失败原因在 `Failed` 发布前写入并保持至释放，重复登记不重启加载。`SettleRelease` 成功后取消登记并使旧句柄失效，重新登记建立新的 `Loading` 记录，其失败信息独立发布。
 - **指针/引用约束**：禁持 Entity/组件/场景对象引用任何形态（DEP-R11——数据模型层面不存在实体标识字段）；content/index 内部指针禁逃出 Record 边界（外部一律经 LocTableHandle/视图票据代际校验访问——LC-5 仅经 ActiveSetView 只读缝访问）；Asset Record 内部指针/cpuBlob 指针禁持（只允许 Guid/LocTableHandle）；
 - **内存**：content/索引/实例表/句柄表/退役窗槽位/镜像槽全量记 **Tag=Localization**（LC-ARB-2=C 已决议；MemTag 权威定义 = Core §2.3 v1.2 二十值枚举，既有 11 值零改动）；常驻 ≤maxResidentBytesCap（默认 16MB）；稳态路径（状态读/代际读/活动集视图/镜像读）零堆分配（MEM-R05）。
 
@@ -186,7 +187,7 @@ SwitchMirror / StatsMirror 镜像槽               // 多字节 POD 发布原语
 | 活动表/pending 表/退役窗表被 Release | Busy（Core 通用段 0x0001_0008）前置拒绝 | 切换提交与在途视图访问窗口内数据驻留结构性保证（audio ReleaseClip Busy 放行先例同构） |
 | FlipRecordState from 态不匹配 | Conflict 状态错返回（CAS 防御路径） | 不崩溃；状态机穷举测试覆盖 |
 | WriteFailureInfo 二次写入 | 拒绝（发布契约：此后不可变——Asset §3.1 同型） | Debug 断言 + 合规扫描项 |
-| 装载失败（Asset 侧原因） | state 翻转执行归 LC-3；本叶 failure 槽位承接原因链落档（[Any] 可查） | 上层决策重试/换表；不崩溃 |
+| 装载失败（Asset 侧原因） | state 翻转执行归 LC-3；本叶 failure 槽位承接原因链落档（[Any] 可查） | 释放前可查失败；重试须先成功释放再重新登记 |
 | 关停期退役窗未出清 | 关停特判：关停后无后续同步点，不再延迟，关停即出清（零残留） | 关停不阻塞（THR-R08/R09） |
 | 稳态堆分配 >0 | MemTag 面板定位（Tag=Localization） | MEM-R05 豁免须仲裁（ARB-D02）；默认实现零分配 |
 
@@ -240,6 +241,6 @@ SwitchMirror / StatsMirror 镜像槽               // 多字节 POD 发布原语
 | LC2-R-1 | **镜像槽发布机制实现期选型**（详设 §2.3/§2.5/§3.1 落名 = internal 实现期选型，契约面承诺 THR-R03 单写多读 + 读侧无撕裂不变）：seqlock 序号校验镜像 vs 双缓冲镜像 | A=seqlock（内存减半、写侧单次拷贝；读侧校验失败重读——镜像读面 GetSwitchState/QueryLocStats 为低频状态查询、写频 ≤1 帧/次，重试概率≈0）；B=双缓冲（读侧恒取完整槽零重试，但内存翻倍 + 槽指针翻转面） | LC-4 GetSwitchState、LC-6 QueryLocStats、LC-5（零感知）| 倾向 A（读面低频是决定性工况；B 留档——若未来镜像读面进热路径再评估。**internal 选型，两型实现均须通过 §8 无撕裂 TSAN 用例，契约面零改动**） |
 | LC2-R-2 | 索引预建执行形态：一次性完成（当前）vs 分帧预建（超大表 spike 摊帧） | A=一次性（≤5ms@10 万键，装配期执行不计帧预算，实现最简）；B=分帧（spike 摊帧，但引入预建中间态与 Ready 判定复杂化） | LC-3 调度、详设 §6 风险点③ | 倾向 A（v1 万键级工况 spike 可接受；B 留作超大表工况演进项） |
 | LC2-R-3 | 退役窗出清批处理粒度：每帧全量出清（当前）vs 有界配额（每帧 ≤N 表） | A=全量（窗口深度常态 ≤1，摊还开销可忽略）；B=配额（极端连续切换下限帧开销，但引入窗口积压与残量判定） | LC-6 Update③ 摊还预算 | 倾向 A |
-| LC2-R-4 | RegisterTable 幂等面与 Failed 态重载衔接：同 Guid 幂等句柄在 Failed 态的重新装载语义（状态可逆轮询回 Loading vs 须 Release 后重新登记） | A=幂等句柄 + 轮询面镜像可逆（上层重试经同句柄重进轮询——与详设 §5"上层决策重试"行一致，零新增 API；**需衔接 failure 不可变契约的重载 FailureInfo 覆盖规则评估**）；B=Failed 终态须 Release+重登记（句柄代际递增，消费方票据失效代价） | LC-3 轮询面、详设 §5 装载失败行、消费方句柄票据 | **不预设结论**（A 涉 failure 发布契约不可变面的解释边界、B 涉 v1-frozen 幂等语义解释边界——两向均有冻结面触碰面，交 guardian 收集为权衡工单） |
+| LC2-R-4 | Failed 态重载语义 | B：`Failed` 为终态，释放后重新登记 | LC-3 轮询面与调用方句柄 | 已裁定 B；LC3-R-2 联动裁定 A，失败表退出轮询。 |
 
 **既有工单分流状态对照（guardian 三清单终态口径，本叶不改判、仅对照登记）**：LC-ARB-1=A / LC-2=C / LC-3=A / LC-4=①A 已决议结项（归档 MODULE-BATCH-ARB11-19.md，2026-11-29）；LC-ARB-5 放行（登记类）；LC-ARB-6/7 文档维护批处理项（0x0012 段回填 / Asset 侧 .kloc 登记——本叶 §2/§7 只注记不回填）；LC-ARB-8 扩权出口登记（本叶禁止清单封口表内容热改写⑦）；LC-ARB-9 人工确认待办（本叶零感知）。

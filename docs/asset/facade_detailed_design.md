@@ -107,6 +107,7 @@ fn LoadChunked(Guid, LoadFlags) -> Result<ErasedLoadHandle>      // [Game]；分
                                                                  //  GetLoadStateErased 轮询（零事件发布面）
 ```
 
+- **泛化加载分流（ST-D-R2=A）**：AS-11 统一提交至 AS-3，后者按清单选择整读或渐进分块。
 - **分派语义硬约束**：Erased 族为提交面泛化——管线语义零改动（详设 §2.2 回填注记）；Streaming 经此面派发（其 ItemRecord 持 ErasedLoadHandle）——**本面为 Streaming 的上游供给，Asset 禁止反向依赖 Streaming**。
 
 ### 2.3 AssetStats（v1-evolving，详设 §2.7 逐字）

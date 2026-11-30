@@ -12,7 +12,7 @@
 | NV-ARB-1=A | App→Navigation 边维持未登记（终态），消费面经服务接口注入 | FindPath/RaycastNav/ProjectPoint 对外签名经 NV-1 接口锚点被服务对象聚合转发，本叶对注入机制零感知 |
 | NV-ARB-2=C | MemTag=Navigation（Core §2.3 v1.2，宪法 v1.5） | 查询输出驻留调用方 FrameArena（**Arena 分配不另记账**——MEM-R02 帧内重置）；本叶零自有堆分配（核账锚点④，split_L1 §2） |
 | NV-ARB-3=A | v1 自研，零第三方依赖（DEP-R08 白名单零改动） | A*/投射/投影全自研实现，零第三方库符号 |
-| NV-ARB-4=①A / **②未决议** | ①轮询拉取主通道（零 Event ABI 触碰终态）；**②FindPath [Game]→[Any] 查询线程放宽未纳入决议，随叶子拆分评估、单独提请** | **本叶为 NV-ARB-4② 唯一评估落位叶**（§2.1 FindPath 线程标注注记 + §9 NV-QRY-1 登记提请）；RaycastNav/ProjectPoint 本就 [Any] 不受影响；零事件面 |
+| NV-ARB-4=①A / ②A | ①轮询拉取主通道；②FindPath 维持 [Game] | ②由 NV-QRY-1 人工裁定，见 MODULE3-LEAF-REVIEW.md §9；RaycastNav/ProjectPoint 保持 [Any] |
 | 撞号收口 | 0x0002_0005 登记序 Audio 在先（AU-ARB-3）；navigation 子格式编号顺延勘误，changelog 收口规则落账（NV-ARB-8 承接） | 本叶零 blob/持久化面，仅错误码引用（0004/0006/0009），不涉子格式编号 |
 | 0x0011 段含 0009 | 0001~0009 全集已落定（三处同步：§2.6 子表/§2.7 ABI 表/§5 降级表） | **本叶为 0009 PathNotFound 与 0006 OutOfRange 的执行面**；三向区分口径逐字执行（§5）；pathNotFoundCount 计数与 NavStats 联动 |
 | NavGenerationSlot | 模块自持原子代际槽（非 Core 设施） | 查询侧经 NV-2 GenSlotValidate [Any] 无锁校验（唯一数据供给缝）；本叶不直触槽结构 |
@@ -37,7 +37,7 @@
   - RaycastNav（NavRayHit 值语义失败表达，对齐 Math RayHit 约定）；ProjectPoint（maxSlop 贴面投影 + polyRef）；
   - 输出驻留调用方 FrameArena（稳态零堆分配，MEM-R05）；
   - 实例未就绪/代际失效的查询侧降级表达（0004 / 代际校验失败 → NotFound，经 NV-2 校验缝）；
-  - **NV-ARB-4② 放宽评估登记面**（FindPath [Game]→[Any] 唯一评估落位叶——本层不裁决、维持 [Game] 默认表述，§9 NV-QRY-1 提请）。
+  - **FindPath 采用 [Game] 契约**（NV-QRY-1 已裁定 A）。
 - **不做**：实例数据持有（经 NV-2 缝取只读视图，禁跨 Unregister 缓存内部指针）、A* 之外的移动/转向/到达判定（上层域）、动态避障/群体分离力/Crowd 管理（AI/上层域——NV-ARB-7 扩权封口）、空间索引构建（归 NV-5，只读使用）、Zone 打点调用（FindPath Zone 调用点在编排侧，采样式打点挂载点归 NV-7 观测面登记）、烘焙链任何符号（NV-3/NV-4/NV-5 私有面隔离）。
 
 ### 1.3 允许依赖
@@ -64,10 +64,7 @@
 ```
 fn SolvePath(NavMeshHandle h, Vec3 from, Vec3 to, FindPathDesc desc,
              FrameArena& arena) -> Result<PathView>
-                                          // [Game]（arena 契约约束，调用点为游戏逻辑帧内——
-                                          //  **NV-ARB-4② 放宽评估注记**：放宽至 [Any] 涉及调用方
-                                          //  arena 线程归属与 FrameArena 线程安全口径核对，本层
-                                          //  不裁决、维持 [Game] 默认表述，§9 NV-QRY-1 单独提请）；
+                                          // [Game]（arena 契约约束，调用点为游戏逻辑帧内，NV-QRY-1 已裁定 A）；
                                           //  对外 FindPath 载体实现：①NV-2 GenSlotValidate
                                           //  （[Any] 无锁；失效 → 通用段 NotFound）→ ②ReadInstanceState
                                           //  （未 Ready → 0x0011_0004）→ ③起点/终点 NV-1 判定原语
@@ -95,7 +92,7 @@ fn ReportPathNotFound()                   // [Any]；0009 触发时经观测面�
                                           //  原子递增零锁，与 NavStats.pathNotFoundCount 联动）
 ```
 
-- **线程约束**：逐 API 已标注——CastNav/ProjectNav/ReportPathNotFound [Any]（只读不可变数据面 + 原子计数，查询路径无锁——§3.2 不可变性契约的结构性依据）；SolvePath 默认 [Game]（②放宽维持登记，未决议不预设）；跨线程调用未标注接口走消息队列（THR-R01）。
+- **线程约束**：逐 API 已标注——CastNav/ProjectNav/ReportPathNotFound [Any]（只读不可变数据面 + 原子计数，查询路径无锁——§3.2 不可变性契约的结构性依据）；SolvePath [Game]（NV-QRY-1 已裁定 A）；跨线程调用未标注接口走消息队列（THR-R01）。
 - **ABI 稳定标记**：FindPath/RaycastNav/ProjectPoint 签名、PathView/NavRayHit/ProjectedPoint POD、0x0011_0004/0006/0009 编号 = **v1-frozen**；A* 启发式/跳层加速/堆实现/索引使用策略 = internal。
 
 ---
@@ -105,7 +102,7 @@ fn ReportPathNotFound()                   // [Any]；0009 触发时经观测面�
 ```
 本叶无自有可变数据结构（纯查询函数集 + 原子计数上报缝）：
 - 查询工作集（A* open/closed、定位缓存）驻留调用方 FrameArena（[Game] 帧内；
-  [Any] 面 = 调用方自带 arena 形态，仅 ② 放宽评估语境）；
+  SolvePath 固定为 [Game]，NV-QRY-1=A）；
 - NavRayHit/ProjectedPoint/PathView 全部值语义 POD，零堆分配（MEM-R05）；
 - 计数上报 = NV-7 观测面原子槽（宿主归 NV-7，本叶零宿主）。
 ```
@@ -166,7 +163,7 @@ fn ReportPathNotFound()                   // [Any]；0009 触发时经观测面�
 
 - **热点函数**：A* 主循环（open list 堆操作）、起终点多边形定位（空间索引查询）、CastNav 射线步进；
 - **复杂度**：A* O(E log V) 上界（1 万 poly 预算内）；定位 O(1) 摊还；**性能风险点①**——大网格单实例 A* 退化（长直走廊启发式失效）：跳层/分块加速为 internal 优化面，契约不变（候选见 §9 NV-QRY-2）；
-- **压测指标**：1 万 poly 网格 ×1000 次/秒 FindPath 中位 ≤0.1ms（回归基准）；30 分钟长跑零泄漏 + 查询路径稳态零堆分配（MemTag 速率表，Tag=Navigation）；多线程并发 SolvePath/CastNav/ProjectNav 同实例 TSAN 干净（只读不可变性验证）；烘焙中查询其他实例隔离性；Unregister 与在飞查询竞时代际消解正确率 100%。
+- **压测指标**：1 万 poly 网格 ×1000 次/秒 FindPath 中位 ≤0.1ms（回归基准）；30 分钟长跑零泄漏 + 查询路径稳态零堆分配（MemTag 速率表，Tag=Navigation）；多线程并发 CastNav/ProjectNav 同实例 TSAN 干净，SolvePath 仅在 [Game] 调用（只读不可变性验证）；烘焙中查询其他实例隔离性；Unregister 与在飞查询竞时代际消解正确率 100%。
 
 ---
 
@@ -185,7 +182,7 @@ fn ReportPathNotFound()                   // [Any]；0009 触发时经观测面�
 | 正常 | 盒形场地两点寻路 → 路径连续性与相邻点可达性断言；多层楼板跨层路径；CastNav 命中/未命中两分支（hit=false 无意义字段断言）；ProjectNav 投影往返一致性（投影点再投影零漂移）；烘焙产物与 blob 注册产物查询结果等价对账 |
 | 边界 | 起终点同 poly（直线零拐点）；maxPathPoints/desc.maxPoints 钳位截断（部分路径语义）；起终点恰在覆盖包围盒边界（0006 边界含判定）；maxSlop=0 与极大值投影行为；代际失效句柄全 API 安全（Unregister 后 SolvePath/CastNav/ProjectNav 全部失效路径断言——NavGenerationSlot epoch 比对路径） |
 | 异常 | 网格内不可达 → 0009（与 0006 越界、通用段 NotFound 三向区分断言——逐字口径验证）；未 Ready 实例 → 0004；arena 容量不足 → 通用段错误零残留；失效句柄零崩溃零撕裂 |
-| 并发 | 多线程并发 SolvePath/CastNav/ProjectNav 同实例 TSAN 干净（只读不可变性验证）；Unregister 与在飞查询竞时代际消解（结构消解正确率断言）；烘焙中查询其他实例隔离性（互不阻塞零共享可变状态）；ReportPathNotFound 原子计数并发一致性 |
+| 并发 | [Game] SolvePath 与 [Any] CastNav/ProjectNav 并发查询同一实例，TSAN 无报错；Unregister 与在飞查询竞时代际消解（结构消解正确率断言）；烘焙中查询其他实例隔离性（互不阻塞零共享可变状态）；ReportPathNotFound 原子计数并发一致性 |
 | 性能 | 1 万 poly ×1000 次/秒 FindPath 中位 ≤0.1ms 回归基准；CastNav ≤10µs / ProjectNav ≤20µs 回归；查询稳态零堆分配探针（30 分钟长跑）；FindPath Zone 与 NavStats 对账 |
 | 合规 | 零烘焙链符号扫描（NV-3/NV-4/NV-5 include = 0）；零 NV-7 反向调用符号（计数经观测面约定）；DEP-R11 + 无边即禁全集符号扫描；零移动集成/避障/Crowd 概念符号（NV-ARB-7 扩权封口）；零文件 IO 符号；零堆分配断言（查询稳态，直接 new/delete = 0）；零事件/回调符号（NV-ARB-4=①A）；零第三方导航库符号（NV-ARB-3=A） |
 
@@ -197,7 +194,7 @@ fn ReportPathNotFound()                   // [Any]；0009 触发时经观测面�
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| NV-QRY-1 | **NV-ARB-4② FindPath [Game]→[Any] 查询线程放宽（未决议项评估提请）** | A=维持 [Game]（FrameArena 线程归属契约零触碰，零新风险）；B=放宽 [Any]（要求调用方自带 arena 且其线程安全口径核对通过——FrameArena 若为单线程 arena 则 B 不可行，需 [Any] 专用 arena 形态） | FrameArena 线程契约（Core 面）、NV-2 供给缝读侧并发面、调用方使用模式 | **不预设结论**（涉及 Core FrameArena 冻结契约核对与潜在跨模块契约面核对——单独提请人工评估；本叶实现按 A 落笔，B 不预设） |
+| NV-QRY-1 | FindPath 查询线程 | 方案 A：维持 `[Game]` | Core FrameArena 单线程归属 | 已裁定 A，与 LC5-R-1 并案。 |
 | NV-QRY-2 | A* 退化缓解（长直走廊启发式失效）：暂不处理（退化面监控） vs 跳层加速（hierarchical search） vs 加权启发式 | A=暂不处理（预算为告警级观测，退化场景未实证）；B=跳层（典型加速 10×+，internal 面复杂度增加）；C=加权启发式（改动最小，最优性受损需评估） | 0.1ms 预算边缘场景、A* 最优性语义 | 倾向 A 起步（回归基准实证退化后再评 B/C——契约不变，internal 演进面） |
 | NV-QRY-3 | open list 实现：二叉堆（当前） vs 桶队列（dial's 变体，边权离散时） | A=二叉堆（通用、实现面已定）；B=桶队列（均匀网格边权近似均匀时更快，但实现复杂度与边界处理多） | A* 主循环热点、0.1ms 预算余量 | 倾向 A（预算达标前提下零切换动机） |
 | NV-QRY-4 | 0009 计数上报机制：NV-7 观测面原子槽（当前） vs 本叶自持计数器 + NV-7 拉取 | A=观测面宿主（计数单点、NavStats 汇集零搬运）；B=自持拉取（本叶零依赖 NV-7 符号更彻底，但多一层数据搬运） | NavStats 联动、NV-6/NV-7 接缝纯度 | 倾向 A（原子槽单点已零锁零反向调用，B 无实质增益） |

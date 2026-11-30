@@ -106,7 +106,7 @@ fn ScanGuidRegistry(mode: RegistryScanMode) -> Result<GuidIndex>
 
 - **初始化（AS-11 编排，详设 §4.1 GUID 注册表扫描）**：ScanGuidRegistry——开发期：遍历 .guid 元文件（校验位逐一核验，缺失项走 §5 重建位）；发布期：包清单索引构建（GUID→偏移/长度驻留）→ GuidIndex 移交 AS-11→AS-2 装配注册表数据面；
 - **整资产读时序（AS-3 [IO]）**：ResolveAsset → ReadAssetBlob（读 + hash 校验）→ 移交 AS-3 迁移/解码链；
-- **分块读时序（LoadChunked，详设 §2.2 ST-ARB-4 增补）**：ResolveBlockTable（块表解析，序号单调校验）→ AS-3 按游标逐块 ReadBlock（checksum 校验）→ 渐进解码/装配（进度经 GetLoadStateErased 轮询，零事件发布面——发布权语义归 AS-5 既有口径）；
+- **分块读时序（LoadChunked 或 LoadErased 按清单选择分块，详设 §2.2）**：ResolveBlockTable（块表解析，序号单调校验）→ AS-3 按游标逐块 ReadBlock（checksum 校验）→ 渐进解码/装配（进度经 GetLoadStateErased 轮询，零事件发布面——发布权语义归 AS-5 既有口径）；
 - **导入期写出时序（AS-10 编排）**：AS-10 转换产出 → WriteGuidMeta（.guid 固化）→ 运行时格式文件按 `asset_formats.h` 布局写出（本叶提供写出原语，布局定义权在本叶）；
 - **销毁（Shutdown，AS-11 编排）**：ManifestHandle 关闭、映射解除、索引释放。
 

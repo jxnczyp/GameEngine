@@ -1,6 +1,7 @@
 # Animation 叶子详设：AN-2 资源消费与句柄结算（clip_lifecycle）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，MODULE1-LEAF-RELEASE.md）**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE1-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2 §2.3 全部 / §4.3 异步路径 / §3.2 资源所有权 / §3.4 禁持条款第二条 / §5 表 clip 四行 · [Asset](../asset_module_detailed_design.md) §2.5（SubmitRefDeltas）/ §3.1（Record/禁持条款）/ §8（Retain/Release 守恒）
 > 拆分引用：[split_L1.md](split_L1.md) §3 AN-2 行（Asset **唯一接缝叶**——其余四叶 Asset 符号零引用）
 > 宪法锚点：ASSET-R01/R02/R03/R05/R06 / API-R04/R06 / THR-R01/R04 / MEM-R01/R04/R05 · MemTag 引用：宪法 v1.5 / MemTag v1.2（20 值枚举，Tag=Animation 第 12 值）

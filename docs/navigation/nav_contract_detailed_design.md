@@ -1,6 +1,7 @@
 # Navigation 叶子详设：NV-1 契约与错误码基座（nav_contract）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[navigation_module_detailed_design.md](../navigation_module_detailed_design.md) v2.1 §2.1~§2.7（类型/枚举/错误码段/ABI 总表）· 拆分：[split_L1.md](split_L1.md) §3 NV-1 行（层内唯一类型定义点，零层内出边）
 > 宪法锚点：DEP-R11（Scene/Renderer 字面禁令）· DEP-R01（未登记即违规）· MEM-R01/R05 · THR-R01（逐 API 线程标注）· MemTag v1.2（Tag=Navigation，NV-ARB-2=C）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈260 行（**≤500 达标，零豁免**）
@@ -140,7 +141,7 @@ fn ValidateBuildBounds(AABB) -> ErrorCode // [Game]；空/反转/超限包围盒
 ```
 interface INavService {                   // 仅接口形态定义；v1-frozen 签名 = 唯一实现锚点；
                                           //  接口对象构造与挂载归 NV-7（§1.2 不做项）；
-                                          //  App/装配持抽象指针调用，Navigation 零反向感知
+                                          //  App/装配持抽象指针调用，Navigation 模块零反向感知
   fn Init(NavConfig) -> Result<void>      // [Game]
   fn BeginBuild(NavBuildDesc) -> NavBuildHandle        // [Game]
   fn GetBuildState(NavBuildHandle) -> NavBuildState    // [Any]
