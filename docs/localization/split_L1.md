@@ -3,7 +3,7 @@
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2（R1 通过 + R2/R2b 核销 + R3 批次决议回填：**LC-1=A（无边服务注入）/ LC-2=C（MemTag=Localization）/ LC-3=A（[Game] 帧同步点提交 + 延迟一同步点释放）/ LC-4=①A（LanguageChanged 事件）**，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）
 > 依赖规则权威：[01_modules_dag.md](../01_modules_dag.md) §3.1 + [global_deps.md](../global_deps.md) v1.4（`localization: [core, asset]`；`localization: [core, asset, profiler]` 三处权威源在位 = 显式允许观测边；App/UI/Editor 上行消费边维持未登记 = LC-1 方案 A 终态，疑似消费面经服务接口注入承接）
 > 拆分者：module-splitter　状态：**v1.0 待 engine-architecture-guardian 校验**（依赖方向、循环依赖、粒度合理性）
-> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结（挂起叶：loc_query/loc_store/loc_assembly——裁决回填后补冻结）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结（原挂起叶 loc_query/loc_store/loc_assembly 已于 2026-11-29 补冻结——仲裁工单 A/C 裁定回填+guardian 放行）
 > 约束遵守声明：本文档只做拆分（职责边界 + 禁止清单 + 行数预估），不设计 API 细则、不写时序代码、不写实现代码；层内依赖全部落在父模块 DAG 允许集合内（global_deps v1.4 三边）；DEP-R11 宪法禁边（Scene/Renderer）在全部叶子禁止清单显式封口；零文件 IO、零自有线程、零 ECS/RAHI 边逐叶封口。
 
 ---

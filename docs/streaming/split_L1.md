@@ -4,7 +4,7 @@
 > 依赖规则权威：[01_modules_dag.md](../01_modules_dag.md) §3.1 与 [global_deps.md](../global_deps.md) v1.4（`streaming: [core, asset, profiler]`——profiler 为显式允许观测边）
 > 层契约：[02_layers_contracts.md](../02_layers_contracts.md)
 > 拆分者：module-splitter　状态：**v1.0 新产出，待 engine-architecture-guardian 校验（依赖/循环依赖/粒度合理性）**
-> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结（挂起叶：dispatch_plane——裁决回填后补冻结）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结（原挂起叶 dispatch_plane 已于 2026-11-29 补冻结——仲裁工单 B 裁定回填+guardian 放行）
 > 决议前置确认：ST-4 派发面可编码时点已解除（Asset 详设 v1.3 §2.2 增补面回填落账，2026-11-29）——派发面与轮询回执接缝按已回填契约面登记，不虚构设施。
 
 > ⚠️ **工单输入差异注记（交 guardian 核对）**：本工单描述中 global_deps v1.4 记作 `streaming: [core, asset, scene]`；**权威文件 global_deps.md v1.4 实际登记为 `streaming: [core, asset, profiler]`**（第 25 行），与详设 §1.3 三处权威源（01 §3.1 边清单 / global_deps.md / engine_rules.yaml dag_edges）一致。详设 §1.2 无边即禁全集明确禁 Scene（"不做场景分区策略"同源），若存在 streaming→scene 边主张属**禁止边违宪**。本拆分按权威源 `[core, asset, profiler]` 执行，**未引入任何 scene 依赖**；请 guardian 复核工单文本笔误并确认无未登记边变更。
