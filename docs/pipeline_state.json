@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-30T04:25:13",
+  "updated_at": "2026-11-30T05:51:12",
   "arbitration": {
     "blocked": {}
   },
@@ -43,23 +43,23 @@
     },
     {
       "id": "core/containers",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "core/chan",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "core/eventbus",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "core/binser",
-      "status": "frozen"
+      "status": "implementing"
     },
     {
       "id": "core/platform",
-      "status": "frozen"
+      "status": "implementing"
     },
     {
       "id": "core/diag",
@@ -132,7 +132,7 @@
         "core-A",
         "core-B"
       ],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "core-D",
@@ -146,7 +146,7 @@
         "core-B",
         "core-C"
       ],
-      "phase": "pending"
+      "phase": "implementing"
     },
     {
       "id": "core-E",

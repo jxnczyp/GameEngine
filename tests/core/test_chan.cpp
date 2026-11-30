@@ -240,6 +240,7 @@ TEST_CASE("chan: 容量 1（2^0）下界可用（详设 §8 边界：2 的幂约
   CHECK_FALSE(q1.TryPush(2));
   CHECK(q1.Pop() == 1);
   CHECK(q1.TryPush(3));
+  CHECK(q1.Pop() == 3); // 清空后析构（§4/§5 非空销毁断言契约）
 
   SPSCQueue<u64> s1(1);
   CHECK(s1.TryPush(7));
@@ -247,6 +248,7 @@ TEST_CASE("chan: 容量 1（2^0）下界可用（详设 §8 边界：2 的幂约
   u64 v = 0;
   CHECK(s1.TryPop(v));
   CHECK(v == 7);
+  CHECK_FALSE(s1.TryPop(v)); // 清空后析构（禁残留离场）
 }
 
 TEST_CASE("chan: Empty 哨兵值语义 + TryPop 空时 out 不被改动（详设 §3/§8 边界）") {
@@ -339,6 +341,9 @@ TEST_CASE("chan: 拒绝策略下 BlockingPush 满载即时拒绝不阻塞（详�
   CHECK(q.TryPush(4)); // 填满（4/4）
   CHECK_FALSE(q.BlockingPush(5)); // 满载即时 false，无 cv 等待（构造期拒绝策略优先）
   CHECK(q.Pop() == 1);
+  CHECK(q.Pop() == 2);
+  CHECK(q.Pop() == 3);
+  CHECK(q.Pop() == 4); // 清空后析构（§4/§5 非空销毁断言契约）
 }
 
 // =============================================================================

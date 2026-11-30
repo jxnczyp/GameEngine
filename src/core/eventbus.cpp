@@ -175,12 +175,10 @@ void DispatchOne(BusState& bus, const Event& e) {
 EventId RegisterEvent(std::string_view name) {
   BusState& bus = Bus();
   DebugCheckGame(bus, "RegisterEvent");
-#ifndef NDEBUG
-  if (bus.runtime_phase) { // 运行期注册告警（详设 §6：RegisterEvent 仅装配期）
+  if (bus.runtime_phase) { // 运行期注册告警（详设 §6：RegisterEvent 仅装配期；Warn 取证全构建保留，非断言）
     Log(LogLevel::Warn, "core.eventbus",
         "运行期 RegisterEvent（仅装配/初始化期契约）：{}", name);
   }
-#endif
   auto it = bus.name_to_id.find(std::string(name));
   if (it != bus.name_to_id.end()) {
 #ifndef NDEBUG
@@ -191,7 +189,14 @@ EventId RegisterEvent(std::string_view name) {
   const EventId id = bus.next_id++;
   bus.name_to_id.emplace(std::string(name), id);
   bus.names.push_back(std::string(name));
-  bus.subs.emplace_back(); // per-EventId 有序订阅列表（EB-2=A）
+  // per-EventId 有序订阅列表（EB-2=A）：subs 以 EventId 直接索引，而 EventId
+  // 自 1 起——首次注册须先补 subs[0] 空置哨兵，否则 bus.subs[id] 越界
+  // （EB-DEF-4：首用例 Subscribe 第二次 push_back 于野指针 vector 上构造，
+  // 2026-11-30 test_eventbus 实测 SIGSEGV）。
+  if (bus.subs.empty()) {
+    bus.subs.emplace_back();
+  }
+  bus.subs.emplace_back();
   return id;
 }
 

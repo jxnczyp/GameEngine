@@ -131,6 +131,14 @@ public:
       const std::int64_t dif =
           static_cast<std::int64_t>(sq) - static_cast<std::int64_t>(pos);
       if (dif == 0) {
+        // 显式占用守卫（CC-DEF-3）：capacity==1 时 push 发布值（pos+1）与 pop
+        // 释放值（pos+capacity）混叠，dif==0 永真 → 越界覆盖 + Pop 死旋；
+        // tail-head ≥ capacity 即满载，对 cap≥2 与 dif<0 判定同点无行为变化。
+        if (tail_.load(std::memory_order_relaxed) -
+                head_.load(std::memory_order_acquire) >=
+            capacity_) {
+          return false; // 满载（显式占用口径）
+        }
         if (tail_.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed,
                                         std::memory_order_relaxed)) {
           std::construct_at(CellOf(s), std::move(value)); // CAS 成功者写节点
