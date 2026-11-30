@@ -39,6 +39,7 @@
 #include <catch_amalgamated.hpp>
 
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <thread>
 #include <type_traits>
@@ -66,7 +67,10 @@ bool ExactlyEqual3(Vec3 a, Vec3 b) noexcept {
 }
 
 bool ExactlyEqualHit(RayHit a, RayHit b) noexcept {
-  return a.hit == b.hit && a.t == b.t;
+  if (a.hit != b.hit) return false;
+  if (a.hit) return a.t == b.t;
+  // 未命中时 t 可能是 IEEE 退化 NaN（NaN != NaN）——逐位全等口径
+  return std::memcmp(&a.t, &b.t, sizeof(float)) == 0;
 }
 
 // ---- §8 正常行：Ray-AABB 暴力参考实现（与 slab 法相互独立的口径）----------------

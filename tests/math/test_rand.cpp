@@ -168,13 +168,16 @@ TEST_CASE("rand Seed 手工推导 golden 锚点（详设 §8 正常行）") {
     CHECK(detail::RawU32(r) == 0xFFF00001u);
   }
   // 边界种子序列有效性：0 与 UINT64_MAX 各推进 10^4 步不崩、输出有限且序列可复现
+  // （先对齐步进再做映射消耗：RawU32 各取一步逐位比对，NextF32 消耗不参与比对位相）
   for (const std::uint64_t s : {0ULL, std::numeric_limits<std::uint64_t>::max()}) {
     Rand a = Seed(s);
     Rand b = Seed(s);
     for (int i = 0; i < 10000; ++i) {
+      const std::uint32_t ra = detail::RawU32(a);
+      const std::uint32_t rb = detail::RawU32(b);
+      CHECK(rb == ra); // 同种子逐位可复现
       const float f = NextF32(a, -1e30f, 1e30f);
       CHECK(std::isfinite(f));
-      CHECK(detail::RawU32(b) == detail::RawU32(a)); // 同种子逐位可复现
     }
   }
 }

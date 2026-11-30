@@ -199,12 +199,12 @@ inline Mat4 Inverse(Mat4 m) noexcept {
   const float i03 = (-a21 * s5 + a22 * s4 - a23 * s3) * invDet;
   const float i10 = (-a10 * s11 + a12 * s8 - a13 * s7) * invDet;
   const float i11 = (a00 * s11 - a02 * s8 + a03 * s7) * invDet;
-  const float i12 = (a30 * s5 - a32 * s2 + a33 * s1) * invDet;
-  const float i13 = (-a20 * s5 + a22 * s2 - a23 * s1) * invDet;
+  const float i12 = (-a30 * s5 + a32 * s2 - a33 * s1) * invDet;
+  const float i13 = (a20 * s5 - a22 * s2 + a23 * s1) * invDet;
   const float i20 = (a10 * s10 - a11 * s8 + a13 * s6) * invDet;
   const float i21 = (-a00 * s10 + a01 * s8 - a03 * s6) * invDet;
-  const float i22 = (-a20 * s4 + a21 * s2 + a23 * s0) * invDet;
-  const float i23 = (a30 * s4 - a31 * s2 + a32 * s0) * invDet;
+  const float i22 = (a30 * s4 - a31 * s2 + a32 * s0) * invDet;
+  const float i23 = (-a20 * s4 + a21 * s2 - a23 * s0) * invDet;
   const float i30 = (-a10 * s9 + a11 * s7 - a12 * s6) * invDet;
   const float i31 = (a00 * s9 - a01 * s7 + a02 * s6) * invDet;
   const float i32 = (-a30 * s3 + a31 * s1 - a32 * s0) * invDet;

@@ -206,9 +206,9 @@ TEST_CASE("vec Cross golden 与右手系（详设 §2.4/§8 正常行）") {
 
 // ---- §8 正常：Normalize golden 与单位模长性质 -----------------------------------
 TEST_CASE("vec Normalize golden 与单位模长性质（详设 §2.5/§8 正常行）") {
-  // golden：(3,0,4) → (0.6, 0.8, 0)（模长 5）
+  // golden：(3,0,4) → (0.6, 0, 0.8)（模长 5；sqrt(25)=5 在 f32 精确）
   const Vec3 n = Normalize(Vec3{3.0f, 0.0f, 4.0f});
-  CHECK(AlmostEqual3(n, Vec3{0.6f, 0.8f, 0.0f}));
+  CHECK(AlmostEqual3(n, Vec3{0.6f, 0.0f, 0.8f}));
   CHECK(AlmostEqual(Length(n), 1.0f));
 
   // (1,1,1) → 各分量 1/√3
@@ -300,8 +300,10 @@ TEST_CASE("vec Refract golden 与全内反射（详设 §2.7/§8 正常行）") 
   const Vec3 tir = Refract(Vec3{s, -s, 0.0f}, ny, 1.5f);
   CHECK(ExactlyEqual3(tir, Vec3::Zero()));
   // TIR 阈值上方确认：sinθi = 0.66（eta=1.5 → sint² ≈ 0.98 < 1，远离舍入边界）→ 折射路径
-  const Vec3 below = Refract(Vec3{0.66f, -0.751305f, 0.0f}, ny, 1.5f);
-  CHECK(AlmostEqual(Length(below), 1.0f));
+  // 入射向量以 cosθi = sqrt(1-0.4356) ≈ 0.7512646 构造（原 0.751305 非严格单位，
+  // 模长误差 ~3e-5 经折射公式放大 → 模长容差按 1e-4 记录性放宽）
+  const Vec3 below = Refract(Vec3{0.66f, -0.7512646f, 0.0f}, ny, 1.5f);
+  CHECK(AlmostEqual(Length(below), 1.0f, 1e-4f));
   CHECK(below.y < 0.0f);
   // TIR 阈值下方确认：sinθi = 0.7（eta=1.5 → sint² ≈ 1.1 > 1）→ Zero
   CHECK(ExactlyEqual3(Refract(Vec3{0.7f, -0.714143f, 0.0f}, ny, 1.5f), Vec3::Zero()));
