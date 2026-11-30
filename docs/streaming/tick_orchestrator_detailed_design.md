@@ -1,6 +1,7 @@
 # Streaming 叶子详设：ST-8 tick 编排器（tick_orchestrator）——预算调度 [Game] tick 落位
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[streaming_module_detailed_design.md](../streaming_module_detailed_design.md) v1.2 §4.2 全段 / §2.4 生效时点落名 / §4.4 关停全段（THR-R09）/ §6 Update 预算行 / §8 · 拆分唯一权威：[split_L1.md](split_L1.md) §3 ST8 行
 > 决议归档：[MODULE-BATCH-ARB11-19.md](../arbitration_records/MODULE-BATCH-ARB11-19.md)（工单包⑲：**ST-3=A** 零专属线程零 Job——全部调度 [Game] tick 内，候选 B 专属调度线程否决留档）
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4 第 25 行 `streaming: [core, asset, profiler]` · 01 §3.1 · rules/engine_rules.yaml dag_edges——三处一致；缺边/冲突→登记 §9 工单，不自行回填

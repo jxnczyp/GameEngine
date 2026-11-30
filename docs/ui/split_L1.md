@@ -6,6 +6,7 @@
 > - **硬红线 1**：ImGui 符号零引用（DEP-R07 [AUTO]，UI 不在白名单，出现即构建失败）+ Editor 符号零引用（DAG 双向无边，编辑器展示/编辑运行时 UI 一律经 App/上层适配）+ 窗口绑定/ImGui 平台后端符号零引用（ED-ARB-4 口径：绑定面归 Editor 自有体系）；
 > - **硬红线 2**：RenderView/Camera/FrameGraph/DeclareTexture/AddPass/Compile/BindMaterial 符号零引用 + Scene/Renderer 符号零引用（DEP-R11 字面 + banned_edges 机读 {from: UI, to: [Scene, Renderer]}，UI-ARB-3 批处理附带增补）——UI 只产布局/绘制原语数据，呈现全部归消费方，消费通道 = ECS 组件数据拉取（消费方不 include UI 头）。
 > 拆分者：module-splitter　状态：**v1.0 待 engine-architecture-guardian 校验**（依赖方向、循环依赖、粒度合理性）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结
 > 约束遵守声明：本文档只做拆分（职责边界 + 依赖接缝 + 禁止清单 + 行数预估），不设计 API 细则、不写时序、不写代码；层内依赖全部落在父模块 DAG 允许集合内（global_deps v1.4 五边）。
 
 ---
