@@ -1,6 +1,7 @@
 # Streaming 叶子详设：ST-4 预算派发面（dispatch_plane）——派发面（经 Asset 类型擦除入口）落位
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 B（ST-D-R2）：LoadChunked 触发判定落位，归档 MODULE3-LEAF-REVIEW.md），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
 > 上位文档：[streaming_module_detailed_design.md](../streaming_module_detailed_design.md) v1.2 §4.2③ / §2.5 / §3.1（派发回执形态）/ §5 表行 5/6 / §6 / §8 · 拆分唯一权威：[split_L1.md](split_L1.md) §3 ST4 行
 > 决议归档：[MODULE-BATCH-ARB11-19.md](../arbitration_records/MODULE-BATCH-ARB11-19.md)（工单包⑲：**ST-4=A** Asset 类型擦除异步加载入口 + LoadChunked 分块入口——Asset 详设 v1.3 §2.2 增补面已回填落账，派发面可编码时点已解除）
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4 第 25 行 `streaming: [core, asset, profiler]` · 01 §3.1 · rules/engine_rules.yaml dag_edges——三处一致；缺边/冲突→登记 §9 工单，不自行回填

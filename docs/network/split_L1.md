@@ -3,6 +3,7 @@
 > 上位文档：[network_module_detailed_design.md](../network_module_detailed_design.md)（评审 R1 通过 / R2 修订完成 / ⑪~⑲批次决议回填完成 / NW-ARB-9 确认登记回填完成；工单包⑮决议落定：NW-1=路线① 自建收发线程 [Network]、NW-2=C MemTag=Network、NW-3=A UDP 可靠层自研+TCP+Loopback 三形态、NW-4=A 经 Core §2.9 网络原语组）
 > 依赖规则权威：[01_modules_dag.md](../01_modules_dag.md) §3.1 + [global_deps.md](../global_deps.md) v1.4（`network: [core, profiler]`；profiler 为显式允许观测边——业务打点调用归属此边，CPU Zone 原语设施经 Network→Core 边 §2.10，详设 §2.5 双通道口径；**App→Network 上行消费边已登记落定（NW-ARB-9）**，App 为模块级入边、不参与层内拆分）
 > 拆分者：module-splitter　状态：**v1.0 待 engine-architecture-guardian 校验**（依赖方向、循环依赖、粒度合理性）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结
 > 约束遵守声明：本文档只做拆分（职责边界 + 禁止清单 + 行数预估），不设计 API 细则、不写时序、不写代码；层内依赖全部落在父模块 DAG 允许集合内（global_deps v1.4 两边：core / profiler），无 ecs/scene 出边（DEP-R10）。
 
 ---

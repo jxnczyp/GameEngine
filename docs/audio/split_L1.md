@@ -3,6 +3,7 @@
 > 上位文档：[audio_module_detailed_design.md](../audio_module_detailed_design.md) v1.2（评审 R1 通过 · R2 修订完成 · R3 ⑬批次决议回填：**AU-ARB-1=路线① Audio 自建专用混音线程 [Audio]**——线程创建权 = 宪法 v1.5 Core 线程创建权白名单成员、THR-R06 allowed_dirs 增补 `src/audio/`、关停序归模块 lifecycle §4.4；**AU-ARB-4=方案 C MemTag=Audio**，宪法 v1.5 MemTag v1.2 枚举递增）
 > 依赖规则权威：[01_modules_dag.md](../01_modules_dag.md) §3.1 + [global_deps.md](../global_deps.md) v1.4（`audio: [core, asset, profiler]`；profiler 为显式允许观测边——业务打点调用归属此边，Zone 原语设施经 Audio→Core 边，详设 §2.4 双通道口径；DEP-R11 字面条目：audio 禁反向依赖 scene/renderer）
 > 拆分者：module-splitter　状态：**v1.0 待 engine-architecture-guardian 校验**（依赖方向、循环依赖、粒度合理性）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结
 > 约束遵守声明：本文档只做拆分（职责边界 + 禁止清单 + 行数预估），不设计 API 细则、不写时序、不写代码；层内依赖全部落在父模块 DAG 允许集合内（global_deps v1.4 三边）。
 
 ---

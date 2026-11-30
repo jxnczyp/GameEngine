@@ -3,6 +3,7 @@
 > 上位文档：[animation_module_detailed_design.md](../animation_module_detailed_design.md) v1.2（评审 R2 通过 + R3 ⑪~⑲批次决议回填：**AN-ARB-1=A / AN-ARB-3=C / AN-ARB-6=A / AN-ARB-9=A**）
 > 依赖规则权威：[01_modules_dag.md](../01_modules_dag.md) §3.1 + [global_deps.md](../global_deps.md) v1.4（`animation: [core, math, asset, ecs, profiler]`；profiler 为显式允许观测边——业务打点调用归属此边，Zone 原语设施经 Animation→Core 边，详设 §2.5 双通道口径）
 > 拆分者：module-splitter　状态：**v1.0 待 engine-architecture-guardian 校验**（依赖方向、循环依赖、粒度合理性）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结
 > 约束遵守声明：本文档只做拆分（职责边界 + 禁止清单 + 行数预估），不设计 API 细则、不写时序、不写代码；层内依赖全部落在父模块 DAG 允许集合内（global_deps v1.4 五边）。
 
 ---

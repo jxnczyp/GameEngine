@@ -1,6 +1,7 @@
 # Localization 叶子详设：LC-5 文本与资源变体检索核心（loc_query）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 A（LC5-R-1 GetText [Game]→[Any] 放宽评估，与 NV-QRY-1 并案，归档 MODULE3-LEAF-REVIEW.md）），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-5 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 **Asset/Profiler/ECS 符号零引用**（零打点调用——GetTextFormat 采样式 Zone 调用点归 LC-6 观测面由调用侧包裹，本叶为纯查询面）。
 > 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（查询结果为值语义输出，到实体/UI/场景的应用归消费方经服务注入承接——本叶零呈现应用面）· **LC-ARB-2=C**（查询输出驻留调用方 FrameArena，Arena 分配不另记账——查询路径稳态零堆分配 MEM-R05；本叶自有预分配面若有记 Tag=Localization）· **LC-ARB-3=A**（本叶零写侧——对 LC-2 代际槽纯读侧无锁比对，与 [Game] 提交竞态经时序性出清 + 视图有效期契约结构性消解）· **LC-ARB-4=①A**（本叶零事件发布原语、零感知轮询通道——事件订阅归消费方）。**LC-ARB-4② 已裁定 A，GetText 维持 [Game]（LC5-R-1）**。表状态翻转/宽限窗口径：本叶为纯读侧——视图有效期契约 = issuing 时刻帧序号锚定（发出帧当帧内有效，非消费时点帧界）+ 提交帧内旧表驻留（延迟一同步点时序性出清，LC-3=A 终态）；多字节镜像：本叶零镜像消费（GetSwitchState/QueryLocStats 归 LC-4/LC-6）。

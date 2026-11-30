@@ -1,6 +1,7 @@
 # Streaming 叶子详设：ST-6 驻留策略面（residency_policy）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[streaming_module_detailed_design.md](../streaming_module_detailed_design.md) v1.2 §2.5 全部（含划界声明）/ §2.4 Cancel Dispatched 分支 / §4.2④ / §4.3 取消传播 / §4.4 关停段 / §5 表行 7 · 拆分唯一权威：[split_L1.md](split_L1.md) §3 ST6 行
 > 决议归档：[MODULE-BATCH-ARB11-19.md](../arbitration_records/MODULE-BATCH-ARB11-19.md)（工单包⑲：ST-4=A 类型擦除票据面——Unload 意图执行载体 = UnloadErased 同族入口）
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4 第 25 行 `streaming: [core, asset, profiler]` · 01 §3.1 · rules/engine_rules.yaml dag_edges——三处一致；缺边/冲突→登记 §9 工单，不自行回填

@@ -3,6 +3,7 @@
 > 上位文档：[input_module_detailed_design.md](../input_module_detailed_design.md) v1.2（评审 R2 通过 + ⑪~⑲批次决议回填完成；⑫批次落定：**IN-ARB-3 = 方案 C，MemTag=Input**；**IN-ARB-10 的 Core 回填时点约束注记保持**）
 > 依赖规则权威：[01_modules_dag.md](../01_modules_dag.md) §3 + [global_deps.md](../global_deps.md) v1.4（`input: [core]`）
 > 拆分者：module-splitter　状态：**v1.0 待 engine-architecture-guardian 校验**（依赖合法性、循环依赖、粒度合理性）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结
 > 拆分原则落点：按**数据/职责轴**切分（转译 / 聚合缓冲 / 设备 / 事件发布 / 编排），不按 UI 或文件位置切分；零代码、零 API 设计、零时序设计。
 
 ---

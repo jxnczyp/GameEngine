@@ -1,6 +1,7 @@
 # Network 叶子详设：NW-7 传输后端三形态（transport_backends）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**（待 engine-architecture-guardian 叶子评审）
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[network_module_detailed_design.md](../network_module_detailed_design.md) v1.3 §2.1（TransportType 段）/ §4.1（后端就绪段）/ §4.2（socket 收发两行）/ §4.4（后端关闭段）/ §5（socket 错误/ListenFailed/ProtocolMismatch 行）/ §7（传输后端形态口径段）/ §8 · 拆分：[split_L1.md](split_L1.md) §3 NW-7 行（**叶子表唯一权威**）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈**390 行**（**≤500 达标，零豁免**；接近预算 390 行——split_L1 越界风险点预留裁剪方向 = 后端三形态共享面外提 internal 子单元（同叶内组织，非重拆），超限时再评估，非本层决策——P3-1，2026-11-29）
 > **硬红线合规行（DEP-R10 UE 复制层禁对标禁令，逐叶登记）**：本叶零自动实体复制、零快照同步、零属性同步设计；零 FRepLayout/ReplicationGraph/快照复制任何对标引用；零 ecs/scene 符号（banned_edges `Network→ECS/Scene`，DEP-R10）；业务消息 schema/大厅匹配/加密落地/语音/自动重连/**网络模拟器（延迟/丢包/抖动注入器 = §1.2 禁项，v1 不做——Loopback 确定性测试面不是模拟器）**/会话录制零出现（§1.2 十条禁项承接见 §1.4/§8）

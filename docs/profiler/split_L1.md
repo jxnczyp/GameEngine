@@ -3,6 +3,7 @@
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3（评审 R4 **⑪~⑲批次决议回填完成**：**PF-1 = 方案 A（MemTag=Profiler）**、**PF-2 = 方案 B（专属采样线程 [Profiler]，帧末聚合移线）**、**PF-9 = 方案②（导出落盘经 Core 统一 IO 投递通道，时点约束注记已解除——Core §2.9 增补已同批回填）**）
 > 依赖规则权威：[01_modules_dag.md](../01_modules_dag.md) §3.1 + [global_deps.md](../global_deps.md) v1.4（`profiler: [core]`——全图唯一权威出边；12 条业务→Profiler 显式允许观测边，Input→Profiler 回填后 13 条——详设 §1.3 注记，本层拆分不受在途回填影响）
 > 拆分者：module-splitter　状态：**v1.0 待 engine-architecture-guardian 校验**（依赖方向、循环依赖、粒度合理性）
+> 拆分文档随叶子冻结落卷（2026-11-29，9 新模块叶子批次）一并冻结
 > 约束遵守声明：本文档只做拆分（职责边界 + 依赖接缝 + 禁止清单 + 行数预估），不设计 API 细则、不写时序、不写代码；层内依赖为纯内部组织，模块级外部依赖全部落在 global_deps v1.4 允许集合 `[core]` 单边内。
 
 ---
