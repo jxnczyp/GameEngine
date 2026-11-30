@@ -24,6 +24,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <string_view>
 #include <thread>
@@ -128,11 +129,13 @@ template <typename... Args>
                                     const char* file, int line,
                                     std::format_string<Args...> fmt, Args&&... args) noexcept {
   AssertFailMsg(level, tag, expr, file, line, std::format(fmt, std::forward<Args>(args)...));
+  std::abort(); // [[noreturn]] 契约兜底：AssertFailMsg 实际必终止，此处不可达
 }
 [[noreturn]] inline void AssertFail(LogLevel level, const char* tag, const char* expr,
                                     const char* file, int line,
                                     std::string_view msg = {}) noexcept {
   AssertFailMsg(level, tag, expr, file, line, msg);
+  std::abort(); // [[noreturn]] 契约兜底：AssertFailMsg 实际必终止，此处不可达
 }
 
 } // namespace detail

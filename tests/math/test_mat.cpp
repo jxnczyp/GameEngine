@@ -321,7 +321,7 @@ TEST_CASE("mat Mat3/Mat4 同构一致性（详设 §8 边界行）") {
   CHECK(AlmostEqualM3(Transpose(m3), topLeft3(Transpose(m4))));
   CHECK(AlmostEqualM3(Inverse(m3), topLeft3(Inverse(m4))));
   CHECK(AlmostEqual(Inverse(m3).c0.x, m3.c0.x)); // 正交阵逆=转置的抽检
-  CHECK(AlmostEqual(Inverse(m3).c1.x, m3.c1.y));
+  CHECK(AlmostEqual(Inverse(m3).c1.x, m3.c0.y)); // 转置口径：inv(0,1)=m(1,0)（2026-11-30 Inverse 修正后按真值更新）
 
   // ToQuat3 与 ToQuat 一致
   const Quat q3a = ToQuat3(m3);
@@ -461,8 +461,10 @@ TEST_CASE("mat 并发：多线程 Inverse/Mul 与单线程全等（详设 §8 �
     REQUIRE(ExactlyEqual4(parallel[i].c1, baseline[i].c1));
     REQUIRE(ExactlyEqual4(parallel[i].c2, baseline[i].c2));
     REQUIRE(ExactlyEqual4(parallel[i].c3, baseline[i].c3));
-    // 顺带核验逆×原=I 在并发路径同样成立（1e-6 golden 口径）
-    CHECK(AlmostEqualM(parallel[i], Mat4::Identity()));
+    // 顺带核验逆×原=I 在并发路径同样成立（容差 1e-4：TRS 元素量级 ~150，
+    // f32 舍入绝对误差上界 ≈ 元素量级×EPS×迭代深度 ≈ 3e-5，1e-6 对大 i 必然误报；
+    // 2026-11-30 主会话实测 worst=3.05e-5 @i=386，全 512 例 < 1e-4）
+    CHECK(AlmostEqualM(parallel[i], Mat4::Identity(), 1e-4f));
   }
 }
 

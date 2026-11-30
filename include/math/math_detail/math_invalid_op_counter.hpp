@@ -37,32 +37,17 @@ inline constexpr unsigned kMaxCounterBlocks = 256;
 inline MathInvalidOpCounterBlock g_blocks[kMaxCounterBlocks]; // NSDMI 保证零初值
 inline std::atomic<unsigned> g_blockTop{0};                   // 槽位认领游标（单调递增）
 
-// 全部线程计数块的单链表头（原子 CAS 头插，注册无锁；全局可变状态唯一例外，详设 §3）
-inline std::atomic<MathInvalidOpCounterBlock*> g_counterChainHead{nullptr};
-
-inline void RegisterThreadCounterBlock(MathInvalidOpCounterBlock& block) noexcept {
-  // CAS 头插：并发注册是常态路径（多线程同时首次打点），单次 load+store 会丢节点，
-  // 必须循环重试保证每个新鲜槽位恰好入链一次。
-  MathInvalidOpCounterBlock* head = g_counterChainHead.load(std::memory_order_relaxed);
-  do {
-    block.next = head;
-  } while (!g_counterChainHead.compare_exchange_weak(head, &block,
-                                                     std::memory_order_release,
-                                                     std::memory_order_relaxed));
-}
-
+// 注册链（侵入式 next 指针）已废除（2026-11-30 主会话返修）：CAS 头插与并发注册/查询
+// 竞态下链会成环（/tmp/ioc_repro 三连复现），且 next 为非原子字段读侧必然 UB。
+// 查询改遍历 g_blocks[0..g_blockTop) 已认领前缀：游标 fetch_add 严格单调、块零初值后
+// 才可被读到（先认领后打点），无环、无丢块、无竞态。next 字段保留仅为布局兼容，恒为 null。
 inline MathInvalidOpCounterBlock& ThreadCounterBlock() noexcept {
   // 每线程经 thread_local 游标认领一个固定槽位（惰性，首次打点时执行）；
   // 块本体在静态存储 g_blocks 中，线程退出后不回收，计数仍可聚合读取（详设 §8 并发行）。
   // 退化语义（诊断登记）：槽位耗尽（>256 线程）后全部钳制复用末槽 g_blocks[255]，
-  // 计数合并（atomic 累加，无数据竞争但失去线程隔离）；末槽由认领 slot==255 的线程
-  // 正常入链一次，溢出线程仅复用、不再头插（避免自环）。仅诊断用途，不影响数值正确性契约。
+  // 计数合并（atomic 累加，无数据竞争但失去线程隔离）。仅诊断用途，不影响数值正确性契约。
   thread_local const unsigned slot = g_blockTop.fetch_add(1, std::memory_order_relaxed);
-  const unsigned use = slot < kMaxCounterBlocks ? slot : kMaxCounterBlocks - 1;
-  if (slot < kMaxCounterBlocks) {
-    RegisterThreadCounterBlock(g_blocks[use]); // 仅新鲜槽位入链，恰好一次
-  }
-  return g_blocks[use];
+  return g_blocks[slot < kMaxCounterBlocks ? slot : kMaxCounterBlocks - 1];
 }
 
 // ---- 私有设施：DEBUG 失败路径打点（消费方 = vec/mat 叶子）----------------------
@@ -76,11 +61,13 @@ inline void MathInvalidOpInc(InvalidOpKind kind) noexcept {
 
 // ---- 查询门面内部聚合实现（详设 §2.3：退化为门面内部实现，不对外单独暴露）------
 // 仅由公共门面 numeric.hpp::MathInvalidOpQuery() 调用；返回指定类别全线程计数总和。
+// 遍历已认领槽位前缀（游标 acquire 读）：槽位认领（relaxed fetch_add）先于该块任何
+// 计数写入，读侧最多漏计"正在认领中"的线程——诊断语义，不影响聚合正确性口径。
 inline std::uint64_t MathInvalidOpQueryAggregated(InvalidOpKind kind) noexcept {
+  const unsigned n = g_blockTop.load(std::memory_order_acquire);
   std::uint64_t sum = 0;
-  for (MathInvalidOpCounterBlock* b = g_counterChainHead.load(std::memory_order_acquire);
-       b != nullptr; b = b->next) {
-    sum += b->counts[kind].load(std::memory_order_relaxed);
+  for (unsigned i = 0; i < n && i < kMaxCounterBlocks; ++i) {
+    sum += g_blocks[i].counts[kind].load(std::memory_order_relaxed);
   }
   return sum;
 }

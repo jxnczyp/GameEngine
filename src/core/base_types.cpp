@@ -56,8 +56,12 @@ void EmitLine(LogLevel level, const std::string& line) noexcept {
   std::fputc('\n', console);
   std::fflush(console); // 同步串行口径：逐条 flush 保证崩溃快照一致（BT-1）
   if (g_file_sink != nullptr && !g_file_disabled) {
-    const std::size_t written = std::fwrite(line.data(), 1, line.size(), g_file_sink);
-    if (written != line.size() || std::fflush(g_file_sink) != 0) {
+    // 每消息恰好一行：行内容后追加单个 '\n' 行终止符（详设 §8 日志-并发行
+    // 「每消息恰好一行，无截断拼接」，文件行数 = 消息数；控制台路径同样单 '\n'）
+    const bool body_ok =
+        std::fwrite(line.data(), 1, line.size(), g_file_sink) == line.size();
+    const bool nl_ok = std::fputc('\n', g_file_sink) != EOF;
+    if (!body_ok || !nl_ok || std::fflush(g_file_sink) != 0) {
       ++g_file_fail_streak;
       if (g_file_fail_streak >= kMaxConsecutiveFileFailures) {
         g_file_disabled = true; // 静默丢弃，不再尝试文件通道（防日志风暴）

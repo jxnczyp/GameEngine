@@ -1,1 +1,21 @@
 Randomness seeded to: 1350478552
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+test_numeric is a Catch2 v3.11.0 host application.
+Run with -? for options
+
+-------------------------------------------------------------------------------
+numeric 并发：多线程 Inc 聚合查询准确（详设 §8 并发行，仅
+DEBUG）
+-------------------------------------------------------------------------------
+tests/math/test_numeric.cpp:299
+...............................................................................
+
+tests/math/test_numeric.cpp:299: FAILED:
+due to a fatal error condition:
+  SIGTERM - Termination request signal
+
+===============================================================================
+test cases:  3 |  2 passed | 1 failed
+assertions: 20 | 19 passed | 1 failed
+

@@ -176,8 +176,9 @@ TEST_CASE("rand Seed 手工推导 golden 锚点（详设 §8 正常行）") {
       const std::uint32_t ra = detail::RawU32(a);
       const std::uint32_t rb = detail::RawU32(b);
       CHECK(rb == ra); // 同种子逐位可复现
-      const float f = NextF32(a, -1e30f, 1e30f);
+      const float f = NextF32(a, -1e30f, 1e30f); // a 消耗 1 步（映射路径）
       CHECK(std::isfinite(f));
+      (void)detail::RawU32(b); // b 同步消耗 1 步，保持两侧步序对齐
     }
   }
 }
@@ -509,6 +510,8 @@ TEST_CASE("rand 并发：拷贝=序列分叉与拷贝独立性（详设 §3/§8 
       (void)NextU32(a, 0u, 1000000u);
     }
     Rand b = a; // 分叉 @33
+    const std::uint64_t forkState = b.state; // 分叉点快照（b 推进前）
+    Rand bf = b;                             // 分叉点值拷贝（重放对账用，b/b2 随后各自推进）
     for (int i = 0; i < 500; ++i) {
       (void)NextU32(a, 0u, 1000000u);
     }
@@ -520,8 +523,8 @@ TEST_CASE("rand 并发：拷贝=序列分叉与拷贝独立性（详设 §3/§8 
     for (int i = 0; i < 33; ++i) {
       (void)NextU32(c, 0u, 1000000u);
     }
-    CHECK(b.state == c.state); // 分叉点可复现：b == 从种子重放至 33 步
-    CHECK(NextUnitVec3(b).x == NextUnitVec3(c).x);
+    CHECK(c.state == forkState); // 分叉点可复现：重放 33 步 == 分叉点快照
+    CHECK(NextUnitVec3(bf).x == NextUnitVec3(c).x);
   }
 }
 

@@ -1,34 +1,37 @@
 [
   {
     "cluster": "core-A",
+    "phase": "tested",
+    "action": "done",
+    "note": "下游簇已解锁；integration-checker 批次审计时点由 orchestrator 口径决定"
+  },
+  {
+    "cluster": "core-B",
+    "phase": "tested",
+    "action": "done",
+    "note": "下游簇已解锁；integration-checker 批次审计时点由 orchestrator 口径决定"
+  },
+  {
+    "cluster": "core-C",
     "phase": "pending",
     "action": "dispatch_implementers_parallel",
     "prompts": {
-      "core/base_types": "【派发：module-implementer 逐叶并行 · core/base_types（簇 core-A，v1.7 口径）】\n唯一真值：docs/core/base_types_detailed_design.md（本叶冻结详设）。锚定：rules/engine_rules.yaml + docs/03_constitution.md。\n上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n产出：仅按详设契约实现，禁新增对外接口。\n产物布局（机读契约，禁自创）：公共头 include/core/base_types.hpp；include 根=项目根，一律写 \"core/base_types.hpp\" 形式；命名空间 engine::core（单行风格，禁嵌套两行）；头保护 #pragma once\n实现落位：src/{module}/（.cpp）\n预估 420 行\n零上游依赖。"
+      "core/containers": "【派发：module-implementer 逐叶并行 · core/containers（簇 core-C，v1.7 口径）】\n唯一真值：docs/core/containers_detailed_design.md（本叶冻结详设）。锚定：rules/engine_rules.yaml + docs/03_constitution.md。\n上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n产出：仅按详设契约实现，禁新增对外接口。\n产物布局（机读契约，禁自创）：公共头 include/core/containers.hpp；include 根=项目根，一律写 \"core/containers.hpp\" 形式；命名空间 engine::core（单行风格，禁嵌套两行）；头保护 #pragma once\n实现落位：src/{module}/（.cpp）\n预估 380 行\n上游契约对齐清单：\n  - core/memory：docs/core/memory_detailed_design.md（§对外API契约/数据所有权/线程约束，唯一对齐依据）\n  - core/base_types：docs/core/base_types_detailed_design.md（§对外API契约/数据所有权/线程约束，唯一对齐依据）",
+      "core/chan": "【派发：module-implementer 逐叶并行 · core/chan（簇 core-C，v1.7 口径）】\n唯一真值：docs/core/chan_detailed_design.md（本叶冻结详设）。锚定：rules/engine_rules.yaml + docs/03_constitution.md。\n上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n产出：仅按详设契约实现，禁新增对外接口。\n产物布局（机读契约，禁自创）：公共头 include/core/chan.hpp；include 根=项目根，一律写 \"core/chan.hpp\" 形式；命名空间 engine::core（单行风格，禁嵌套两行）；头保护 #pragma once\n实现落位：src/{module}/（.cpp）\n预估 190 行\n上游契约对齐清单：\n  - core/memory：docs/core/memory_detailed_design.md（§对外API契约/数据所有权/线程约束，唯一对齐依据）\n  - core/base_types：docs/core/base_types_detailed_design.md（§对外API契约/数据所有权/线程约束，唯一对齐依据）",
+      "core/eventbus": "【派发：module-implementer 逐叶并行 · core/eventbus（簇 core-C，v1.7 口径）】\n唯一真值：docs/core/eventbus_detailed_design.md（本叶冻结详设）。锚定：rules/engine_rules.yaml + docs/03_constitution.md。\n上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n产出：仅按详设契约实现，禁新增对外接口。\n产物布局（机读契约，禁自创）：公共头 include/core/eventbus.hpp；include 根=项目根，一律写 \"core/eventbus.hpp\" 形式；命名空间 engine::core（单行风格，禁嵌套两行）；头保护 #pragma once\n实现落位：src/{module}/（.cpp）\n预估 210 行\n上游契约对齐清单：\n  - core/chan：docs/core/chan_detailed_design.md（§对外API契约/数据所有权/线程约束，唯一对齐依据）\n  - core/memory：docs/core/memory_detailed_design.md（§对外API契约/数据所有权/线程约束，唯一对齐依据）\n  - core/base_types：docs/core/base_types_detailed_design.md（§对外API契约/数据所有权/线程约束，唯一对齐依据）"
     },
-    "note": "逐叶并行派发 implementer ×1（v1.7：对上游冻结契约编码，不等实现代码）；全部返回后主会话整簇编译验证，通过置 testing，失败置 compile-fail"
+    "note": "逐叶并行派发 implementer ×3（v1.7：对上游冻结契约编码，不等实现代码）；全部返回后主会话整簇编译验证，通过置 testing，失败置 compile-fail"
   },
   {
     "cluster": "math-A",
-    "phase": "testing",
-    "action": "dispatch_test_writers_parallel",
-    "prompts": {
-      "math/numeric": "【派发：test-writer 叶 math/numeric】\n唯一真值：docs/math/numeric_detailed_design.md §单元测试清单 + 已实现代码。\n产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、不改源码/设计文档/CMakeLists。\n产物布局（机读契约，禁自创）：公共头 include/math/numeric.hpp；include 根=项目根，一律写 \"math/numeric.hpp\" 形式；命名空间 engine::math（单行风格，禁嵌套两行）；头保护 #pragma once\n【header-only】split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位\n比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。",
-      "math/vec": "【派发：test-writer 叶 math/vec】\n唯一真值：docs/math/vec_detailed_design.md §单元测试清单 + 已实现代码。\n产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、不改源码/设计文档/CMakeLists。\n产物布局（机读契约，禁自创）：公共头 include/math/vec.hpp；include 根=项目根，一律写 \"math/vec.hpp\" 形式；命名空间 engine::math（单行风格，禁嵌套两行）；头保护 #pragma once\n【header-only】split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位\n比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。",
-      "math/quat": "【派发：test-writer 叶 math/quat】\n唯一真值：docs/math/quat_detailed_design.md §单元测试清单 + 已实现代码。\n产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、不改源码/设计文档/CMakeLists。\n产物布局（机读契约，禁自创）：公共头 include/math/quat.hpp；include 根=项目根，一律写 \"math/quat.hpp\" 形式；命名空间 engine::math（单行风格，禁嵌套两行）；头保护 #pragma once\n【header-only】split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位\n比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。",
-      "math/mat": "【派发：test-writer 叶 math/mat】\n唯一真值：docs/math/mat_detailed_design.md §单元测试清单 + 已实现代码。\n产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、不改源码/设计文档/CMakeLists。\n产物布局（机读契约，禁自创）：公共头 include/math/mat.hpp；include 根=项目根，一律写 \"math/mat.hpp\" 形式；命名空间 engine::math（单行风格，禁嵌套两行）；头保护 #pragma once\n【header-only】split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位\n比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。"
-    },
-    "note": "按叶并行派发 test-writer ×4；全部返回后主会话跑测试，通过置 tested"
+    "phase": "tested",
+    "action": "done",
+    "note": "下游簇已解锁；integration-checker 批次审计时点由 orchestrator 口径决定"
   },
   {
     "cluster": "math-B",
-    "phase": "testing",
-    "action": "dispatch_test_writers_parallel",
-    "prompts": {
-      "math/geometry": "【派发：test-writer 叶 math/geometry】\n唯一真值：docs/math/geometry_detailed_design.md §单元测试清单 + 已实现代码。\n产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、不改源码/设计文档/CMakeLists。\n产物布局（机读契约，禁自创）：公共头 include/math/geometry.hpp；include 根=项目根，一律写 \"math/geometry.hpp\" 形式；命名空间 engine::math（单行风格，禁嵌套两行）；头保护 #pragma once\n【header-only】split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位\n比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。",
-      "math/frustum": "【派发：test-writer 叶 math/frustum】\n唯一真值：docs/math/frustum_detailed_design.md §单元测试清单 + 已实现代码。\n产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、不改源码/设计文档/CMakeLists。\n产物布局（机读契约，禁自创）：公共头 include/math/frustum.hpp；include 根=项目根，一律写 \"math/frustum.hpp\" 形式；命名空间 engine::math（单行风格，禁嵌套两行）；头保护 #pragma once\n【header-only】split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位\n比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。",
-      "math/rand": "【派发：test-writer 叶 math/rand】\n唯一真值：docs/math/rand_detailed_design.md §单元测试清单 + 已实现代码。\n产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、不改源码/设计文档/CMakeLists。\n产物布局（机读契约，禁自创）：公共头 include/math/rand.hpp；include 根=项目根，一律写 \"math/rand.hpp\" 形式；命名空间 engine::math（单行风格，禁嵌套两行）；头保护 #pragma once\n【header-only】split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位\n比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。"
-    },
-    "note": "按叶并行派发 test-writer ×3；全部返回后主会话跑测试，通过置 tested"
+    "phase": "tested",
+    "action": "done",
+    "note": "下游簇已解锁；integration-checker 批次审计时点由 orchestrator 口径决定"
   }
 ]

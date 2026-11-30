@@ -1,0 +1,2 @@
+clang++: error: no such file or directory: '/tmp/mem_smoke.cpp'
+clang++: warning: build/memory.o: 'linker' input unused [-Wunused-command-line-argument]

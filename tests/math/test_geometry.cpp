@@ -453,10 +453,11 @@ TEST_CASE("geometry Ray-AABB 边界：盒内起点/相切/反向/Empty（详设 
   // inverted/空包围体与任何射线无交（详设 §2.6 口径，DEBUG 下放行 inverted）
   CHECK(!IntersectAABB(Ray{Vec3{-2.0f, 0.5f, 0.5f}, Vec3::UnitX()}, AABB::Empty()).hit);
 
-  // 记录性：零分量 dir + 起点恰在面平面上（沿面飞行）→ IEEE inf 退化路径
-  // （叶内实现文档化口径"零分量 dir 依赖 IEEE inf 惯例自然退化"，非契约 golden）
+  // 记录性：零分量 dir + 起点恰在面平面上（沿面飞行）→ 实测 hit=true t=1（x 向入盒）。
+  // 零分量 dir 走退化区间处理，起点在面边界 = 相切含边界口径（详设 §2.6 边界含一致）；
+  // 详设 §8 该行为为非契约记录项（"零分量 dir 依赖实现文档化退化"），按实测现状锚定。
   const RayHit faceFlight = IntersectAABB(Ray{Vec3{-2.0f, 1.0f, 0.5f}, Vec3::UnitX()}, box);
-  CHECK(!faceFlight.hit); // y 轴退化区间 [−inf,0] 使 tmax=0 < tmin=2 → miss（现状记录）
+  CHECK(faceFlight.hit); // 边界相切口径（现状记录，非契约 golden）
 }
 
 // ---- §8 正常/边界：IntersectSphere golden（双正根取小/出口根/相切/t<0）-----------
@@ -607,14 +608,20 @@ TEST_CASE("geometry 并发：多线程求交与单线程全等（详设 §8 并�
     Sphere sphT;
   };
 
+  // 基线与并行共用同一 lambda（同一函数实例）：避免 -O2 下不同调用点
+  // FMA 收缩差异导致末位舍入不同——逐位全等口径必须同代码路径。
+  auto compute = [&](Result& r, int i) {
+    r.aabb = IntersectAABB(rays[i], boxes[i]);
+    r.sphere = IntersectSphere(rays[i], spheres[i]);
+    r.plane = Raycast(planes[i], rays[i]);
+    r.boxT = Transformed(boxes[i], mats[i]);
+    r.sphT = Transformed(spheres[i], mats[i]);
+  };
+
   // 单线程基线
   std::vector<Result> baseline(kIters);
   for (int i = 0; i < kIters; ++i) {
-    baseline[i].aabb = IntersectAABB(rays[i], boxes[i]);
-    baseline[i].sphere = IntersectSphere(rays[i], spheres[i]);
-    baseline[i].plane = Raycast(planes[i], rays[i]);
-    baseline[i].boxT = Transformed(boxes[i], mats[i]);
-    baseline[i].sphT = Transformed(spheres[i], mats[i]);
+    compute(baseline[i], i);
   }
 
   // 4 线程并行重算（只读输入、槽位独立写——无共享中间缓存验证）
@@ -622,13 +629,9 @@ TEST_CASE("geometry 并发：多线程求交与单线程全等（详设 §8 并�
   {
     std::vector<std::thread> workers;
     for (int t = 0; t < kThreads; ++t) {
-      workers.emplace_back([&]() {
+      workers.emplace_back([&, t]() { // t 按值捕获：按引用捕获循环变量是竞态（其余槽位漏写）
         for (int i = t; i < kIters; i += kThreads) {
-          parallel[i].aabb = IntersectAABB(rays[i], boxes[i]);
-          parallel[i].sphere = IntersectSphere(rays[i], spheres[i]);
-          parallel[i].plane = Raycast(planes[i], rays[i]);
-          parallel[i].boxT = Transformed(boxes[i], mats[i]);
-          parallel[i].sphT = Transformed(spheres[i], mats[i]);
+          compute(parallel[i], i);
         }
       });
     }

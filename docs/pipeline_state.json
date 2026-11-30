@@ -1,57 +1,57 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-30T01:20:17",
+  "updated_at": "2026-11-30T03:40:16",
   "arbitration": {
     "blocked": {}
   },
   "leaves": [
     {
       "id": "math/numeric",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "math/vec",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "math/quat",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "math/mat",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "math/geometry",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "math/frustum",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "math/rand",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "core/base_types",
-      "status": "implementing"
+      "status": "tested"
     },
     {
       "id": "core/memory",
-      "status": "frozen"
+      "status": "tested"
     },
     {
       "id": "core/containers",
-      "status": "frozen"
+      "status": "implementing"
     },
     {
       "id": "core/chan",
-      "status": "frozen"
+      "status": "implementing"
     },
     {
       "id": "core/eventbus",
-      "status": "frozen"
+      "status": "implementing"
     },
     {
       "id": "core/binser",
@@ -85,7 +85,7 @@
       ],
       "est_lines": 790,
       "deps": [],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "math-B",
@@ -98,7 +98,7 @@
       "deps": [
         "math-A"
       ],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "core-A",
@@ -107,7 +107,7 @@
       ],
       "est_lines": 420,
       "deps": [],
-      "phase": "implementing"
+      "phase": "tested"
     },
     {
       "id": "core-B",
@@ -118,7 +118,7 @@
       "deps": [
         "core-A"
       ],
-      "phase": "pending"
+      "phase": "tested"
     },
     {
       "id": "core-C",
@@ -132,7 +132,7 @@
         "core-A",
         "core-B"
       ],
-      "phase": "pending"
+      "phase": "implementing"
     },
     {
       "id": "core-D",

@@ -192,28 +192,35 @@ inline Mat4 Inverse(Mat4 m) noexcept {
     return Mat4::Zero(); // v1-frozen 失败返回值
   }
   const float invDet = 1.0f / det;
-  // 伴随矩阵各元 × invDet（行主序 iRc = M⁻¹(row R, col C)）
-  const float i00 = (a11 * s11 - a12 * s10 + a13 * s9) * invDet;
-  const float i01 = (-a01 * s11 + a02 * s10 - a03 * s9) * invDet;
-  const float i02 = (a31 * s5 - a32 * s4 + a33 * s3) * invDet;
-  const float i03 = (-a21 * s5 + a22 * s4 - a23 * s3) * invDet;
-  const float i10 = (-a10 * s11 + a12 * s8 - a13 * s7) * invDet;
-  const float i11 = (a00 * s11 - a02 * s8 + a03 * s7) * invDet;
-  const float i12 = (-a30 * s5 + a32 * s2 - a33 * s1) * invDet;
-  const float i13 = (a20 * s5 - a22 * s2 + a23 * s1) * invDet;
-  const float i20 = (a10 * s10 - a11 * s8 + a13 * s6) * invDet;
-  const float i21 = (-a00 * s10 + a01 * s8 - a03 * s6) * invDet;
-  const float i22 = (a30 * s4 - a31 * s2 + a32 * s0) * invDet;
-  const float i23 = (-a20 * s4 + a21 * s2 - a23 * s0) * invDet;
-  const float i30 = (-a10 * s9 + a11 * s7 - a12 * s6) * invDet;
-  const float i31 = (a00 * s9 - a01 * s7 + a02 * s6) * invDet;
-  const float i32 = (-a30 * s3 + a31 * s1 - a32 * s0) * invDet;
-  const float i33 = (a20 * s3 - a21 * s1 + a22 * s0) * invDet;
+  // 伴随矩阵各元 × invDet。iRC 记号 = 伴随矩阵第 R 行第 C 列（行主序）；
+  // M⁻¹ = adjM/det，且 adjM = cofactor 矩阵的转置——故 Mat4 列 C = 伴随行 C。
+  // 16 元公式经 /tmp/gen_verify.py 从行列式定义生成并精确分数验证（464 项零失配）。
+  // 行 0
+  const float i00 = (a13 * s9 - a12 * s10 + a11 * s11) * invDet;
+  const float i01 = (-a13 * s7 + a12 * s8 - a10 * s11) * invDet;
+  const float i02 = (a13 * s6 - a11 * s8 + a10 * s10) * invDet;
+  const float i03 = (-a12 * s6 + a11 * s7 - a10 * s9) * invDet;
+  // 行 1
+  const float i10 = (-a03 * s9 + a02 * s10 - a01 * s11) * invDet;
+  const float i11 = (a03 * s7 - a02 * s8 + a00 * s11) * invDet;
+  const float i12 = (-a03 * s6 + a01 * s8 - a00 * s10) * invDet;
+  const float i13 = (a02 * s6 - a01 * s7 + a00 * s9) * invDet;
+  // 行 2
+  const float i20 = (a33 * s3 - a32 * s4 + a31 * s5) * invDet;
+  const float i21 = (-a33 * s1 + a32 * s2 - a30 * s5) * invDet;
+  const float i22 = (a33 * s0 - a31 * s2 + a30 * s4) * invDet;
+  const float i23 = (-a32 * s0 + a31 * s1 - a30 * s3) * invDet;
+  // 行 3
+  const float i30 = (-a23 * s3 + a22 * s4 - a21 * s5) * invDet;
+  const float i31 = (a23 * s1 - a22 * s2 + a20 * s5) * invDet;
+  const float i32 = (-a23 * s0 + a21 * s2 - a20 * s4) * invDet;
+  const float i33 = (a22 * s0 - a21 * s1 + a20 * s3) * invDet;
   return Mat4{Vec4{i00, i01, i02, i03}, Vec4{i10, i11, i12, i13},
               Vec4{i20, i21, i22, i23}, Vec4{i30, i31, i32, i33}};
 }
 
-// Mat3 同构（伴随/行列式法：inv 列 = 相邻两列叉积 / det）；奇异语义同 Mat4。
+// Mat3 同构（伴随/行列式法）：M⁻¹ 的三行 = (c1×c2, c2×c0, c0×c1)/det（行向量），
+// 列主序构造须取各行分量重组为列（2026-11-30 主会话修正转置问题）；奇异语义同 Mat4。
 inline Mat3 Inverse(Mat3 m) noexcept {
   const float det = Dot(m.c0, Cross(m.c1, m.c2));
   if (det == 0.0f) { // 奇异判定阈值（叶内自决②，文件头注释）
@@ -221,9 +228,10 @@ inline Mat3 Inverse(Mat3 m) noexcept {
     return Mat3::Zero(); // v1-frozen 失败返回值
   }
   const float invDet = 1.0f / det;
-  return Mat3{Scale(Cross(m.c1, m.c2), invDet),
-              Scale(Cross(m.c2, m.c0), invDet),
-              Scale(Cross(m.c0, m.c1), invDet)};
+  const Vec3 r0 = Scale(Cross(m.c1, m.c2), invDet); // M⁻¹ 行 0
+  const Vec3 r1 = Scale(Cross(m.c2, m.c0), invDet); // 行 1
+  const Vec3 r2 = Scale(Cross(m.c0, m.c1), invDet); // 行 2
+  return Mat3{Vec3{r0.x, r1.x, r2.x}, Vec3{r0.y, r1.y, r2.y}, Vec3{r0.z, r1.z, r2.z}};
 }
 
 // ---- §2.4 投影与视图构造集（弧度制，[Any]）--------------------------------------
