@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""pipeline_runner.py — 引擎编码期调度路由器（确定性拆簇 + 就绪计算 + 派发包生成 + 状态回写）
+
+设计口径（docs/pipeline_status.md 编码阶段派发口径 v1.6 及 2026-11-30 机读路由增补）：
+- 拆簇/路由是纯图论计算，不用 LLM；主会话每轮派发前执行 `next`，以其输出为派发依据；
+- 完成一簇后执行 `update` 回写状态机；仲裁挂起用 `block`/`unblock` 登记（子图锁语义）；
+- 数据源：rules/leaf_graph.yaml（叶级依赖唯一事实源）；
+- 状态库：docs/pipeline_state.json（机器维护，禁手改）；日志：docs/pipeline_events.jsonl（只追加）。
+
+命令：
+  python3 tools/pipeline_runner.py plan [--write]      # 拆簇（含环检测/边合法性校验）
+  python3 tools/pipeline_runner.py next                # 就绪计算 + 派发包（人类可读 + 机器 JSON）
+  python3 tools/pipeline_runner.py update --cluster ID --phase P [--note "..."]
+  python3 tools/pipeline_runner.py block  --target ID --ticket T
+  python3 tools/pipeline_runner.py unblock --target ID
+  python3 tools/pipeline_runner.py status              # 总览
+
+簇相位（cluster phase）：pending → implementing → compile-fail(可回 implementing) → testing → tested
+叶状态（leaf status）：frozen → implementing → compile-fail → testing → tested → integrated
+"""
+
+import argparse
+import datetime
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LEAF_GRAPH_PATH = os.path.join(ROOT, "rules", "leaf_graph.yaml")
+STATE_PATH = os.path.join(ROOT, "docs", "pipeline_state.json")
+EVENTS_PATH = os.path.join(ROOT, "docs", "pipeline_events.jsonl")
+
+CLUSTER_PHASES = ["pending", "implementing", "compile-fail", "testing", "tested"]
+LEAF_PHASE_OF_CLUSTER = {
+    "implementing": "implementing",
+    "compile-fail": "compile-fail",
+    "testing": "testing",
+    "tested": "tested",
+}
+
+# ---------------------------------------------------------------- minimal YAML (自定义子集)
+def _scalar(s):
+    s = s.strip()
+    if s.startswith("[") and s.endswith("]"):
+        inner = s[1:-1].strip()
+        return [_scalar(x) for x in inner.split(",")] if inner else []
+    if s in ("true", "false"):
+        return s == "true"
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
+        return s[1:-1]
+    try:
+        return int(s)
+    except ValueError:
+        return s
+
+
+def _split_kv(s):
+    i = s.index(":")
+    return s[:i].strip(), s[i + 1:].strip()
+
+
+def parse_yaml(text):
+    lines = []
+    for raw in text.splitlines():
+        l = raw.rstrip()
+        st = l.strip()
+        if not st or st.startswith("#"):
+            continue
+        lines.append((len(l) - len(l.lstrip(" ")), st))
+    pos = [0]
+
+    def parse_block(indent):
+        if pos[0] < len(lines) and lines[pos[0]][1].startswith("- "):
+            return parse_list(indent)
+        return parse_map(indent)
+
+    def parse_list(indent):
+        lst = []
+        while pos[0] < len(lines) and lines[pos[0]][0] == indent and lines[pos[0]][1].startswith("- "):
+            item_str = lines[pos[0]][1][2:].strip()
+            pos[0] += 1
+            if item_str.startswith("[") or ":" not in item_str:
+                lst.append(_scalar(item_str))
+                continue
+            k, v = _split_kv(item_str)
+            item = {}
+            if v == "":
+                if pos[0] < len(lines) and lines[pos[0]][0] > indent:
+                    item[k] = parse_block(lines[pos[0]][0])
+                else:
+                    item[k] = None
+            else:
+                item[k] = _scalar(v)
+                while pos[0] < len(lines) and lines[pos[0]][0] > indent:
+                    item.update(parse_map(lines[pos[0]][0]))
+            lst.append(item)
+        return lst
+
+    def parse_map(indent):
+        m = {}
+        while pos[0] < len(lines) and lines[pos[0]][0] == indent and not lines[pos[0]][1].startswith("- "):
+            k, v = _split_kv(lines[pos[0]][1])
+            pos[0] += 1
+            if v == "":
+                if pos[0] < len(lines) and lines[pos[0]][0] > indent:
+                    m[k] = parse_block(lines[pos[0]][0])
+                else:
+                    m[k] = None
+            else:
+                m[k] = _scalar(v)
+        return m
+
+    return parse_block(0)
+
+
+# ---------------------------------------------------------------- 数据装载
+def load_graph():
+    g = parse_yaml(open(LEAF_GRAPH_PATH, encoding="utf-8").read())
+    constraints = g.get("constraints") or {}
+    leaves = []
+    for i, lf in enumerate(g["leaves"]):
+        leaves.append({
+            "id": lf["id"],
+            "module": lf["module"],
+            "deps": list(lf.get("deps") or []),
+            "est_lines": int(lf.get("est_lines") or 0),
+            "design_doc": lf.get("design_doc") or "",
+            "exempt": bool(lf.get("exempt") or False),
+            "notes": lf.get("notes") or "",
+            "decl_index": i,
+        })
+    return {
+        "module_edges": g.get("module_edges") or {},
+        "constraints": {
+            "max_leaves": int(constraints.get("max_leaves_per_cluster") or 4),
+            "max_lines": int(constraints.get("max_lines_per_cluster") or 800),
+        },
+        "leaves": leaves,
+    }
+
+
+def load_state(create=False):
+    if not os.path.exists(STATE_PATH):
+        if not create:
+            return None
+        g = load_graph()
+        state = {
+            "schema_version": 1,
+            "updated_at": _now(),
+            "arbitration": {"blocked": {}},
+            "leaves": [{"id": lf["id"], "status": "frozen"} for lf in g["leaves"]],
+            "clusters": [],
+        }
+        _save_state(state)
+        return state
+    return json.load(open(STATE_PATH, encoding="utf-8"))
+
+
+def _save_state(state):
+    state["updated_at"] = _now()
+    os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+    json.dump(state, open(STATE_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+
+
+def _now():
+    return datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _log_event(ev, **fields):
+    os.makedirs(os.path.dirname(EVENTS_PATH), exist_ok=True)
+    rec = {"ts": _now(), "event": ev}
+    rec.update(fields)
+    with open(EVENTS_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+# ---------------------------------------------------------------- 校验与拆簇
+def validate_and_topo(graph):
+    leaves = {lf["id"]: lf for lf in graph["leaves"]}
+    order_index = {lf["id"]: i for i, lf in enumerate(graph["leaves"])}
+    mod_edges = {m.lower(): set(deps or []) for m, deps in graph["module_edges"].items()}
+
+    indeg = {lid: 0 for lid in leaves}
+    dependents = {lid: [] for lid in leaves}  # dep -> [who depends on it]
+    for lf in graph["leaves"]:
+        for d in lf["deps"]:
+            if d not in leaves:
+                sys.exit(f"[错误] 叶 {lf['id']} 依赖未登记的叶：{d}")
+            indeg[lf["id"]] += 1
+            dependents[d].append(lf["id"])
+            dm = leaves[d]["module"].lower()
+            lm = lf["module"].lower()
+            if dm != lm and dm not in mod_edges.get(lm, set()):
+                sys.exit(f"[错误] 叶 {lf['id']}（{lm}）依赖 {d}（{dm}）：违反 module_edges（engine_rules.yaml dag_edges 镜像）")
+
+    # Kahn 稳定拓扑序（同层按声明序）
+    ready = sorted([lid for lid, n in indeg.items() if n == 0], key=lambda x: order_index[x])
+    topo = []
+    import heapq
+    heap = [(order_index[l], l) for l in ready]
+    heapq.heapify(heap)
+    while heap:
+        _, lid = heapq.heappop(heap)
+        topo.append(lid)
+        for w in dependents[lid]:
+            indeg[w] -= 1
+            if indeg[w] == 0:
+                heapq.heappush(heap, (order_index[w], w))
+    if len(topo) != len(leaves):
+        cyc = sorted(lid for lid, n in indeg.items() if n > 0)
+        sys.exit(f"[错误] 叶级依赖存在环：{cyc}")
+    return topo
+
+
+def plan_clusters(graph, topo):
+    """贪心装箱：按拓扑序遍历，簇满（4叶/800行）即封簇。拓扑序保证簇内依赖单向、簇间依赖成 DAG。"""
+    leaves = {lf["id"]: lf for lf in graph["leaves"]}
+    max_leaves, max_lines = graph["constraints"]["max_leaves"], graph["constraints"]["max_lines"]
+    clusters = []
+    cur, cur_lines = [], 0
+    module_seq = {}
+
+    def close():
+        nonlocal cur, cur_lines
+        if cur:
+            module = leaves[cur[0]]["module"]
+            n = module_seq.get(module, 0)
+            module_seq[module] = n + 1
+            clusters.append({
+                "id": f"{module}-{chr(ord('A') + n)}",
+                "leaves": list(cur),
+                "est_lines": cur_lines,
+            })
+            cur, cur_lines = [], 0
+
+    for lid in topo:
+        lf = leaves[lid]
+        if len(cur) >= max_leaves or cur_lines + lf["est_lines"] > max_lines:
+            close()
+        cur.append(lid)
+        cur_lines += lf["est_lines"]
+    close()
+
+    leaf_cluster = {}
+    for c in clusters:
+        for lid in c["leaves"]:
+            leaf_cluster[lid] = c["id"]
+    for c in clusters:
+        deps = set()
+        for lid in c["leaves"]:
+            for d in leaves[lid]["deps"]:
+                dc = leaf_cluster.get(d)
+                if dc and dc != c["id"]:
+                    deps.add(dc)
+        c["deps"] = sorted(deps)
+    return clusters
+
+
+# ---------------------------------------------------------------- 状态视图
+def _state_maps(state):
+    leaf_status = {l["id"]: l["status"] for l in state["leaves"]}
+    clusters = {c["id"]: c for c in state["clusters"]}
+    return leaf_status, clusters
+
+
+def _blocked_targets(state):
+    return set(state.get("arbitration", {}).get("blocked", {}).keys())
+
+
+def _cluster_blocked(state, cid, clusters):
+    blocked = _blocked_targets(state)
+    if cid in blocked:
+        return True
+    return any(l in blocked for l in clusters[cid]["leaves"])
+
+
+def _upstream_done(state, cluster):
+    leaf_status, clusters = _state_maps(state)
+    for dep_cid in cluster.get("deps", []):
+        dc = clusters.get(dep_cid)
+        if dc is None or dc["phase"] not in ("tested",):
+            return False
+    return True
+
+
+# ---------------------------------------------------------------- 命令实现
+def cmd_plan(args):
+    graph = load_graph()
+    topo = validate_and_topo(graph)
+    clusters = plan_clusters(graph, topo)
+    print(f"拆簇结果（{len(graph['leaves'])} 叶 → {len(clusters)} 簇，约束 ≤{graph['constraints']['max_leaves']}叶/≤{graph['constraints']['max_lines']}行）：\n")
+    for c in clusters:
+        exempt = any(lf["exempt"] for lf in graph["leaves"] if lf["id"] in c["leaves"])
+        flag = " [含豁免叶]" if exempt else ""
+        print(f"  {c['id']:<10} {len(c['leaves'])}叶 {c['est_lines']:>5}行{flag}  依赖: {c['deps'] or '无'}")
+        print(f"             叶: {', '.join(c['leaves'])}")
+    if args.write:
+        state = load_state(create=True)
+        state["clusters"] = [dict(c, phase="pending") for c in clusters]
+        _save_state(state)
+        _log_event("plan", clusters=len(clusters), leaves=len(graph["leaves"]))
+        print(f"\n已写入 {os.path.relpath(STATE_PATH, ROOT)}")
+
+
+def _implementer_leaf_prompt(lid, cluster, graph):
+    """优化1（v1.7 逐叶并行）：每叶一个 implementer 实例，对上游冻结契约编码，不等上游实现代码。"""
+    leaves = {lf["id"]: lf for lf in graph["leaves"]}
+    lf = leaves[lid]
+    up_lines = []
+    for d in lf["deps"]:
+        ud = leaves[d]
+        up_lines.append(f"  - {d}：{ud['design_doc']}（§对外API契约/数据所有权/线程约束，唯一对齐依据）")
+    return (
+        f"【派发：module-implementer 逐叶并行 · {lid}（簇 {cluster['id']}，v1.7 口径）】\n"
+        f"唯一真值：{lf['design_doc']}（本叶冻结详设）。"
+        f"锚定：rules/engine_rules.yaml + docs/03_constitution.md。\n"
+        f"上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），"
+        f"禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n"
+        f"产出：本叶头文件与 cpp 实现，仅按详设契约实现，禁新增对外接口。\n"
+        f"预估 {lf['est_lines']} 行" + ("【拆分豁免叶】" if lf["exempt"] else "")
+        + (("\n上游契约对齐清单：\n" + "\n".join(up_lines)) if up_lines else "\n零上游依赖。")
+    )
+
+
+def _test_writer_prompt(lid, graph):
+    lf = {x["id"]: x for x in graph["leaves"]}[lid]
+    return (
+        f"【派发：test-writer 叶 {lid}】\n"
+        f"唯一真值：{lf['design_doc']} §单元测试清单 + 已实现代码。\n"
+        f"产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、"
+        f"不改源码/设计文档/CMakeLists。\n"
+        f"比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。"
+    )
+
+
+def cmd_next(args):
+    graph = load_graph()
+    state = load_state()
+    if state is None or not state.get("clusters"):
+        sys.exit("[错误] 尚无拆簇结果，先执行：python3 tools/pipeline_runner.py plan --write")
+    leaf_status, clusters = _state_maps(state)
+    actions = []
+    for cid, c in sorted(clusters.items()):
+        phase = c["phase"]
+        if _cluster_blocked(state, cid, clusters):
+            actions.append({"cluster": cid, "phase": phase, "action": "blocked", "reason": "仲裁挂起（子图锁）"})
+            continue
+        if phase == "pending" and _upstream_done(state, c):
+            prompts = {lid: _implementer_leaf_prompt(lid, c, graph) for lid in c["leaves"]}
+            actions.append({"cluster": cid, "phase": phase, "action": "dispatch_implementers_parallel",
+                            "prompts": prompts,
+                            "note": f"逐叶并行派发 implementer ×{len(prompts)}（v1.7：对上游冻结契约编码，不等实现代码）；"
+                                    f"全部返回后主会话整簇编译验证，通过置 testing，失败置 compile-fail"})
+        elif phase == "implementing":
+            actions.append({"cluster": cid, "phase": phase, "action": "compile_check",
+                            "note": "主会话编译验证；失败置 compile-fail，通过置 testing"})
+        elif phase == "compile-fail":
+            actions.append({"cluster": cid, "phase": phase, "action": "fix_return",
+                            "note": "打包编译错误回传 module-implementer 返修"})
+        elif phase == "testing":
+            prompts = {lid: _test_writer_prompt(lid, graph) for lid in c["leaves"]}
+            actions.append({"cluster": cid, "phase": phase, "action": "dispatch_test_writers_parallel",
+                            "prompts": prompts,
+                            "note": f"按叶并行派发 test-writer ×{len(prompts)}；全部返回后主会话跑测试，通过置 tested"})
+        elif phase == "tested":
+            actions.append({"cluster": cid, "phase": phase, "action": "done",
+                            "note": "下游簇已解锁；integration-checker 批次审计时点由 orchestrator 口径决定"})
+
+    print("=" * 60)
+    print("本轮调度指令（主会话按 action 执行）")
+    print("=" * 60)
+    for a in actions:
+        marker = "▶" if a["action"] not in ("done", "blocked") else " "
+        print(f"\n{marker} {a['cluster']} [{a['phase']}] → {a['action']}")
+        if a.get("note"):
+            print(f"    {a['note']}")
+        if a.get("prompt"):
+            print("    " + a["prompt"].replace("\n", "\n    "))
+        if a.get("prompts"):
+            role = "implementer" if a["action"].startswith("dispatch_implementer") else "test-writer"
+            for lid, p in a["prompts"].items():
+                print(f"    [并行 {role} · {lid}]")
+                print("    " + p.replace("\n", "\n    "))
+    idle = all(a["action"] in ("done", "blocked") for a in actions)
+    if idle:
+        print("\n※ 无可派发簇：全部 tested 或被仲裁子图锁阻塞。")
+    print("\n----- 机器可读输出（--json 落盘）-----")
+    summary = [{k: v for k, v in a.items() if k not in ("prompt", "prompts")} |
+               {"parallel_instances": len(a.get("prompts") or {})} for a in actions]
+    print(json.dumps(summary, ensure_ascii=False, indent=2)[:1200] + ("\n...(截断，完整见 --json)" if len(json.dumps(summary)) > 1200 else ""))
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(actions, f, ensure_ascii=False, indent=2)
+        print(f"完整派发包已写：{args.json}")
+
+
+def cmd_update(args):
+    state = load_state()
+    clusters = {c["id"]: c for c in state["clusters"]}
+    if args.cluster not in clusters:
+        sys.exit(f"[错误] 未知簇：{args.cluster}")
+    if args.phase not in CLUSTER_PHASES:
+        sys.exit(f"[错误] 非法相位：{args.phase}（合法：{CLUSTER_PHASES}）")
+    clusters[args.cluster]["phase"] = args.phase
+    target_leaf_status = LEAF_PHASE_OF_CLUSTER.get(args.phase)
+    if target_leaf_status:
+        for l in state["leaves"]:
+            if l["id"] in clusters[args.cluster]["leaves"]:
+                l["status"] = target_leaf_status
+    _save_state(state)
+    _log_event("update", cluster=args.cluster, phase=args.phase, note=args.note or "")
+    print(f"已回写：{args.cluster} → {args.phase}（叶状态同步）")
+
+
+def _find_cluster_of(state, target):
+    for c in state["clusters"]:
+        if target == c["id"] or target in c["leaves"]:
+            return c["id"]
+    return None
+
+
+def cmd_block(args):
+    state = load_state()
+    cid = _find_cluster_of(state, args.target) or args.target
+    state.setdefault("arbitration", {}).setdefault("blocked", {}).setdefault(args.target, []).append(args.ticket)
+    _save_state(state)
+    _log_event("block", target=args.target, cluster=cid, ticket=args.ticket)
+    print(f"已挂起：{args.target}（簇 {cid}）工单 {args.ticket}——其下游子图自动不再就绪")
+
+
+def cmd_unblock(args):
+    state = load_state()
+    blocked = state.get("arbitration", {}).get("blocked", {})
+    if args.target not in blocked:
+        sys.exit(f"[错误] {args.target} 不在挂起清单")
+    blocked.pop(args.target)
+    _save_state(state)
+    _log_event("unblock", target=args.target)
+    print(f"已解锁：{args.target}")
+
+
+def cmd_status(args):
+    state = load_state()
+    if state is None:
+        sys.exit("[错误] 状态库不存在，先执行 plan --write")
+    print(f"pipeline_lock 语义 = 挂起队列非空：{bool(state['arbitration']['blocked'])}")
+    print(f"{'簇':<12}{'相位':<14}{'叶':<40}est")
+    for c in state["clusters"]:
+        print(f"{c['id']:<12}{c['phase']:<14}{', '.join(c['leaves']):<40}{c['est_lines']}")
+    blocked = state["arbitration"]["blocked"]
+    if blocked:
+        print(f"\n挂起工单：{blocked}")
+    n = sum(1 for c in state["clusters"] if c["phase"] == "tested")
+    print(f"\n进度：{n}/{len(state['clusters'])} 簇 tested")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("plan", help="拆簇（含环检测/边合法性校验）")
+    p.add_argument("--write", action="store_true", help="写入状态库（首跑必带）")
+    p.set_defaults(func=cmd_plan)
+
+    p = sub.add_parser("next", help="就绪计算 + 派发包生成")
+    p.add_argument("--json", help="完整派发包（含提示词）写出到该文件")
+    p.set_defaults(func=cmd_next)
+
+    p = sub.add_parser("update", help="簇相位回写")
+    p.add_argument("--cluster", required=True)
+    p.add_argument("--phase", required=True, choices=CLUSTER_PHASES)
+    p.add_argument("--note", default="")
+    p.set_defaults(func=cmd_update)
+
+    p = sub.add_parser("block", help="登记仲裁挂起（子图锁）")
+    p.add_argument("--target", required=True, help="叶 id 或簇 id")
+    p.add_argument("--ticket", required=True, help="仲裁工单 ID")
+    p.set_defaults(func=cmd_block)
+
+    p = sub.add_parser("unblock", help="解除挂起")
+    p.add_argument("--target", required=True)
+    p.set_defaults(func=cmd_unblock)
+
+    p = sub.add_parser("status", help="总览")
+    p.set_defaults(func=cmd_status)
+
+    args = ap.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

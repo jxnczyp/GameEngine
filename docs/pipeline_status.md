@@ -26,6 +26,8 @@ global_dependency_graph: docs/global_deps.md（镜像；机读唯一事实源 = 
 - 契约隔离：每叶唯一真值 = 该叶冻结详设，线程标注/MemTag/错误码/所有权模型逐叶独立遵循，严禁跨叶混用；冻结契约禁改不变。
 - 验证闸门：每簇完成后主会话编译验证一次（implementer 无 Bash），编译错误打包回传返修；test-writer 按簇生成 Catch2，编译通过后派发；coding-style-linter 改为批次末尾一次跑。
 - 状态记录：编码期本表按簇粒度单行日志，不逐叶长文清账；设计阶段既有记录格式不变。
+- 派发路由（v1.6.1 增补，2026-11-30，机读路由）：每轮派发前主会话执行 `python3 tools/pipeline_runner.py next`，以其输出为派发依据（就绪簇/并行 test-writer 派发包自动生成）；每步完成后 `update` 回写 `docs/pipeline_state.json`；仲裁挂起用 `block`/`unblock` 登记（子图锁语义，替代整表 pipeline_lock 手改）。叶级依赖唯一事实源 = `rules/leaf_graph.yaml`（与 split_L1 同提交同步）。
+- 逐叶并行编码（v1.7 增补，2026-11-30，用户授权）：就绪簇按叶并行派发 implementer（每叶一实例，`pipeline_runner.py next` 自动生成分叶派发包），各实例对上游叶**冻结详设契约**编码、不等上游实现代码（契约冻结保证集成偏差必在簇级编译期暴露，正确性闸门零变更）；整簇编译验证仍为唯一集成闸门，失败置 compile-fail 打包回传。正确性不变项：编译硬闸门/test-writer 逐叶比对/guardian 兜底评审全部维持。
 - 不变项：guardian 兜底评审、waiting-arbitration 挂起等人工、knowledge-archiver 归档、integration-checker 批次集成审计全部维持。
 
 ## 模块清单

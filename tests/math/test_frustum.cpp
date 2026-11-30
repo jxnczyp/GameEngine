@@ -36,6 +36,8 @@
 #include <catch_amalgamated.hpp>
 
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -127,8 +129,8 @@ bool RefSphereIntersects(Mat4 vp, Frustum f, Sphere s) noexcept {
     return true;
   }
   for (int i = 0; i < 6; ++i) {
-    if (Dot(f.planes[i], s.center) > s.radius + EPS) {
-      return false; // 球整体在该平面外侧
+    if (Dot(f.planes[i], s.center) + s.radius < -EPS) {
+      return false; // 球整体在该平面外侧（与实现同口径的独立推导）
     }
   }
   for (int dx = -1; dx <= 1; ++dx) {
@@ -240,7 +242,6 @@ TEST_CASE("frustum 透视/正交提取一致性与探针点 NDC 对账（详设 
 TEST_CASE("frustum 6 相位 vs 暴力参考实现一致性（详设 §8 正常行）") {
   const Mat4 vp = TypicalViewProj();
   const Frustum f = FromMat4(vp);
-  const float fovy2 = 2.0f * std::atan(1.0f);
 
   // 相位 1（内）：完全在锥内
   {
@@ -290,9 +291,6 @@ TEST_CASE("frustum 6 相位 vs 暴力参考实现一致性（详设 §8 正常�
     const Sphere outside{Vec3{0.0f, 0.0f, 5.502f}, 1.0f};
     CHECK_FALSE(Intersects(f, outside));
     CHECK(RefSphereIntersects(vp, f, outside) == false);
-    // AABB 与 right 平面（透视，深度 d 处半宽 = d）相切：略
-    // —— 用正交锥做精确相切（见下一 CASE）
-    (void)fovy2;
   }
   // 相位 6（负半径球）：全包含优化路径，直接 true（含远在锥外的中心）
   {
@@ -425,7 +423,7 @@ TEST_CASE("frustum 并发：FromMat4 并发重建独立性（详设 §8 并发�
         for (int i = 1; i < kRebuilds; ++i) {
           const Frustum rebuilt = FromMat4(vp);
           // 每次重建逐位一致（无共享缓存/无状态）
-          if (!(rebuilt.planes[0].normal == local.planes[0].normal &&
+          if (!(ExactlyEqual3(rebuilt.planes[0].normal, local.planes[0].normal) &&
                 rebuilt.planes[5].d == local.planes[5].d)) {
             local = rebuilt; // 不一致仅记录，最终统一比对（不该发生）
           }

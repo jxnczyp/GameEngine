@@ -37,6 +37,7 @@
 #include <catch_amalgamated.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <thread>
 #include <type_traits>

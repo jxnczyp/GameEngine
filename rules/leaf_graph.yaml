@@ -1,0 +1,164 @@
+# =====================================================================
+# 叶级依赖图（机读唯一事实源·编码期派发路由用）
+# =====================================================================
+# 维护源口径：
+# - leaves 每叶 deps = 该叶**直接依赖**的叶 id（禁止传递展开；与各模块
+#   docs/{module}/split_L1.md §依赖子图 对齐，split_L1 为文档镜像）。
+# - module_edges = rules/engine_rules.yaml dag_edges 的镜像（全局 17+2 模块，
+#   A 的依赖列表 = dag_edges 中 {from: A, to: [...]}；engine_rules.yaml 为
+#   模块级权威，本表须与其同一提交内同步）。
+# - 叶级数据按模块滚动登记：已完成 math 7 叶 + core 10 叶（2026-11-30 种子批）；
+#   后续每完成一个模块的叶级拆分评审，由 guardian 增补一批。
+# - 消费者：tools/pipeline_runner.py（拆簇/就绪计算/派发包生成）。
+# schema_version: 1
+
+schema_version: 1
+
+constraints:
+  max_leaves_per_cluster: 4
+  max_lines_per_cluster: 800
+
+module_edges:
+  core: []
+  math: []
+  profiler: [core]
+  rahi: [core, math, profiler]
+  ecs: [core, math, profiler]
+  asset: [rahi, core, math, profiler]
+  input: [core]
+  renderer: [rahi, asset, ecs, core, math, profiler]
+  physics: [ecs, asset, core, math, profiler]
+  scene: [ecs, asset, core, math, profiler]
+  animation: [core, math, asset, ecs, profiler]
+  audio: [core, asset, profiler]
+  ui: [core, math, asset, ecs, profiler]
+  network: [core, profiler]
+  navigation: [core, math, asset, profiler]
+  localization: [core, asset, profiler]
+  streaming: [core, asset, profiler]
+  app: [editor, renderer, physics, scene, animation, input, audio, ui, network, profiler, asset, ecs, rahi, core, math]
+  editor: [renderer, physics, scene, animation, input, profiler, asset, ecs, core, math]
+
+# ---- 叶子清单（deps 仅直接依赖；est_lines 取自 split_L1 预估业务 C++ 行数）----
+leaves:
+  # ============ math 7 叶（split_L1 §4 拓扑序 numeric→vec→quat→mat→geometry→{frustum,rand}）============
+  - id: math/numeric
+    module: math
+    deps: []
+    est_lines: 110
+    design_doc: docs/math/numeric_detailed_design.md
+    exempt: false
+    notes: 含 M-ARB-5 零依赖计数设施私有头（≈40 行）
+  - id: math/vec
+    module: math
+    deps: [math/numeric]
+    est_lines: 250
+    design_doc: docs/math/vec_detailed_design.md
+    exempt: false
+    notes: Vec2/3/4 布局 v1-frozen（Vec3=12B）
+  - id: math/quat
+    module: math
+    deps: [math/vec, math/numeric]
+    est_lines: 130
+    design_doc: docs/math/quat_detailed_design.md
+    exempt: false
+    notes: 不含 Quat-Mat 转换（归 mat 叶）
+  - id: math/mat
+    module: math
+    deps: [math/vec, math/quat, math/numeric]
+    est_lines: 300
+    design_doc: docs/math/mat_detailed_design.md
+    exempt: false
+    notes: 含 FromQuat/ToQuat
+  - id: math/geometry
+    module: math
+    deps: [math/vec, math/mat, math/numeric]
+    est_lines: 380
+    design_doc: docs/math/geometry_detailed_design.md
+    exempt: false
+    notes: AABB/Sphere/Plane/Ray/RayHit
+  - id: math/frustum
+    module: math
+    deps: [math/geometry, math/vec, math/mat, math/numeric]
+    est_lines: 130
+    design_doc: docs/math/frustum_detailed_design.md
+    exempt: false
+    notes: 禁止被 geometry 反向 include
+  - id: math/rand
+    module: math
+    deps: [math/vec, math/geometry, math/numeric]
+    est_lines: 90
+    design_doc: docs/math/rand_detailed_design.md
+    exempt: false
+    notes: 算法 v1-frozen，零全局 Rand 实例
+  # ============ core 10 叶（split_L1 §3 拓扑序 base_types→memory→{containers,chan}→{eventbus,binser}→platform→{diag,jobs}→runtime）============
+  - id: core/base_types
+    module: core
+    deps: []
+    est_lines: 420
+    design_doc: docs/core/base_types_detailed_design.md
+    exempt: false
+    notes: Handle/Result/MemTag v1.1/Log/断言，Core 内最底层
+  - id: core/memory
+    module: core
+    deps: [core/base_types]
+    est_lines: 470
+    design_doc: docs/core/memory_detailed_design.md
+    exempt: false
+    notes: MEM-R01 new/delete 唯一白名单目录
+  - id: core/containers
+    module: core
+    deps: [core/memory, core/base_types]
+    est_lines: 380
+    design_doc: docs/core/containers_detailed_design.md
+    exempt: false
+    notes: 非并发容器，MPSC/SPSC 归 chan
+  - id: core/chan
+    module: core
+    deps: [core/memory, core/base_types]
+    est_lines: 190
+    design_doc: docs/core/chan_detailed_design.md
+    exempt: false
+    notes: MPSC/SPSC 有界，THR-R03 禁无界
+  - id: core/eventbus
+    module: core
+    deps: [core/chan, core/memory, core/base_types]
+    est_lines: 210
+    design_doc: docs/core/eventbus_detailed_design.md
+    exempt: false
+    notes: 禁依赖 diag（防环）；派发调用点归 runtime
+  - id: core/binser
+    module: core
+    deps: [core/memory, core/containers, core/base_types]
+    est_lines: 160
+    design_doc: docs/core/binser_detailed_design.md
+    exempt: false
+    notes: little-endian 契约，MEM-R08
+  - id: core/platform
+    module: core
+    deps: [core/base_types, core/memory, core/eventbus]
+    est_lines: 440
+    design_doc: docs/core/platform_detailed_design.md
+    exempt: false
+    notes: DEP-R03 平台宏唯一白名单目录
+  - id: core/diag
+    module: core
+    deps: [core/base_types, core/memory, core/platform, core/eventbus]
+    est_lines: 270
+    design_doc: docs/core/diag_detailed_design.md
+    exempt: false
+    notes: diag→eventbus 单向（唯一方向）
+  - id: core/jobs
+    module: core
+    deps: [core/chan, core/memory, core/base_types, core/platform]
+    est_lines: 520
+    design_doc: docs/core/jobs_detailed_design.md
+    exempt: true
+    notes: 拆分豁免（≈520 行，>4% 超限豁免维持）
+  - id: core/runtime
+    module: core
+    deps: [core/base_types, core/memory, core/containers, core/chan, core/eventbus, core/binser, core/platform, core/diag, core/jobs]
+    est_lines: 300
+    design_doc: docs/core/runtime_detailed_design.md
+    exempt: false
+    notes: 编排叶，依赖全部 9 叶，禁反向依赖
