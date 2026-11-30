@@ -7,7 +7,7 @@
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4 `ui: [core, math, asset, ecs, profiler]`（本叶实际使用子集 = Asset + Core + 层内 UI-1；边集合规核对见 §1.3）
 
 **硬红线逐叶合规登记（本叶）**：
-- **硬红线 1**：ImGui 符号零引用（DEP-R07 `allowed_dirs` 不含 `src/ui`，[AUTO] 构建即败兜底）+ Editor 符号零引用（DAG 双向无边）+ 窗口绑定/ImGui 平台后端符号零引用（ED-ARB-4 口径）。本叶合规登记行：**Asset 接缝面零上述符号**（接缝仅通 Asset/Core/UI-1，无 GUI 面）；
+- **硬红线 1**：ImGui 符号零引用（DEP-R07 `allowed_dirs=["src/editor/","src/core/debug/overlay/"]` 不含 `src/ui`，[AUTO] 构建即败兜底）+ Editor 符号零引用（DAG 双向无边）+ 窗口绑定/ImGui 平台后端符号零引用（ED-ARB-4 口径）。本叶合规登记行：**Asset 接缝面零上述符号**（接缝仅通 Asset/Core/UI-1，无 GUI 面）；
 - **硬红线 2**：RenderView/Camera/FrameGraph/DeclareTexture/AddPass/Compile/BindMaterial 符号零引用 + **不登记渲染 Pass** + 纹理上传/GPU 侧一切符号零引用（**解码产物归 Asset Record，UI 零 GPU 面**）+ Scene/Renderer 符号零引用（banned_edges `{from: UI, to: [Scene, Renderer]}` 增补未落 rules——UI-ARB-3 批处理范围附带，**既有工单引用，非新增**）。本叶合规登记行：**本叶只持 Guid/AssetHandle 票据，零 RenderView/纹理上传/GPU 符号**。
 
 ---
@@ -146,7 +146,7 @@ EnsureGraphicLoaded → Asset Load（异步，IO 线程解码，THR-R04：IO 产
 ### 4.4 销毁
 
 ```
-关停序列由 UI-4 驱动（THS-R09 段位）：停产帧 → 最后一次 RunSystems 完成 → 全部布局引用图形
+关停序列由 UI-4 驱动（THR-R09 段位）：停产帧 → 最后一次 RunSystems 完成 → 全部布局引用图形
   逐一 ReleaseGraphic（Unpin + 引用结算，资源销毁权归 Asset evictor——本叶无 Destroy 权）
   → 帧末 ReconcilePinnedLedger 终局对账 → 本叶计数结构随模块析构（零 GPU 资源、零 Job 依赖）
 ```
