@@ -1,12 +1,12 @@
 # Profiler 叶子详设：PF-A 打点宏与裁剪守卫契约（prof_macros_contracts）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
-> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，module-implementer 编码闸门开放
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3 §1.4/§1.5/§2.1/§2.2/§2.6/§2.7 · 拆分：[split_L1.md](split_L1.md) §3 PF-A 行
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4（`profiler: [core]` 全图唯一权威出边）· [rules/engine_rules.yaml](../../rules/engine_rules.yaml)（dag_edges：12 条业务→Profiler 显式允许观测边（Input→Profiler 回填后 13 条，PF-ARB-5 批处理在途；Editor/App 两行顶层消费边不在观测边计数之列）· banned_edges `{from: Profiler, to: "*"}` 通配禁令）
 > 宪法锚点：DEP-R01/R03/R09/R11 · THR-R01/R03 · MEM-R01/R05/R08 · API-R01/R02/R04 · MemTag v1.2（**Tag=Profiler，PF-ARB-1 方案 A 落定**——本叶零分配面，记账空转）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈230 行（**≤500 达标，零豁免**）
-> 已内化决议：**PF-ARB-1=A**（MemTag=Profiler）/ **PF-ARB-2=B**（专属采样线程 [Profiler]，宪法 v1.5 THR-R06 allowed_dirs 增补 `src/profiler/`，04 §2.1 增角色——本叶零线程符号）/ **PF-ARB-9=②**（导出落盘经 Core §2.9 统一 IO 投递通道，Core 侧已同批回填、编码就绪——本叶零落盘符号）；PF-ARB-3（裁剪态机读口径）为在档待确认项，本档引用不预设结论（PF-ARB-lessons 教训②）
+> 已内化决议：**PF-ARB-1=A**（MemTag=Profiler）/ **PF-ARB-2=B**（专属采样线程 [Profiler]，宪法 v1.5 THR-R06 allowed_dirs 增补 `src/profiler/`，04 §2.1 增角色——本叶零线程符号）/ **PF-ARB-9=②**（导出落盘经 Core §2.9 统一 IO 投递通道，Core 侧已同批回填、编码就绪——本叶零落盘符号）；PF-ARB-3 / PFA-T3 已裁定 1A
 > Core §1.1 CPU 打点划界承接：详设 §1.4 前置项已落档——Zone 原语设施归 Core §2.10（业务→Core 边承载）、业务打点调用归属业务→Profiler 观测边、聚合/统计/导出归 Profiler；本叶即"业务打点调用的唯一宏承载面"，三态① 双通道并存口径在本叶展开。
 
 ---
@@ -15,7 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
-| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，编码闸门开放 |
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 
 ---
@@ -56,7 +56,7 @@ Profiler 全部跨模块调用点的 **v1-frozen 契约承载面**（split_L1 �
 
 | 硬红线 | 本叶合规行 |
 |---|---|
-| ① 编译期整体裁剪（PROF_GUARDED/PROF_GUARDED_EXPR v1-frozen 全 API 覆盖） | 本叶即裁剪安全形态唯一实现面：三态宏 ③ 裁剪态仅落 Core §2.10 原语符号；守卫宏裁剪态空展开/替身值。**核查单位 = 调用点个体而非宏种类**（PF-ARB-lessons 教训①）：全部跨模块调用点逐一登记裁剪态形态——PROF_ZONE/PROF_COUNTER/PROF_FRAME_MARK（§2.1 三态）+ RegisterZone（§2.3 行）/Init/Shutdown/SetEnabled/IsEnabled/BeginFrameSample/EndFrameSample（§2.3 守卫接缝行，替身见各行）/Query*（§2.4 类型替身行）/ExportProfile（§2.4 Result 替身行）——无一遗漏；宏头保留下业务→Profiler include 边仍为合法显式允许边，DEP-R01 无豁免口径。三态③ 与"全空展开"备选的联动留档 = PF-ARB-3 候选面（详设 §2.2 注），本档不预设裁决结论 |
+| ① 编译期整体裁剪（PROF_GUARDED/PROF_GUARDED_EXPR v1-frozen 全 API 覆盖） | 本叶即裁剪安全形态唯一实现面：三态宏 ③ 裁剪态仅落 Core §2.10 原语符号；守卫宏裁剪态空展开/替身值。**核查单位 = 调用点个体而非宏种类**（PF-ARB-lessons 教训①）：全部跨模块调用点逐一登记裁剪态形态——PROF_ZONE/PROF_COUNTER/PROF_FRAME_MARK（§2.1 三态）+ RegisterZone（§2.3 行）/Init/Shutdown/SetEnabled/IsEnabled/BeginFrameSample/EndFrameSample（§2.3 守卫接缝行，替身见各行）/Query*（§2.4 类型替身行）/ExportProfile（§2.4 Result 替身行）——无一遗漏；宏头保留下业务→Profiler include 边仍为合法显式允许边，DEP-R01 无豁免口径。三态③ 按 PF-ARB-3 方案 1A 生效。 |
 | ② 关断态 <5ns 单原子读门控 | 门控字读点 = 三态② 展开最前置：1 原子读 + 1 分支（<5ns 全宏展开全程，含 Core §2.10 原语调用点一并跳过），零堆分配/零 syscall/零锁；R2 P2-2 落定口径（弃"≤Σ原语开销 <100ns"备选）；门控字独立 cache line 对齐（防与观测边多线程写侧伪共享，PFA-T1 权衡点）；写点唯一 = PF-E SetEnabled |
 | ③ 零反向 require（DEP-R01 兜底） | 本叶零业务模块符号引用；include 图断言出边仅 Profiler→Core 一条（机读 = banned_edges `Profiler→*` 通配禁令 + dag_edges `{from: Profiler, to: [Core]}`）；裁剪与否均成立（裁剪态宏头保留、仅落 Core 原语符号，业务→Profiler 边合法性不受裁剪影响） |
 
@@ -113,7 +113,7 @@ fn RegisterZone(name: string_view) -> ZoneId   // THR-R01: [Game]（业务模块
                                                //  进程期稳定不回收（非 Handle<T>，无代际需求）；
                                                //  裁剪态调用形态：PROF_GUARDED_EXPR(
                                                //  RegisterZone(name), ZoneId{0})——替身 0 为
-                                               //  无效 id，裁剪态打点宏同空展开，无悬空 id 产生
+                                               //  无效 id，裁剪态 Core 打点使用静态调用点名称
 
 // ── 门控字接缝（internal；本叶唯一可变状态）──
 fn GateEnabledRead() -> bool      // THR-R01: [Any]；1 原子读；仅由三态②宏展开最前置与
@@ -161,7 +161,7 @@ GateWord { atomic<bool> enabled }         // 本叶唯一可变状态；独立 c
 | 失败场景 | 处理 | 降级/隔离 |
 |---|---|---|
 | RegisterZone 转发失败（PF-C 注册表满） | 映射 0x0010_0003 返回调用方 | 已登记 ZoneId 全部不受影响；不崩溃 |
-| 裁剪态业务调用点使用替身 ZoneId{0} 继续打点 | 打点宏同空展开（③ 无聚合内联路径），无效 id 无消费面 | 无悬空 id 产生（详设 §2.2 替身口径） |
+| 裁剪态业务调用点使用替身 ZoneId{0} 继续打点 | 仅执行 Core 打点，Zone 和计数器名称由调用点实参字符串化提供，帧标记用固定名称 | 无悬空 id 产生（详设 §2.2 替身口径） |
 | 运行关断态下 Core 打点缓冲空段（崩溃报告尾部依赖） | 本叶三态② 声明承载：消费侧按空段渲染，无缓冲回填/旁路喂入 | 口径知会 Core = PF-ARB-7③；开启态恢复即恢复正常尾部 |
 | 守卫宏替身值导致调用点分支结构变化 | PROF_GUARDED_EXPR 替身表达式保证赋值/分支结构合法编译（IsEnabled 替身 false 案例——详设 §8 合规用例） | 编译期验证，无运行时路径 |
 | 门控字读/写并发撕裂 | 原子 bool（THR-R03），零撕裂结构保证 | — |
@@ -210,4 +210,4 @@ GateWord { atomic<bool> enabled }         // 本叶唯一可变状态；独立 c
 |---|---|---|---|---|
 | PFA-T1 | 门控字布局：独立 cache line 对齐原子 bool（当前设计）vs 与其他模块级控制位合包一个 cache line | A=独立行（读路径最热、结构性防伪共享，代价 1 条 cache line 浪费）；B=合包（省空间，但观测边高频写侧可能引发伪共享拖慢门控读——与 <5ns 预算冲突风险） | §6 关断态 <5ns 微基准、观测边多线程打点路径 | 倾向 A（<5ns 为人工硬约束②，隔离优先于空间；B 留作内存审计告警时复评项） |
 | PFA-T2 | 守卫宏替身表达式承载形态：直接替身表达式（当前设计）vs 统一替身常量封装层 | A=直接替身（展开透明、§8 裁剪用例直查调用点）；B=封装层（替身单点维护，但引入间接层、符号扫描口径复杂化） | 裁剪态调用点编译、§8 裁剪用例、PF-ARB-3 机读断言扫描面 | 倾向 A（透明性优先，扫描口径唯一化） |
-| PFA-T3 | 三态③ 裁剪态展开口径（仅落 Core 原语 vs 全空展开备选）——**触及 v1-frozen 宏语义面，不预设结论** | 在档 = PF-ARB-3 候选面（详设 §2.2 注 + §9 PF-ARB-3 行）：默认表述 = 仅落 Core 原语符号；备选 = 全空展开（守卫宏两套口径天然兼容，仅改 ③ 展开描述） | 三态③ 展开语义（v1-frozen）、PF-ARB-3 机读断言、业务→Core 边合法性 | **不预设**（PF-ARB-3 为机读面确认项，登记待 guardian/仲裁确认；PF-ARB-lessons 教训②口径——未放行不写入默认采纳） |
+| PFA-T3 | 三态③ 裁剪态展开语义 | PF-ARB-3 | v1-frozen 宏与机读校验 | **已裁定 1A**。仅 Core 原语，未剥离链接产物中 Profiler 实现定义和引用均为零。 |

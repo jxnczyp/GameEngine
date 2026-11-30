@@ -73,6 +73,8 @@ global_dependency_graph: docs/global_deps.md（镜像；机读唯一事实源 = 
 | 仲裁工单 B | streaming | B（ST-D-R2）已裁定方案 A，Asset 自决分块，Streaming 统一调用 LoadErased。归档 MODULE3-LEAF-REVIEW.md §9 | 仲裁前置已解除，待冻结落卷 |
 | 仲裁工单 C | localization | C（LC2-R-4）已裁定方案 B，Failed 为终态，联动 LC3-R-2=A 退出轮询。归档 MODULE3-LEAF-REVIEW.md §9 | 仲裁前置已解除，待冻结落卷 |
 
+| Profiler 裁剪与关停（1A / 2B / 3A / 4A） | Profiler / App / Core / Renderer / RAHI | 已裁决并回填设计与机读规则。见 09 裁决记录及宪法 v1.7 | 实现验收见各叶详设 |
+
 ## 叶子子模块跟踪表（模块拆分后自动追加）
 > 格式：父模块名 | 叶子模块名 | 状态 | 设计文档路径 | 仲裁ID
 | 父模块 | 叶子模块 | 状态 | 设计文档路径 | 仲裁ID |
@@ -100,7 +102,7 @@ global_dependency_graph: docs/global_deps.md（镜像；机读唯一事实源 = 
 | input | device_manager/event_publisher/input_runtime/input_types/snapshot_aggregator/translator（6 叶） | designing(评审通过) | docs/input/{同名}_detailed_design.md | BP-1~BP-4 批处理已回填闭合；guardian 评审通过（2026-11-29，归档 MODULE1-LEAF-RELEASE.md）；52 叶冻结落卷成员：全量 6 叶冻结，编码闸门开放（2026-11-29） |
 | audio | audio_contracts/channels_voicepool/clip_lifecycle/mixer_core/mixer_runtime/module_lifecycle/play_control（7 叶） | designing(评审通过) | docs/audio/{同名}_detailed_design.md | BP-1~BP-4 批处理已回填闭合；guardian 评审通过（2026-11-29，归档 MODULE1-LEAF-RELEASE.md）；52 叶冻结落卷成员：全量 7 叶冻结，编码闸门开放（2026-11-29） |
 | ui | graphic_lifecycle/layout_system/module_lifecycle/ui_primitives（4 叶） | designing(评审通过) | docs/ui/{同名}_detailed_design.md | P2-1/P2-2/P2-3/P3-1 批处理已回填闭合；guardian 评审通过（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）；52 叶冻结落卷成员：全量 4 叶冻结，编码闸门开放（2026-11-29） |
-| profiler | aggregation_snapshot/collection/export_chain/prof_macros_contracts/query_budget/sampling_thread_lifecycle（6 叶） | designing(评审通过) | docs/profiler/{同名}_detailed_design.md | P2-1/P2-2/P2-3/P3-1 批处理已回填闭合；PFF-T1 批处理对账闭合；PFA-T3 维持 PF-ARB-3 在档 waiting；guardian 评审通过（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）；52 叶冻结落卷成员：全量 6 叶冻结，编码闸门开放（2026-11-29） |
+| profiler | aggregation_snapshot/collection/export_chain/prof_macros_contracts/query_budget/sampling_thread_lifecycle（6 叶） | designing(评审通过) | docs/profiler/{同名}_detailed_design.md | P2-1/P2-2/P2-3/P3-1 批处理已回填闭合；PFF-T1 批处理对账闭合；PFA-T3 / PF-ARB-3 已裁定 1A；guardian 叶子原评审通过（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）；52 叶冻结落卷成员：全量 6 叶冻结，编码闸门开放（2026-11-29） |
 | network | io_worker/message_plane/module_lifecycle/reliability_layer/session_manager/transport_backends/transport_contracts/wire_codec（8 叶） | designing(评审通过) | docs/network/{同名}_detailed_design.md | P2-1/P2-2/P2-3/P3-1 批处理已回填闭合；NW-T6/T7 叶期复核通道；guardian 评审通过（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）；52 叶冻结落卷成员：全量 8 叶冻结，编码闸门开放（2026-11-29） |
 | navigation | build_scheduler/module_lifecycle/nav_contract/navmesh_store/path_query/poly_mesh_builder/voxelizer（7 叶） | designing(评审通过) | docs/navigation/{同名}_detailed_design.md | ST-RE-R1 勘误+撞号回填合并执行单（NV-ARB-6∪LC-ARB-6∪ST-ARB-5）已闭合；A（NV-QRY-1 ∪ LC5-R-1）已裁定方案 A，FindPath/GetText 维持 [Game]；guardian 评审通过（2026-11-29，归档 MODULE3-LEAF-REVIEW.md）；6/7 冻结（path_query 挂起·工单 A，2026-11-29） |
 | localization | loc_assembly/loc_contract/loc_query/loc_store/module_lifecycle/switch_engine（6 叶） | designing(评审通过) | docs/localization/{loc_*｜module_lifecycle｜switch_engine}_detailed_design.md | A（NV-QRY-1 ∪ LC5-R-1）已裁定方案 A，FindPath/GetText 维持 [Game]；C（LC2-R-4）已裁定方案 B，Failed 为终态，联动 LC3-R-2=A 退出轮询；guardian 评审通过（2026-11-29，归档 MODULE3-LEAF-REVIEW.md）；3/6 冻结（loc_query/loc_store/loc_assembly 挂起·工单 A/C，2026-11-29） |

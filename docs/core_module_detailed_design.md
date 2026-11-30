@@ -272,12 +272,17 @@ fn IoSubmitWrite(path, span<const u8>) -> Result<IoSubmitToken>  // [Any]；通�
 fn IoSubmitPoll(IoSubmitToken) -> ErrorCode      // [Any]；有界轮询完成态（Pending/Done/Err——错误码透传）；
                                                  //  无完成回调派发面（对齐 Job"无完成回调"契约决策，
                                                  //  调用方经轮询感知，THR-R08 有界）
+PF-F（4A）回执契约：Pending 包含取消请求已发出但执行尚未停止的状态。
+Done 或终态 Err 只在对应票据的后台访问已结束时发布，包括文件提交或撤销清理。
+已接单票据须保持可轮询至消费侧确认终态。未获票据的投递失败不产生后台工作。
 边界：仅提供"投递 + 后台执行 + 有界完成感知"通用设施，不做任何业务格式/打包/压缩策略；
 典型消费 = Profiler 导出组装后经该通道落盘（Profiler 导出面零自有落盘线程，PF-2B 白名单口径不变）
 
 fn LoadDynamicLibrary(path) -> Result<LibHandle>  // [Game]；插件装配用（App 依赖）
 type Paths { fn EngineRoot(); fn AssetsRoot(); fn UserdataRoot(); fn CacheRoot() }  // [Any]
 ```
+
+关停监督及进程终止原语由 [Core platform §2.1](core/platform_detailed_design.md) 定义。平台持有的监督线程在普通 Core 运行态关停后继续有效，由 App 在最后一个关停步骤完成后停用并 join。
 
 ### 2.10 CPU 打点 — v1-frozen
 

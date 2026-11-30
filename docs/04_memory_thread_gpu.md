@@ -55,6 +55,8 @@ ProfilerSamplerThread   ── Profiler 自建：采样/聚合专属线程 [Prof
 - **创建权 = 模块自建**（v1.5 登记白名单：宪法 THR-R06 v1.5 allowed_dirs 增补 `src/audio/`、`src/network/`、`src/profiler/` 三目录；登记性质为 C-ARB-6 资源模块先例的扩展，白名单封闭、逐条登记、不得泛化；白名单外模块仍一律禁自建）；
 - **关停序归 lifecycle 模块关停段联动**：三线程不得偏离 THR-R09 顺序自毁，各自线程的停止/排空/join 步骤编入 lifecycle 模块关停段对应模块的关停小节（Audio 混音线程排空 → Network 收发线程断链排空 → Profiler 采样线程停采落盘，均置于「撤销 Job」之前的各自模块关停段）。
 
+**v1.7 关停监督**。Core 平台层在既有 `src/core/platform/` 白名单内持有关停 watchdog，APP-3 控制关停步骤和预算。该执行上下文独立于 [Game]、Job 池及被监督模块，超时时直接执行平台进程终止。详见 [App 关停状态机](app/assembler_detailed_design.md)。
+
 ### 2.2 帧流水线（静态时序，M3 后）
 
 ```

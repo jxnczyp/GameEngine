@@ -1,5 +1,7 @@
 # PF-ARB 放行工单归档（PF-ARB-3 / PF-ARB-8）
 
+> 后续裁决（2026-11-29）：PF-ARB-3 / PFA-T3 已按 1A 落定，详见 [09 裁决记录](../09_arbitration_decisions.md)。
+
 > 归档性质：**对标放行归档**（非人工仲裁）。profiler 顶层详设（docs/profiler_module_detailed_design.md，v1.2）经 engine-architecture-guardian R1 评审【驳回】（P1×2）→ R2 修订 → R2 复审【驳回】（新发现 P1-3/P2-6）→ R3 修订 → R3 复审【通过】后，§9 工单中的设计权衡/口径确认条目在本文件逐条登记放行结论：2 条均为 **① 放行**。
 >
 > **流程降级记档**：ue-arch-reference 代理不可用，UE 对标环节由 guardian UE 参照判定承担（UE COMPILE_WITH 裁剪先例 / LLM_SCOPE 双通道 / Insights 离线导出对标兼容；2026-11-28）。对标冲突兜底路径维持 waiting-arbitration 口径不变。

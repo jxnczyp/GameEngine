@@ -1,5 +1,7 @@
 # MODULE2-LEAF-RELEASE · 新模块第二批叶子评审放行归档（ui 4 + profiler 6 + network 8 = 18 叶全通过）
 
+> 后续裁决（2026-11-29）：PFA-T3 / PF-ARB-3 已按 1A 关闭。本文件保留当时的叶级评审结论，生效口径见 [09 裁决记录](../09_arbitration_decisions.md)。
+
 > 归档性质：叶子评审放行归档（非人工仲裁）。本文件仅为归档，不改 ARCHITECTURE.md 与业务设计文档（由人或对应设计 Agent 修改）。
 > 结论来源：engine-architecture-guardian 叶子评审（2026-11-29），本文件按评审结论照实转录，不做二次判断。
 > 工单原文载体：各叶详设 §9（docs/ui/*、docs/profiler/*、docs/network/* 共 18 份叶子详设），放行结论不回写设计文档（回填归 module-designer）。

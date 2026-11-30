@@ -1,7 +1,7 @@
 # Profiler 叶子详设：PF-E 采样线程与模块生命周期（sampling_thread_lifecycle）
 
 > 文档版本：v1.1（2026-11-29 架构收口修订批：§1.2/§4.4/§5 关停段线程退出证明口径修订——join 成功为唯一证明，join/导出收口超时 → 进程级终止兜底 ProcessTerminate(3)（App §4.5）；**用户直接授权修订批，待 guardian 事后复核**；v1.0 = 2026-11-29 module-designer 首版）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
-> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，module-implementer 编码闸门开放
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3 §2.1 全部/§4.1/§4.2（帧界通知/移交与采样线程驱动段）/§4.4（THR-R09 Profiler 段展开）/§5（采样线程异常退出行）/§6（聚合预算行与 [Game] 帧末微秒级口径）· 拆分：[split_L1.md](split_L1.md) §3 PF-E 行
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4（`profiler: [core]` 唯一权威出边）· [rules/engine_rules.yaml](../../rules/engine_rules.yaml)（**THR-R06 allowed_dirs 含 `src/profiler/`——ProfilerSamplerThread 专属采样线程（工单 PF-2B，PF-ARB-2 路线 B）**；banned_edges `Profiler→*`；THR-R09 v1.5 注记：ProfilerSampler 停止/排空/join 编入 lifecycle 模块关停段联动，04 §2.1）
 > 宪法锚点：DEP-R01/R03/R11 · THR-R01/R03/R06/R08/R09 · MEM-R01/R05 · API-R01/R02/R04 · MemTag v1.2（**Tag=Profiler，PF-ARB-1 方案 A 落定**——本叶 = 预分配编排点 + 核账执行点）
@@ -15,7 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
-| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，编码闸门开放 |
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 
 ---
@@ -33,7 +33,7 @@
   - **Init 会话实现**（PROF_GUARDED_EXPR 守卫形态落名；前置序位 = Core::Init 之后、各业务模块 Init 之前——RegisterZone 前置依赖，装配位回填 = PF-ARB-4 文档工单；Init 期一次性预分配编排：调 PF-B CollectPrealloc / PF-C AggPrealloc，总量默认 ≤4MB，**记账 Tag=Profiler（PF-ARB-1 方案 A 执行点）**；预算表登记转交 PF-D；默认进入关断态（enabledOnStart 默认 false））；预算 <10ms（纯预分配，无 IO 无依赖加载——详设 §4.1）；
   - **SetEnabled/IsEnabled 会话实现**（原子翻转 PF-A 门控字 GateFlip；SetEnabled(true) 重启聚合无状态重建）；
   - **BeginFrameSample/EndFrameSample 帧界实现**（[Game] 侧仅帧界通知与移交——微秒级；移交/消费节拍对齐策略 internal——PFE-T2 权衡点；EndFrameSample 内隐式 PROF_FRAME_MARK）；
-  - **Shutdown 与 THR-R09 序列**（停产帧最后帧界通知 → 采样线程完成最后一次交换点后 join 有界超时 THR-R08（**join 成功返回 = 线程退出唯一证明**；超时未确认退出 → Fatal 日志 + 本段失败上报编排面 → 进程级终止兜底 ProcessTerminate(3)（App §4.5，2026-11-29 收口修订——不再继续触碰收集结构/执行残留自检））→ 等待飞行中导出全链收口（有界超时，超时按 Core §4.3 撤销口径强制 Cancelled + Fatal 日志，**收口未确认同样转进程级终止兜底——后续收集结构释放与导出投递段构成竞态**）→ autoExportOnShutdown 则调 PF-F 最终导出（失败 Error 日志不阻塞退出）→ 收集结构残留自检（槽位/缓冲/快照槽池统计——PF-B CollectResidueStats + PF-C AggResidueStats 供数，**MemTag Tag=Profiler 核账执行点**，非零残留 = Error 日志）；仅占用 THR-R09"排空队列"与"销毁前统计"两位，不改变全局关停顺序）；
+  - **Shutdown 与 THR-R09 序列**。按 §4.4 先确认现有及最终导出收口，再有界 join 采样线程并释放收集结构。
   - **采样线程异常退出检出**（原子存活标志 + 有界 join 回收 → 帧统计冻结于最后快照 + Fatal 日志，模块进入不可用态（Err 上报，App 裁量重启装配）；不进程级 panic——详设 §5 同构口径）。
 - **不做**：聚合/快照数据逻辑本体（归 PF-C，本叶只驱动）、打点记录写入（归 PF-B）、Query 门面（归 PF-D）、导出组装与投递实现（归 PF-F，本叶只编排触发）、业务打点语义（零感知）、除采样线程外任何线程创建（结构性禁令——全模块唯一线程面）、预算阈值来源读取（engine_rules.yaml 派生归 App 装配层）。
 
@@ -187,18 +187,10 @@ App（装配）→ PROF_GUARDED_EXPR(Profiler::Init(cfg), Result<void>{})   // A
 ### 4.4 关停（THR-R09 的 Profiler 段展开——PF-ARB-2 方案 B 关停序联动落定）
 
 ```
-停产帧 → 最后一次 EndFrameSample 帧界通知发出
-→ [Profiler] 采样线程完成最后一次交换点聚合后关停（join 有界超时，THR-R08；
-  **join 成功返回 = 线程退出唯一证明**；超时未确认退出 → Fatal 日志 + 本段失败上报
-  → 进程级终止兜底 ProcessTerminate(3)（App §4.5，2026-11-29 收口修订——本序不再
-  继续，收集结构/快照槽池全部交 OS 回收）；
-  关停序联动 = PF-ARB-2 方案 B 落定项，采样线程关停序归模块 lifecycle = 本叶）
-→ 等待飞行中导出全链收口（采样线程组装 + 统一 IO 投递通道回执两段，单飞行约束覆盖
-  全链；有界超时，超时按 Core §4.3 撤销口径强制 Cancelled + Fatal 日志，**收口未
-  确认同样转进程级终止兜底**；投递段执行归通道载体——中断处理按通道语义执行，
-  不残留半写文件）
-→ autoExportOnShutdown 则执行最终导出（调 PF-F 最终导出执行体——同走两段链：
-  ① 采样线程组装，② 经 Core 统一 IO 投递通道投递落盘；失败 = Error 日志，不阻塞退出）
+停产帧 → 最后一次 EndFrameSample 帧界通知 → 拒收外部导出
+→ [Profiler] 完成最后一次交换点聚合并收口当前导出（PF-F §4）
+→ autoExportOnShutdown 开启时由 [Profiler] 执行一次最终导出，确认其组装结束和 IO 终态
+→ [Game] 停止并有界 join 采样线程（线程退出证明）
 → 收集结构释放自检：CollectResidueStats（PF-B）+ AggResidueStats（PF-C）
   → **MemTag Tag=Profiler 核账执行点**：PreallocLedger 对账，非零残留 = Error 日志
   （同 Core §4.3 分配器自检口径）
@@ -216,7 +208,7 @@ App（装配）→ PROF_GUARDED_EXPR(Profiler::Init(cfg), Result<void>{})   // A
 | [Profiler] 采样线程异常退出（极端） | 原子存活标志检出（SamplerThreadHealthProbe）+ 有界 join 回收（不依赖 join 阻塞检出）→ 帧统计冻结于最后快照 + Fatal 日志 | 查询面返回最后有效快照（引用计数持权面）；模块进入不可用态（Err 上报，App 裁量重启装配）；不进程级 panic（详设 §5） |
 | Init 失败（预分配 OOM / 线程启动失败） | Result 错误返回（Core 通用段/0x0010 通用映射）；已分配面按序回收（自检台账核对零残留） | App 裁量降级装配（无 Profiler 继续启动——观测能力整体不可用，非引擎致命） |
 | SetEnabled(true) 重启后状态 | 无状态重建（关断期收集零输入，重启即从下一交换点恢复） | 无残留口径 |
-| 关停期导出全链超时 | 有界超时 → 全链收口取消（超时强制 Cancelled + Fatal 日志；投递段中止按 Core 统一 IO 投递通道载体语义执行，不残留半写文件） | **收口未确认 = 本段失败 → 进程级终止兜底（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订，取代"关停继续"表述：收集结构释放自检与未收口投递段构成竞态）** |
+| 关停期导出全链超时 | 组装或已接单 IO 票据未确认结束时上报关停失败（PF-F 方案 4A） | App 按 §4.5 终止进程，跳过资源释放 |
 | autoExportOnShutdown 最终导出失败 | Error 日志，不阻塞退出 | 无半写残留（通道侧原子写语义，PF-9 口径） |
 | 关停期残留非零（槽位/缓冲/快照槽池） | CollectResidueStats/AggResidueStats 对账 → 非零 = Error 日志（MemTag Tag=Profiler 核账执行点） | 泄漏信号上报，不阻塞退出 |
 | 帧界通知丢失（App 未调用 EndFrameSample） | 移交节拍策略兜底（连续 N 帧未通知 → 采样线程跳过等待，idle 口径 internal） | 无帧丢失放大（§8 连续 N 帧序号守恒用例） |
@@ -252,7 +244,7 @@ App（装配）→ PROF_GUARDED_EXPR(Profiler::Init(cfg), Result<void>{})   // A
 |---|---|
 | 正常 | Init 全链（序位/预分配/预算转交/关断态默认——详设 §4.1 逐项）；BeginFrameSample/EndFrameSample 帧界对账（与 Core BeginFrame/EndFrame 序位，PF-ARB-4 口径）；[Game] 帧界通知 → [Profiler] 采样线程交换点对账（聚合执行面 = 采样线程验证）；SetEnabled 翻转 → GateFlip → 宏展开行为即时翻转；连续 N 帧快照序号守恒（交接无帧丢失） |
 | 边界 | enabledOnStart = true 启动即开启；historyFrames/threadSlotCapacity 极限配置下预分配台账对账；预分配总量 ≤4MB 分解核对（PF-B/PF-C 分项）；Init <10ms 预算验证；autoExportOnShutdown = true 关停最终导出执行 |
-| 异常 | **[Profiler] 采样线程异常退出检出路径（存活标志 + 帧统计冻结于最后快照——NW 同构口径，不依赖 join 阻塞检出）**；关停期导出全链超时取消链（THR-R09 序列不偏离——强制 Cancelled + Fatal 日志）；autoExport 失败 Error 日志不阻塞退出；关停残留非零 Error 日志（核账执行点）；Init OOM/线程启动失败回收路径；帧界通知丢失 N 帧兜底 |
+| 异常 | **[Profiler] 采样线程异常退出检出路径（存活标志 + 帧统计冻结于最后快照——NW 同构口径，不依赖 join 阻塞检出）**；关停导出 Pending 或组装未结束须上报失败，已确认 IO 终态后才允许 join 并释放；autoExport 失败 Error 日志不阻塞退出；关停残留非零 Error 日志（核账执行点）；Init OOM/线程启动失败回收路径；帧界通知丢失 N 帧兜底 |
 | 并发 | SetEnabled（[Any]）与打点宏展开（[Any] 门控读）并发一致性；SetEnabled 与 GateFlip（[Game] 写点）单写者验证；EndFrameSample（[Game]）与采样线程聚合交接无竞态（TSAN 干净）；IsEnabled 与 SetEnabled 并发（原子读语义） |
 | 裁剪 | **除 [Profiler] 采样线程外 std::thread 零引用**（PF-ARB-2 方案 B——采样线程创建权 = 宪法 v1.5 白名单、THR-R06 allowed_dirs 含 src/profiler/ 机读核对）；Init/Shutdown/SetEnabled/IsEnabled/BeginFrameSample/EndFrameSample 裁剪态零符号残留（PROF_GUARDED/PROF_GUARDED_EXPR 空展开/替身 false——教训① 逐调用点核查）；裁剪构建本流程整体不存在（零符号） |
 | 性能 | [Game] 帧界移交微基准（微秒级）；聚合 ≤0.1ms @满容量（采样线程口径，进 M7 回归基准）；关断态 <5ns 门控微基准联动（PF-A 承载、本叶翻转面验证） |

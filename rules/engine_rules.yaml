@@ -66,6 +66,15 @@ build_profiles:
     excluded_modules: [Editor]
     note: 裁剪构建须在无 Editor/ImGui 对象代码条件下完成 App 链接与启动（M6 首次集成验证项）
 
+build_artifact_checks:
+  - what: profiler_trimmed_symbols
+    check_type: symbol_scan
+    decision: PF-ARB-3
+    when: {profiler: excluded}
+    input: unstripped_link_products
+    forbid: Profiler implementation definitions and references
+    allow: Core Zone definitions and references
+
 banned_edges:
   # 任何未在 dag_edges 中出现的边都是违规；以下为显式强调的典型反向边
   - {from: Core, to: "*",     rule: DEP-R01}
@@ -273,7 +282,7 @@ thread_rules:
     note: Jolt JobSystem 内部线程池以单条目登记（登记主体="JobSystem 内部线程池"，非逐线程登记；UE Chaos TaskGraph 公共池同构；来源 LEAF-BATCH2-RELEASE ⑫，2026-11-28）
   - rule_id: THR-R08
     enforcement: ARB
-    evidence_hints: 无超时 Wait 的评审检查
+    evidence_hints: 检查无超时 Wait；关停步骤共享 5 秒单调时钟截止时间，由 Core 平台独立 watchdog 监督并在到期时执行 ProcessTerminate(3)
 
 # ============ GPU 同步规则（GPU）============
 gpu_rules:
@@ -386,7 +395,7 @@ arb_rules:
   - {rule_id: THR-R04, evidence_hints: IO 线程回调中 ECS/Renderer 符号扫描}
   - {rule_id: THR-R05, evidence_hints: 渲染线程对 ECS 的可变访问扫描（应恒为空）}
   - {rule_id: THR-R07, evidence_hints: 物理回调内直接 ECS 写入扫描}
-  - {rule_id: THR-R09, evidence_hints: 关停顺序集中审查（App 层唯一关停路径；v1.4 注记：渲染段含 swapchain 销毁后池化目标释放段序，lifecycle §4；v1.5 注记：AudioMixer/NetworkIO/ProfilerSampler 三模块自建线程的停止/排空/join 编入 lifecycle 模块关停段联动，04 §2.1；v1.6 注记 2026-11-29 架构收口修订：各模块关停段执行四段状态机（停止接收新工作→发出取消→等待退出确认→释放资源），join 成功/收口原语成功 = 线程退出唯一证明——detach/取消标志/Dropped 状态/Fatal 日志均非退出证明；任一段等待超时未确认退出 → 进程级终止兜底 ProcessTerminate(3)，不跳过继续析构；预关停段 P（Asset GPU 资产退役编排）编入 App 关停全序，App §4.3/§4.5）}
+  - {rule_id: THR-R09, evidence_hints: 关停顺序集中审查（App 层唯一关停路径；v1.4 注记：渲染段含 swapchain 销毁后池化目标释放段序，lifecycle §4；v1.5 注记：AudioMixer/NetworkIO/ProfilerSampler 三模块自建线程的停止/排空/join 编入 lifecycle 模块关停段联动，04 §2.1；v1.6 注记 2026-11-29 架构收口修订：各模块关停段执行四段状态机（停止接收新工作→发出取消→等待退出确认→释放资源），join 成功/收口原语成功 = 线程退出唯一证明——detach/取消标志/Dropped 状态/Fatal 日志均非退出证明；任一段等待超时未确认退出 → 进程级终止兜底 ProcessTerminate(3)，不跳过继续析构；预关停段 P（Asset GPU 资产退役编排）编入 App 关停全序，App §4.3/§4.5；v1.7：独立 watchdog 到期直接终止，GPU 完成未知时停止销毁，纯账本残留可告警继续）}
 
 # ============ 豁免登记（EXEMPT）============
 # 豁免必须登记 here + 理由 + 过期里程碑；过期后校验 Agent 自动重新报警
@@ -441,6 +450,13 @@ module_work_orders:
   navigation: []   # status: outline-pending
   localization: [] # status: outline-pending
   streaming: []    # status: outline-pending
+
+arbitration_decisions:
+  PF-ARB-3: {related: PFA-T3, status: decided, option: 1A, date: "2026-11-29", decision: core_zone_only}
+  APP3-T5: {status: decided, option: 2B, date: "2026-11-29", decision: independent_shutdown_watchdog}
+  P2-4: {status: decided, option: 3A, date: "2026-11-29", decision: require_gpu_completion_before_destroy}
+  PF-F: {status: decided, option: 4A, date: "2026-11-29", decision: require_assembly_end_and_terminal_io_receipt}
+
 abi_pending_freeze:
   - {what: Core Event 签名, pending_on: [C-ARB-5, C-ARB-6]}
   - {what: Editor EditorInit, pending_on: [ED-ARB-4]}

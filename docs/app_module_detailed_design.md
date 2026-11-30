@@ -131,7 +131,7 @@ Fatal 崩溃路径：不经 App（Core CrashReporter → abort，无 ExitCode �
 | 阶段 4 失败（Editor） | 编辑器禁用，游戏照常运行（DED 裁剪路径验证点） | 软降级 |
 | 游戏插件加载失败 | ExitCode=3（开发期）/ 退出 + 错误屏（发布期） | — |
 | 平台生命周期异常（后台被杀） | 无法拦截（OS 行为）；恢复路径 = 冷启动 + 存档（游戏层） | 文档化 |
-| 关停阶段超时（模块 Shutdown 卡死） | 每段有界等待（5s，四段状态机）→ 超时未确认退出 → **进程级终止兜底**（Fatal 日志 → ProcessTerminate(3)，不跳过继续析构——APP-3 §4.5，2026-11-29 收口修订） | 保退出且无竞态析构。段完成但校验失败场景保留 P2-4 降级：RAHI FlushIdle 强排空 + 帧尾队列残留泄漏上报（MEM-R06 口径），随后方可 DestroyDevice |
+| 关停超时或失败 | 模块内有界等待，Core 平台独立 watchdog 监督每个关停步骤。失败或到期执行 ProcessTerminate(3)（APP-3 §4.5） | GPU 完成未知时终止，纯账本残留在已确认 GPU 完成后告警并继续（Renderer §4.5） |
 
 ## 6. 性能预算与约束
 

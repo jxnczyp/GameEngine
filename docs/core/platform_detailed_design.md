@@ -90,6 +90,14 @@ fn OverlayBindingQuery(OverlayBinding) -> OpaqueHandle  // 【授权 API 候选�
 
 ---
 
+### 2.1 关停监督与进程终止
+
+APP3-T5 方案 2B。Core 平台层在 `src/core/platform/` 创建专用关停 watchdog，使用独立的原生计时等待和单调时钟。APP-3 只调用启动、设置截止时间、确认步骤完成和停用接口。状态与线程句柄由平台层持有，跨过 `Core::Shutdown` 存活，直到 APP-3 有界 join 确认。
+
+步骤状态包括代号、绝对截止时间和完成或到期状态。确认和到期认领对同一代号原子互斥。确认时复核单调时钟，截止时刻及之后按超时处理。唤醒后复核代号及状态，已确认的步骤不能被迟到唤醒终止。
+
+`ProcessTerminate(exitCode)` 为不返回的平台原语，由 APP-3、Core::Shutdown 的 Job 关停路径或关停 watchdog 调用。watchdog 终止路径不依赖 [Game]、Job 池、引擎日志锁、事件总线或动态分配。Fatal 诊断尽力记录，随后调用 OS 立即终止原语，绕过退出钩子和析构。
+
 ## 3. 数据模型与所有权、生命周期、指针/引用约束
 
 - OwnedBuffer：所有权值语义（分配器 + 尺寸），调用方经 allocator 释放（ListDirectory/ReadFileBlocking 返回面）；

@@ -1,7 +1,7 @@
 # Profiler 叶子详设：PF-D 查询面与预算预警（query_budget）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
-> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，module-implementer 编码闸门开放
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3 §2.3 全部/§2.1（budgets 注入生命周期契约，R2 P2-4）/§3.5（禁持条款快照/span 两行）/§5（关断态查询/预算空注入两行）/§6（预算表预警行）· 拆分：[split_L1.md](split_L1.md) §3 PF-D 行
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4（`profiler: [core]` 唯一权威出边；app/editor 行含 Profiler = 顶层消费边）· [rules/engine_rules.yaml](../../rules/engine_rules.yaml)（banned_edges `Profiler→*`；DEP-R09 事件总线单向发布口径）
 > 宪法锚点：DEP-R01/R03/R09/R11 · THR-R01/R03 · MEM-R01/R05 · API-R01/R02/R04/R06 · MemTag v1.2（**Tag=Profiler，PF-ARB-1 方案 A 落定**——预算表内存面预分配记账本叶关联执行）
@@ -15,7 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
-| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，编码闸门开放 |
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 
 ---

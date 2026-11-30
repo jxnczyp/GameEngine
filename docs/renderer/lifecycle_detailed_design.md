@@ -88,11 +88,13 @@ fn RecreateSwapchain() -> Result<void>           // 重建编排入口；经 Ini
 | 3 | 消费者归还引用（Scene/Editor/插件/Audio 对 Asset 句柄 Release/Unload） | 各消费者模块在**各自关停段**内执行（先于本表） | 句柄引用计数归 Asset | 归还后引用计数归零（残余 = 计数告警不阻塞） |
 | 4 | Asset 退役**自有** GPU 资产（全部 Ready 资源 Unload 编排 → evictor 销毁 GPU 实体，入 RAHI 帧尾安全队列——**设备有效窗口内执行**） | Asset（evictor 调用权归 Asset；销毁经 RAHI-5 帧尾安全队列，MEM-R06） | GPU 实体归 Asset | Unload 编排完成、evictor 队列零在飞（CPU 侧账面归零） |
 | 5 | Renderer 归还 Asset 管辖残余句柄引用（Release/Unload，无 Destroy 权）+ 退役**自有** GPU 资源（非池化 Destroy 入帧尾安全队列） | Renderer（lifecycle 关停段） | 池化/非池化目标归 Renderer（池 = RenderTargetPool） | 归还计数一致；自有 Destroy 全部入队 |
-| 6 | RAHI FlushIdle（第一轮）→ 帧尾安全队列排空校验（含步 4/5 全部销毁项）→ swapchain 销毁 → 池化目标释放（RenderTargetPool 清池，代际失效 + 物理 Destroy 入队）→ FlushIdle（第二轮）→ 排空校验 → **RAHI 句柄统计归零校验** | Renderer（编排）；FlushIdle/队列排空/句柄统计归 RAHI | 帧尾安全队列/句柄表归 RAHI | 两轮排空校验通过（失败 = Error 告警 + 泄漏登记，继续）+ 句柄统计归零 |
-| 7 | 销毁设备（DestroyDevice：钩子逆序 teardown → 后端实例销毁） | Renderer 经 RAHI（RAHI-1 唯一编排） | 设备归 RAHI | DestroyDevice 返回（GPU 工作全部完成 + 延迟销毁队列零残留，RAHI §4.4 口径） |
+| 6 | RAHI FlushIdle（第一轮）→ 排空帧尾安全队列（含步 4/5 销毁项）→ swapchain 销毁 → 池化目标释放（清池、代际失效并入队 Destroy）→ FlushIdle（第二轮）→ 排空队列 → 核对句柄统计 | Renderer（编排）；FlushIdle/队列排空/句柄统计归 RAHI | 帧尾安全队列/句柄表归 RAHI | 两轮均确认相应 GPU 工作已完成。设备仍有效时，仅纯账本残留可告警后继续 |
+| 7 | 销毁设备（DestroyDevice：钩子逆序 teardown → 后端实例销毁） | Renderer 经 RAHI（RAHI-1 唯一编排） | 设备归 RAHI | DestroyDevice 返回。已确认 DeviceLost 走下表短路路径 |
 | 8 | CPU 残余清理（**设备销毁后合法**）：Asset CPU 注册表/账本/统计复核、IO 线程收尾、Renderer 各叶逆序反初始化、RAHI 非设备态残余 | Asset 段 / Renderer 段 / RAHI 段 | 各自 CPU 态 | 各段自检通过（非零残留 = Error 告警不阻塞） |
 
-**CPU 清理与设备销毁的分界**：凡触碰 GPU 句柄/队列/交换链/设备的动作必须在步 7 前完成；步 8 起仅允许纯 CPU 态操作（内存释放、账本对账、统计落盘）。判断准则 = 是否引用任何 RhiDevice 派生句柄。
+**P2-4（3A）**。每轮先检查 `FlushIdle`，再核对延迟销毁队列及句柄账本。fence 等待超时、后端错误导致完成未知，或残留仍涉及待执行的设备操作时，Renderer 上报关停失败，App 执行 `ProcessTerminate(3)`。只有已证明 GPU 完成且剩余项仅为统计或账本差异时，记录 Error 和泄漏记录后继续销毁。已确认 DeviceLost 按下表处理。
+
+**CPU 清理与设备销毁的分界**：步 7 结束后仅允许纯 CPU 态操作（内存释放、账本对账、统计落盘）。
 
 **五场景 GPU 资源最终处置矩阵**：
 
@@ -113,7 +115,7 @@ fn RecreateSwapchain() -> Result<void>           // 重建编排入口；经 Ini
 | RAHI CreateDevice 失败 | 降级保守管线（C7，能力裁剪） | 再失败 → Result 失败上交 App |
 | Init 部分失败 | **已初始化叶逆序回滚**（状态表驱动） | 无半初始化残留 |
 | 剔除 Job 等待超时（关停期） | 有界超时未确认 → Fatal 日志 + 关停段失败上报编排面 → 进程级终止兜底（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订，取代"强制收敛 + DEBUG 告警后继续关停"表述：Job 未确认退出时继续触碰 GPU 资源与其构成竞态） | 关停不挂死（THR-R08——以终止路径保退出，不以跳过续析构保退出） |
-| FlushIdle 排空校验失败（第一轮/第二轮） | DEBUG 告警 + 泄漏登记 → 继续 DestroyDevice | 开发期暴露（长跑零泄漏验收兜底；第二轮为池化释放段专项校验，v1.4） |
+| FlushIdle 排空校验失败（第一轮/第二轮） | 按 §4.5 的 GPU 完成证明处理。GPU 完成未知时上报 App 终止，纯账本残留记 Error 并登记泄漏 | 两轮分别校验。已确认 DeviceLost 走短路清理 |
 | 重建期间渲染目标重建失败 | 保守管线降档重试一次 → 失败跳帧；池化项代际失效路径按 fg_compile §3.1 重新租借 | 不崩溃（GPU-R06） |
 | Asset 句柄归还失败 | 计数告警（引用计数不一致信号） | 不阻塞关停序 |
 

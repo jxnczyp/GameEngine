@@ -85,7 +85,7 @@ FrameEnd()：SafeQueue_Drain(已信号槽位集)→RAHI-2【触发侧】
 无独立异步流；等待全部收敛于 FrameBegin（GPU-R01）与 FlushIdle（关停）。
 
 ### 4.4 关停（父 §4.4）
-FlushIdle：全量 fence 等待 → 返回排空完成码（安全队列全量排空由编排层调 RAHI-2 完成）。
+FlushIdle：在 App 本步骤的剩余预算内等待全部相关队列 fence。成功证明本轮已提交 GPU 工作全部完成。超时或无法确认的后端错误由编排层上报 App 终止，已确认 DeviceLost 单独返回并走短路路径。延迟销毁队列由编排层在确认 GPU 完成后调用 RAHI-2 排空，与 fence 结果分别核对。
 
 ## 5. 异常失败路径、降级策略
 

@@ -94,14 +94,12 @@ CreateDevice：Desc 校验（越界→InvalidParam）→ Backend_Select（R-ARB-
 
 ### 4.4 销毁（父 §4.4 THR-R09 GPU 段编排；v1.2 修订——RAHI 侧收口确认义务显式化，跨模块统一时序权威 = renderer/lifecycle §4.5）
 ```
-DestroyDevice：钩子逆序 teardown 触发（Swapchain → Upload → Command → FrameSync）
-→ FrameSync 钩子内 FlushIdle（全量 fence 等待——**GPU 工作全部完成确认点**）
-→ Resource 钩子内安全队列全量排空（**延迟销毁队列收口确认：队列零残留 = 收口证明**；
-  排空前已入队的销毁项含 Asset 预关停段（GPU 资产退役）与 Renderer 段（自有资源+池化释放）
-  全部条目——统一时序步 4~6，本叶只执行排空与确认，不做归属判定）
-→ Swapchain 销毁 → 后端实例销毁（接缝）→ 句柄表残留检查（残留 = Error + 泄漏告警）
-→ 设备丢失态（关停前 DeviceLost）：上述 GPU 侧动作以 DeviceLost 短路返回（账面注销
-  保留，无 destroy 可执行）→ 走统一时序步 7 短路清理路径（lifecycle §4.5 矩阵）
+Renderer 在统一时序步 6 排空 Asset 和 Renderer 的延迟销毁项并验证 GPU 完成
+→ RAHI-1 检查当前设备的完成证明及无待执行设备操作（P2-4 方案 3A）
+→ 纯句柄或统计账本残留：Error + 泄漏登记
+→ DestroyDevice：钩子逆序 teardown → 后端实例销毁，已释放的 swapchain 跳过
+异常：GPU 完成未知或仍有待执行设备操作时向 App 编排层上报失败，不进入销毁。
+已确认 DeviceLost 使用统一时序步 7 的短路清理（保留账面注销）。
 ```
 
 ## 5. 异常失败路径、降级策略

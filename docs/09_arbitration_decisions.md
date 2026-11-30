@@ -106,6 +106,17 @@
 
 决议原文与历史候选见 [第三批叶子评审归档](arbitration_records/MODULE3-LEAF-REVIEW.md) §9。
 
+## Profiler 裁剪与关停裁决（2026-11-29）
+
+| 工单 | 状态 | 决策与依据 |
+|---|---|---|
+| PF-ARB-3 / PFA-T3 | decided | **1A**。裁剪态打点宏只调用 Core Zone 原语，非宏 API 由守卫消除，保留裁剪构建的 Core 观测能力。链接产物校验零 Profiler 实现符号。 |
+| APP3-T5（关停兜底） | decided | **2B**。保留模块内有界等待，Core 平台层独立 watchdog 覆盖同步关停调用卡死。到期执行 `ProcessTerminate(3)`。 |
+| P2-4（GPU 关停） | decided | **3A**。正常设备仅在 GPU 工作已确认完成后销毁，纯账本残留记账告警。GPU 完成未知时终止进程。已确认 DeviceLost 使用既有短路路径。 |
+| PF-F（关停导出） | decided | **4A**。组装执行已结束、已接收的 IO 票据均达终态后，才允许 Profiler 关停继续。两段共享关停预算，超时未确认时终止进程。 |
+
+来源为用户确认采用 1A / 2B / 3A / 4A。宪法规则细化按 ARB-D06 登记为 v1.7。配套验收见 App、Renderer 和 Profiler 叶子详设。
+
 ## 裁决流程约定（v2，2026-11-29 随 ARB-D06 方案 A 修订）
 
 1. 提案人提交：问题、选项、涉及规则条目、对价值优先级的影响分析；

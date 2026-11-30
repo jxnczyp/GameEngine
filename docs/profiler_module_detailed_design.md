@@ -153,7 +153,7 @@ fn RegisterZone(name: string_view) -> ZoneId  // [Game]（业务模块 Init 期�
                                              //  表满 → Result 错误码 0x0010_0003；
                                              //  裁剪态调用形态：PROF_GUARDED_EXPR(
                                              //  RegisterZone(name), ZoneId{0}) —— 替身 0 为
-                                             //  无效 id，裁剪态打点宏同空展开，无悬空 id 产生
+                                             //  无效 id，裁剪态 Core 打点使用调用点名称，无须查 Profiler 注册表
 宏 PROF_ZONE(id)                             // [Any]；RAII 作用域打点（嵌套 ≤32，Core §2.10 同口径）
 宏 PROF_COUNTER(id, delta)                   // [Any]；计数器式聚合（DrawCall/实体数/队列深度等，
                                              //  对应 Core §2.10 ZoneCounter 的 Profiler 聚合面）
@@ -175,7 +175,7 @@ fn RegisterZone(name: string_view) -> ZoneId  // [Game]（业务模块 Init 期�
   ③ 编译裁剪（构建选项整体排除 profiler 实现单元）：宏展开 = **仅 Core §2.10 Zone 原语**
        （零 profiler 符号、无符号残留，链接期天然通过——本模块实现单元不在产物中）；
        宏头文件保留（业务→Profiler include 边在 include 图中仍为合法显式允许边，
-       DEP-R01 无需豁免口径——机读联动方案与登记 = PF-ARB-3，默认表述不构成裁决）
+       DEP-R01 无需豁免口径——机读联动按 PF-ARB-3 方案 1A）
 
 非宏 API 统一裁剪守卫机制（R2 P1-1 落定；v1-frozen——裁剪安全形态覆盖全部跨模块非宏 API）：
   宏 PROF_GUARDED(call_expr)               // void 语境守卫：非裁剪态展开 = call_expr 原样调用；
@@ -187,12 +187,9 @@ fn RegisterZone(name: string_view) -> ZoneId  // [Game]（业务模块 Init 期�
   §2.3 全部 Query*、§2.4 ExportProfile 逐个标注如上；12 条观测边的业务 Init 期
   RegisterZone 调用点同样守卫覆盖）；模块内部自调用不经守卫（守卫只为跨模块调用点服务）；
   守卫宏与打点宏同头（prof_macros.h），同受 PF-ARB-3 机读口径约束（§2.7 同登 v1-frozen）。
-  与 PF-ARB-3 备选口径（全空展开）联动留档：若仲裁改选"裁剪态打点宏全空展开"（③ 不保留
-  Core 原语），守卫宏展开形态不变（本就是全空/替身值），两套口径在守卫面天然兼容，
-  仅需同步改 ③ 的展开描述——留档不构成裁决（PF-ARB-3 候选面）
 ```
 
-> 注：方案 ③ 采用"仅落 Core 原语"而非"全空展开"，理由：裁剪构建仍保留 Core Zone 设施的机械记录能力（供外部采样器 attach 的工程惯例），且展开符号全部落在业务→Core 合法边上，裁剪态机读校验无需任何豁免特例；若人工仲裁选择"全空展开"口径，仅改 ③ 的展开描述与守卫备选联动说明，其余契约不变（PF-ARB-3 候选面留档）。
+> PF-ARB-3 方案 1A 保留 Core 对外部采样器的打点能力。裁剪态以调用点静态名称标记 Zone 和计数器，名称可由宏字符串化实参生成，帧标记使用固定名称。构建检查扫描未剥离的链接产物，确认 Profiler 实现定义与引用均为零。
 
 ### 2.3 数据消费面（App/Editor 上行消费边；面板数据源）— v1-evolving 字段
 
@@ -442,15 +439,10 @@ App（装配）→ PROF_GUARDED_EXPR(Profiler::Init(cfg), Result<void>{})    // 
 ### 4.4 关停（THR-R09 的 Profiler 段展开，PF-ARB-2 关停序联动落定）
 
 ```
-停产帧 → 最后一次 EndFrameSample 帧界通知发出 → **[Profiler] 采样线程完成最后一次
-  交换点聚合后关停（join 有界超时，THR-R08；关停序联动 = PF-ARB-2 方案 B 落定项，
-  采样线程关停序归模块 lifecycle）**
-→ 等待飞行中导出全链收口（采样线程组装 + 统一 IO 投递通道回执两段，单飞行约束覆盖
-  全链；有界超时，超时按 Core §4.3 撤销口径强制 Cancelled + Fatal 日志；投递段
-  执行归通道载体——中断处理按 Core 统一 IO 投递通道的通道语义执行，不残留半写
-  文件——§5）
-→ autoExportOnShutdown 则执行最终导出（同走 §4.3 两段链——① 采样线程组装，
-  ② 经 Core 统一 IO 投递通道投递落盘；失败 = Error 日志，不阻塞退出）
+停产帧 → 停止接收外部导出请求 → [Profiler] 完成最后一次交换点聚合
+→ 采样线程确认当前导出组装已结束，且已接收的 IO 票据已达终态（PF-F 方案 4A）
+→ autoExportOnShutdown 开启时，由仍存活的采样线程执行一次最终导出并按相同条件收口
+→ 停止并有界 join 采样线程 → 确认 join 成功
 → 收集结构释放自检：槽位/缓冲/快照槽池残留统计（MemTag Tag=Profiler）→ 非零残留 =
   Error 日志（同 Core §4.3 分配器自检口径）
 → 注：本模块无 GPU 资源、无队列产帧职责，THR-R09 序列中仅占用"排空队列"与
@@ -472,7 +464,7 @@ App（装配）→ PROF_GUARDED_EXPR(Profiler::Init(cfg), Result<void>{})    // 
 | 并发导出冲突 | 0x0010_0004（单飞行，覆盖组装至投递回执全链） | 后续请求直接失败返回，不排队 |
 | 导出链失败（①组装段失败 / ②投递段回执失败：磁盘/路径——回执经统一 IO 投递通道返回） | 0x0010_0001 + 终态事件 ok=false | 可重试；不崩溃、不残留半写文件（投递执行归通道载体，通道侧原子写语义；PF-ARB-9 方案②落定） |
 | 聚合记录数异常放大（业务埋点风暴） | 容量硬顶截断 + 告警计数 | 观测面不反噬被观测者（§6 观测者效应上限的失败侧保障） |
-| 导出链超时（关停期） | 有界超时 → 全链收口取消（超时强制 Cancelled + Fatal 日志；投递段中止语义按 Core 统一 IO 投递通道载体语义执行，不残留半写文件） | **收口未确认 = 本段失败 → 进程级终止兜底（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订，取代"关停继续"表述，sampling_thread_lifecycle §5 同口径）** |
+| 导出链超时（关停期） | 组装结束或 IO 终态未确认即上报失败（PF-F 方案 4A）。取消请求仍待确认 | App 按 §4.5 终止进程，跳过 Profiler 资源释放 |
 | 时钟异常（CpuTick 回退/频率异常） | 依赖 Core §2.6 单调时钟契约；RELEASE 对回退记录丢弃+计数 | 不崩溃 |
 | 预算注入表为空/畸形/超内界 | 跳过比对 + DEBUG 告警（超内界截断登记） | Init 不失败（观测能力降级，非功能失效） |
 
@@ -532,7 +524,7 @@ App（装配）→ PROF_GUARDED_EXPR(Profiler::Init(cfg), Result<void>{})    // 
 |---|---|---|---|
 | PF-ARB-1 | Profiler 内部记账 MemTag 归属 | MemTag 枚举面（宪法 v1.5 MemTag v1.2）/ MEM-R01 | **【已决议 2026-11-28，MODULE-BATCH-ARB11-19】落定 = 方案 A：新增 Tag=Profiler**（MemTag v1.2 九新 Tag 批次落定，ARB-D06 枚举递增通道；R2 建-1 登记建议"并入⑪~⑮五模块同批一次性 ARB-D06 决议"经决议采纳执行——同批顺延登记多 Tag，避免枚举面多次触碰）。正文 §3.1/§3.5/§4.1/§4.4/§6/§8 已按落定值回填 |
 | PF-ARB-2 | 专用采样线程归属 | 04 §线程角色定义面 / THR-R06 / 聚合预算 | **【已决议 2026-11-28，MODULE-BATCH-ARB11-19】落定 = 方案 B：新增专属采样线程 [Profiler]**——创建权 = 宪法 v1.5 Core 线程创建权白名单成员、THR-R06 allowed_dirs 增补 `src/profiler/`（04 §线程角色定义增补 [Profiler] 线程角色，随宪法 v1.5 并行任务落地）；**帧末聚合职责移入 [Profiler] 采样线程**（[Game] EndFrameSample 仅帧界通知与移交，签名与档位不变）；**[Game] 帧末 ≤0.1ms 聚合口径同步修订为 [Profiler] 采样线程预算**（§2.1/§3.2/§4.2/§6）；**关停序联动**（采样线程 join 归模块 lifecycle，§4.4）。原方案 A（无专属线程、[Game] 帧末聚合）排除留档。正文已按落定值全文回填 |
-| PF-ARB-3 | 裁剪态机读校验联动口径（人工约束 3① 联动项） | DEP-R01 [AUTO] / engine_rules.yaml / DEP-R11 | **机读面确认项，登记待 guardian/仲裁确认，本文档方案为默认表述不构成裁决**：方案 = 裁剪开关为构建选项，裁剪态 prof_macros.h 打点宏展开**仅落 Core §2.10 原语符号**（零 profiler 符号残留）、**非宏 API 全部经 PROF_GUARDED/PROF_GUARDED_EXPR 守卫展开为空/替身值（R2 P1-1 扩展覆盖，守卫宏同 v1-frozen 登记）**；include 图中业务→Profiler 边仍为合法显式允许边（宏头保留）→ DEP-R01 **无需任何豁免口径**；同步新增机读断言"裁剪构建产物 profiler 符号=0"（check_type=symbol_scan，登记 engine_rules.yaml；扫描面含打点宏与守卫宏双面调用点）。触机读面语义扩展（新增裁剪态断言规则），须确认登记；备选口径（裁剪态打点宏全空展开）留档于 §2.2 注——备选口径下守卫宏展开形态不变（本就是全空/替身值），两套口径在守卫面天然兼容，联动留档见 §2.2 |
+| PF-ARB-3 / PFA-T3 | 裁剪态机读校验联动口径 | DEP-R01 / DEP-R11 | **已裁定 1A**。裁剪态只展开 Core §2.10 原语，守卫宏为空或替身值，链接产物零 Profiler 实现符号。 |
 | PF-ARB-4 | App 详设装配序回填 | App 详设 §4.1 装配序 / UI-ARB-3 同构先例 | 文档维护项（非裁决项，不自行落账）：App 详设装配序补 Profiler::Init 阶段位（**Core::Init 之后、各业务模块 Init 之前**——RegisterZone 前置依赖）+ BeginFrameSample/EndFrameSample 帧界位（Core BeginFrame 后 / Core EndFrame 前——R2 P2-1 已在 §2.1/§2.7 落定签名与 v1-frozen 档位，App 侧调用点以 PROF_GUARDED 守卫形态落名，§4.1/§4.2）。**时点约束：先于 Profiler 叶子编码** |
 | PF-ARB-5 | 0x0010 错误码段批处理回填 | Core §2.2 错误码分段登记表（分段权威位置）/ rules/engine_rules.yaml error_segments | 文档维护项（同 AN-ARB-8/IN-ARB-4/AU-ARB-5/UI-ARB-5 性质），非裁决项。批处理范围 = Core §2.2 分段表**同批回填 0x000B（animation）/0x000C（input）/0x000D（audio）/0x000E（ui）/0x000F（network）/0x0010（profiler）**，按 0x000B→…→0x0010 序登记 + engine_rules.yaml error_segments 节（动词统一口径随 UI-ARB-5"新建"勘误）。**R2 P2-5 批处理范围扩展：01 §3.1 边清单 / global_deps.md / engine_rules.yaml dag_edges 三处同批增补 Input→Profiler 观测边行（IN-ARB-5 路线 A 已拍板，回填时点约束先于 Input 叶子编码），随批同步观测边计数演进注记（12 条 → 13 条）；本文档 §1.3/§3.1/§6 已按"12 条（回填后 13 条）"注记口径先行落档**。**随批附带偏差登记：global_deps.md scene 行残留 profiler、版本头"13 条"陈旧计数（S-6-ARB-2 后权威=12 条、Scene 零 Profiler 符号；回填后含 Input 为 13 条），提请 guardian 复核修正，本设计不自行改文件** |
 | PF-ARB-6 | 导出格式 schemaId 0x0005 登记 | Core §7 schemaId 登记表（v1-evolving 登记面） | 文档维护项（非裁决项）：Core §7 登记表增行 0x0005 = Profile 导出格式（BinaryV1）；0x0004 Renderer 着色器缓存之后顺延，不触碰既有编号 |
@@ -540,4 +532,4 @@ App（装配）→ PROF_GUARDED_EXPR(Profiler::Init(cfg), Result<void>{})    // 
 | PF-ARB-8 | 预算比对归属与观测面扩展口边界确认 | 06 §3 预算表驱动 / 宪法第 8 章 / 01 §2 职责口径 | 非裁决项口径登记：① 预算阈值比对只产 PerfBudgetBreach 预警事件，**红线升级流程（告警→构建失败→仲裁）归 CI/构建系统与 06 §1 流程**，本模块不执行；② 观测面扩展口（§2.5 sink 注册/遥测/实时上报）明确**不在 v1 职责**（人工约束 8），任何实现 = 职责扩权须人工确认，禁止自行实现 |
 | PF-ARB-9 | 导出落盘通道归属 | Core §2.9（统一 IO 投递通道增补面）/ THR-R04 / THR-R06 allowed_dirs / C-ARB-6（先例方向相反，不外溢非资源模块——NW-ARB-1 在档）/ NW-ARB-4 / IN-ARB-10（接口增补同构工单先例） | **【已决议 2026-11-28，MODULE-BATCH-ARB11-19】落定 = 方案②：导出落盘经 Core 统一 IO 投递通道**——Core §2.9 增补通用后台落盘投递设施（跨模块接口增补，NW-ARB-4/IN-ARB-10 同构，IN-ARB-10 同构时点约束）；Profiler 导出组装产物（[Profiler] 采样线程产出，PF-ARB-2 方案 B 落定同面移交）经通道投递落盘，**投递执行归通道载体**（采样线程/Game 均零落盘调用）。原路线①（准资源模块扩 THR-R06 allowed_dirs，guardian 预判排除）与路线③（Core §2.9 Background 授权触 v1-frozen 抽象面）随决议排除留档。**时点约束改写：原"不进 M7 基准/不可编码"约束移除，改登记为"待 Core 通道回填后解除"注记**——Core §2.9 统一 IO 投递通道增补由 Core 详设 §2.9 随本批次回填（见 Core 详设），回填完成前本通道不视为可编码、导出链路验收暂缓启用；回填完成后导出能力即编码/验收就绪（§2.4/§4.3/§4.4/§5/§7/§8 已按落定值回填）。**终态更新（2026-11-29）：Core §2.9 IO 投递通道已随同批回填完成，"待 Core 通道回填后解除"时点注记已解除（终态）——本通道即编码就绪、导出全链编码/验收就绪（§1.3/§2.4/§4.3/§6/§7/§8 已同步终态注记）** |
 
-> 工单移交：以上工单由 engine-architecture-guardian 收集为权衡工单。**⑯批次决议（MODULE-BATCH-ARB11-19）已回填：PF-ARB-1=A（MemTag=Profiler 落定）+ PF-ARB-2=B（专属采样线程 [Profiler] 落定，聚合线程化 + [Game] 帧末口径修订 + 关停序联动）+ PF-ARB-9=②（导出落盘经 Core 统一 IO 投递通道落定；"不进 M7 基准/不可编码"时点约束移除，改"待 Core 通道回填后解除"注记）**；PF-ARB-3 为机读面口径确认项；PF-ARB-4/5/6/7 为文档维护批处理项；PF-ARB-8 为职责边界口径登记（均非裁决项）。**2026-11-29 终态更新：PF-ARB-9 的"待 Core 通道回填后解除"时点注记已解除（Core §2.9 IO 投递通道同批回填完成），导出链路编码/验收就绪。**
+> 工单移交：以上工单由 engine-architecture-guardian 收集为权衡工单。**⑯批次决议（MODULE-BATCH-ARB11-19）已回填：PF-ARB-1=A（MemTag=Profiler 落定）+ PF-ARB-2=B（专属采样线程 [Profiler] 落定，聚合线程化 + [Game] 帧末口径修订 + 关停序联动）+ PF-ARB-9=②（导出落盘经 Core 统一 IO 投递通道落定；"不进 M7 基准/不可编码"时点约束移除，改"待 Core 通道回填后解除"注记）**；PF-ARB-3 已裁定 1A；PF-ARB-4/5/6/7 为文档维护批处理项；PF-ARB-8 为职责边界口径登记（均非裁决项）。**2026-11-29 终态更新：PF-ARB-9 的"待 Core 通道回填后解除"时点注记已解除（Core §2.9 IO 投递通道同批回填完成），导出链路编码/验收就绪。**

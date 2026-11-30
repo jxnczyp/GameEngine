@@ -1,7 +1,7 @@
 # Profiler 叶子详设：PF-F 导出链（export_chain）
 
 > 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过+冻结落卷（2026-11-29，9 新模块叶子批次）**
-> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，module-implementer 编码闸门开放
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE2-LEAF-RELEASE.md），叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，module-implementer 编码闸门开放
 > 上位文档：[profiler_module_detailed_design.md](../profiler_module_detailed_design.md) v1.3 §2.4 全部/§4.3 全部/§4.4（关停期导出收口段）/§5（导出链失败/超时/并发冲突三行）/§7 全部/§6（压测导出全链行）· 拆分：[split_L1.md](split_L1.md) §3 PF-F 行
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4（`profiler: [core]` 唯一权威出边——Core §2.9 统一 IO 投递通道为 Core 侧增补设施，**非新增出边**；Profiler→Asset 为禁边不可借用 Asset IO 管线）· [rules/engine_rules.yaml](../../rules/engine_rules.yaml)（banned_edges `Profiler→*`；THR-R04 落盘面归 IO 载体口径）
 > 宪法锚点：DEP-R01/R03/R09/R11 · THR-R01/R03/R04/R08 · MEM-R01/R05/MEM-R08 · API-R01/R04 · MemTag v1.2（**Tag=Profiler，PF-ARB-1 方案 A 落定**——组装缓冲记账本叶执行）
@@ -15,7 +15,7 @@
 
 | 轮次 | 结论 | 意见摘要 |
 |---|---|---|
-| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 维持 PF-ARB-3 在档 waiting，裁决后按 ARB 通道回填，不阻塞编码），接口冻结，编码闸门开放 |
+| guardian 叶子评审 | 评审通过 | 新模块第二批叶子评审（2026-11-29，归档 MODULE2-LEAF-RELEASE.md）：无硬违规，叶内工单分流闭环（放行+批处理已回填闭合；PFA-T3 / PF-ARB-3 已裁定 1A），接口冻结，编码闸门开放 |
 | — | 待评审 | 首版产出，待 engine-architecture-guardian 叶子评审（无历史轮次） |
 | P2-3 | 已核销（批处理回填，2026-11-29） | guardian 批处理裁定（依据 guardian 评审报告 2026-11-29）：PFF-T1 对账修正——以 split_L1 PF-F 权威口径为基准（**组装缓冲 = 采样线程预分配面，Tag=Profiler**）；叶内倾向 A（导出期一次性分配）改标为「与 split_L1 权威口径不一致，作留档演进项（压测实证需要时经 split_L1 修订通道重议）」；§9 PFF-T1 行及正文组装缓冲口径表述已同步对账（§1.4/§2/§3/§4/§6） |
 
@@ -111,11 +111,12 @@ fn ExportFinalize(receipt: ReceiptHandle)
                                     //  DEP-R09 同口径）；失败 → 0x0010_0001 + ok=false
 
 // ── 关停期最终导出执行体（模块内消费面；PF-E 关停序调用）──
-fn ExportExecuteForShutdown() -> bool
+enum ExportShutdownOutcome { Completed, FailedSettled, Unconfirmed }
+fn ExportExecuteForShutdown(deadline: MonotonicDeadline) -> ExportShutdownOutcome
                                     // THR-R01: [Profiler]（采样线程执行面；join 有界超时前
                                     //  收口——THR-R08/R09 序列）；autoExportOnShutdown 执行体：
-                                    //  同走 ①组装 + ②通道投递两段链；失败返回 false
-                                    //  → PF-E Error 日志、不阻塞退出
+                                    //  已确认收口并按结果区分 Completed / FailedSettled；
+                                    //  截止时间内未确认收口返回 Unconfirmed
 
 // ── 文本摘要（internal 诊断产物；非兼容承诺接口——详设 §7 Core §7 打点缓冲同口径）──
 fn TextSummaryRender(kind: SummaryKind) -> TextSummary
@@ -164,7 +165,7 @@ ReceiptHandle { 投递回执票据（Core §2.9 通道返回；值语义） }
       （API-R04 显式终态覆盖 ①+② 全链；DEP-R09 同口径）
   （执行期与交换点聚合经引用计数快照隔离，无锁竞争）
   ```
-- **关停期收口（PF-E §4.4 编排联动）**：等待飞行中导出全链收口（两段、单飞行覆盖全链；有界超时，超时按 Core §4.3 撤销口径强制 Cancelled + Fatal 日志；投递段中止按通道语义执行，不残留半写文件）→ autoExportOnShutdown 则 ExportExecuteForShutdown（失败 Error 日志不阻塞退出）；
+- **关停期收口（4A，PF-E §4.4）**。拒收新外部请求后，采样线程确认组装已退出，且所有已接单 IO 票据均为 Core §2.9 定义的终态。尚未投递的组装可在取消点退出并禁止后续投递。取消请求、单飞行标志和 Pending 回执均不计为完成。当前导出和可选最终导出共享同一关停截止时间，采样线程处理回执并交付收口结果后方可停止并 join。终态业务失败记 Error 后继续，未确认收口上报 App，终止进程。
 - **销毁**：无独立销毁（组装缓冲随模块预分配面整体释放；单飞行标志随模块整体释放）。
 
 ---
@@ -177,8 +178,8 @@ ReceiptHandle { 投递回执票据（Core §2.9 通道返回；值语义） }
 | 关断态导出请求 | 0x0010_0002（NotEnabled） | 组装/投递链零启动；可 SetEnabled(true) 后重试 |
 | 导出链失败——① 组装段失败（数据读取异常/缓冲取得失败） | 0x0010_0001 + 终态事件 ok=false | 可重试；不崩溃、不残留半写文件 |
 | 导出链失败——② 投递段回执失败（路径无效/磁盘满——回执经统一 IO 投递通道返回） | 0x0010_0001 + 终态事件 ok=false | 可重试；不崩溃、不残留半写文件（投递执行归通道载体，通道侧原子写语义——PF-ARB-9 方案②落定） |
-| 导出链超时（关停期） | 有界超时 → 全链收口取消（超时强制 Cancelled + Fatal 日志；投递段中止语义按 Core 统一 IO 投递通道载体语义执行，不残留半写文件） | **收口未确认 = 本段失败 → 进程级终止兜底（ProcessTerminate(3)，App §4.5——2026-11-29 收口修订，取代"关停继续"表述，sampling_thread_lifecycle §5 同口径）** |
-| 单飞行标志泄漏（终态事件未达） | 关停序强制清位（PF-E 关停链收口面兜底） | 下一会话复位；Err 日志登记 |
+| 导出链超时（关停期） | 组装未结束或已接单 IO 票据仍为 Pending → Unconfirmed | App 按 §4.5 终止进程，跳过 Profiler 资源释放。原子写保证目标文件完整，进程终止可能留下临时文件 |
+| 单飞行标志泄漏（终态事件未达） | 确认组装和 IO 均已结束后清位（PF-E 收口面兜底） | 下一会话复位；Err 日志登记 |
 | 组装期业务埋点风暴（记录数异常放大） | PF-B 容量硬顶截断（droppedSamples 单调计数）随快照如实导出 | 导出如实反映截断（含计数），不做静默补齐 |
 
 ---
@@ -218,7 +219,7 @@ ReceiptHandle { 投递回执票据（Core §2.9 通道返回；值语义） }
 |---|---|
 | 正常 | **导出全链自解析回读校验**（magic/schemaVersion/tickFrequency/注册表段/逐帧记录段/统计摘要段逐段校验；覆盖 [Profiler] 采样线程组装段 + Core §2.9 统一 IO 投递通道投递段两段链——**投递段链路验收已启用（时点约束已解除，2026-11-29）**，组装段合规不变）；ExportProfile 触发→终态事件 ok=true 全链对账（API-R04 覆盖 ①+②）；组装期与交换点并发（引用计数隔离验证）；autoExportOnShutdown 最终导出执行体 |
 | 边界 | 历史环形恰好满容量导出（600 帧全量）；0 记录帧导出（空态记录段合法）；导出路径极长/含特殊字符（通道侧路径语义联测）；文本摘要空态渲染 |
-| 异常 | **导出链失败路径**（组装段失败/投递段无效路径/磁盘满 → 0x0010_0001 + 终态事件 ok=false，无半写残留——投递执行归通道载体，通道语义联测）；并发导出冲突（0x0010_0004，全链约束；后续请求直接失败不排队）；关断态导出请求（0x0010_0002）；关停期导出全链超时取消链（THR-R09 序列不偏离——强制 Cancelled + Fatal 日志）；单飞行标志泄漏关停清位兜底 |
+| 异常 | **导出链失败路径**（组装段失败/投递段无效路径/磁盘满 → 0x0010_0001 + 终态事件 ok=false，无半写残留——投递执行归通道载体，通道语义联测）；并发导出冲突（0x0010_0004，全链约束；后续请求直接失败不排队）；关断态导出请求（0x0010_0002）；关停注入组装未结束、取消后 Pending、IO 终态失败及最终导出超时，验证仅已确认收口可继续；单飞行标志泄漏关停清位兜底 |
 | 并发 | 组装段（采样线程）与交换点聚合并发（引用计数快照隔离，TSAN 干净）；单飞行标志并发置位竞态（双 [Game] 触发同拍——仅一者成功）；回执消费与终态事件发布并发一致性 |
 | 性能 | 导出全链链路验收（进 M7 回归基准）；组装段 O(历史帧数+记录数) 微基准；投递发起 O(1) 验证 |
 | 合规 | **Background Job/采样线程/Game 落盘调用零出现**（投递执行归 Core 统一 IO 投递通道载体——PF-ARB-9 方案②落定；落盘调用零出现符号扫描）；**FileSystem/WriteFileBlocking 零直接调用符号**（唯一通道接缝在本叶且不经 FileSystem 原语族）；零 `std::thread` 符号（组装段执行面随采样线程）；零 Asset IO 管线符号（Profiler→Asset 禁边）；零 sink/遥测/网络发送符号（PF-ARB-8 扩权封口）；导出 API 裁剪态零符号残留（PROF_GUARDED_EXPR 替身 Result<void>{}——教训① 核查）；组装缓冲记账 Tag=Profiler（v1.2 枚举合规扫描）；零业务模块符号（DEP-R01 兜底） |
