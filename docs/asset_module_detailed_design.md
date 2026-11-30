@@ -95,8 +95,11 @@ fn GetLoadStateErased(ErasedLoadHandle) -> LoadState     // [Any]；O(1)
 fn GetFailureErased(ErasedLoadHandle) -> FailureInfo     // [Any]
 fn UnloadErased(ErasedLoadHandle) -> ErrorCode           // [Game]；引用计数-1 语义同 Unload
 
-ST-D-R2=A：Asset 在异步管线内依据清单选择整读或渐进分块。声明分块但块表缺失或损坏时
-按 CorruptData 失败。显式 LoadChunked 对普通资产仍返回 NotChunked。
+ST-D-R2 语义承诺注记（登记级注记——不改既有签名、不改 DAG 边集）：LoadErased 泛化提交对
+  分块资产自动路由块表（依据资源类型注册表（§2.3）分块元数据自决，调用方无需感知分块形态）
+  ——【ST-D-R2 决议 A，2026-11-29，归档 MODULE3-LEAF-REVIEW.md §9】；LoadChunked 保留为
+  显式绕过自决的路径（调用方显式指定分块入口时使用，非分块资产 → 0x0005_0009 NotChunked
+  语义不变）；声明分块但块表缺失或损坏时按 CorruptData 失败。
 
 ── 流式分块入口（ST-ARB-4 同批增补）──
 fn LoadChunked(Guid, LoadFlags) -> Result<ErasedLoadHandle>       // [Game]；分块资产渐进加载提交

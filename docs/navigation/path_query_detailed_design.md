@@ -1,7 +1,8 @@
 # Navigation 叶子详设：NV-6 寻路查询核心（path_query）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
-> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 A（NV-QRY-1 ∪ LC5-R-1 并案）：查询面 [Game]→[Any] 放宽，归档 MODULE3-LEAF-REVIEW.md），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md）**
+> **仲裁工单 A 已裁决（2026-11-29）**——NV-QRY-1 = 方案 A：FindPath 维持 [Game]（零签名修订、零冻结面触碰），归档 MODULE3-LEAF-REVIEW.md §9；冻结挂起解除，裁决回填完成。
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[navigation_module_detailed_design.md](../navigation_module_detailed_design.md) v2.1 §2.4/§2.6（0004/0006/0009）/§5（三行查询侧）/§6（预算前三行与风险点①）· 拆分：[split_L1.md](split_L1.md) §3 NV-6 行（对 baked 只读不可变数据面的无锁查询纯几何面）
 > 宪法锚点：DEP-R11 · MEM-R02/R05 · THR-R01/R03 · MemTag v1.2（Tag=Navigation，NV-ARB-2=C）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈300 行（**≤500 达标，零豁免**）
@@ -13,13 +14,22 @@
 | NV-ARB-1=A | App→Navigation 边维持未登记（终态），消费面经服务接口注入 | FindPath/RaycastNav/ProjectPoint 对外签名经 NV-1 接口锚点被服务对象聚合转发，本叶对注入机制零感知 |
 | NV-ARB-2=C | MemTag=Navigation（Core §2.3 v1.2，宪法 v1.5） | 查询输出驻留调用方 FrameArena（**Arena 分配不另记账**——MEM-R02 帧内重置）；本叶零自有堆分配（核账锚点④，split_L1 §2） |
 | NV-ARB-3=A | v1 自研，零第三方依赖（DEP-R08 白名单零改动） | A*/投射/投影全自研实现，零第三方库符号 |
-| NV-ARB-4=①A / ②A | ①轮询拉取主通道；②FindPath 维持 [Game] | ②由 NV-QRY-1 人工裁定，见 MODULE3-LEAF-REVIEW.md §9；RaycastNav/ProjectPoint 保持 [Any] |
+| NV-ARB-4=①A / ②A | ①轮询拉取主通道；②FindPath 维持 [Game] | ②由 NV-QRY-1 人工裁定=A（2026-11-29），见 MODULE3-LEAF-REVIEW.md §9；RaycastNav/ProjectPoint 保持 [Any] |
 | 撞号收口 | 0x0002_0005 登记序 Audio 在先（AU-ARB-3）；navigation 子格式编号顺延勘误，changelog 收口规则落账（NV-ARB-8 承接） | 本叶零 blob/持久化面，仅错误码引用（0004/0006/0009），不涉子格式编号 |
 | 0x0011 段含 0009 | 0001~0009 全集已落定（三处同步：§2.6 子表/§2.7 ABI 表/§5 降级表） | **本叶为 0009 PathNotFound 与 0006 OutOfRange 的执行面**；三向区分口径逐字执行（§5）；pathNotFoundCount 计数与 NavStats 联动 |
 | NavGenerationSlot | 模块自持原子代际槽（非 Core 设施） | 查询侧经 NV-2 GenSlotValidate [Any] 无锁校验（唯一数据供给缝）；本叶不直触槽结构 |
 | BuildRecord+Queued | 自持排队（零虚构设施） | 本叶零烘焙链符号（NV-3/NV-4/NV-5 全隔离——只消费 baked 成品与 NV-5 索引） |
 | 零文件 IO | R2 勘误口径 | 本叶零文件 IO 原语 |
 | 代际校验解析结构 | NavGenerationSlot（[Game] 写 / [Any] 读，THR-R03） | 查询为读侧——持旧代际句柄在 Unregister 后经 epoch 比对结构性消解（§5 竞态行查询侧） |
+
+---
+
+## §0 评审记录
+
+| 轮次 | 结论 | 意见摘要 |
+|---|---|---|
+| — | 首版产出 | module-designer 首版产出（2026-11-29），无历史轮次 |
+| R1 | 评审通过 | guardian 叶子评审通过（2026-11-29，归档 MODULE3-LEAF-REVIEW.md）；同批仲裁工单 A 裁定回填（NV-QRY-1=A：FindPath 维持 [Game]，归档同文件 §9） |
 
 ---
 
@@ -195,7 +205,7 @@ fn ReportPathNotFound()                   // [Any]；0009 触发时经观测面�
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| NV-QRY-1 | FindPath 查询线程 | 方案 A：维持 `[Game]` | Core FrameArena 单线程归属 | 已裁定 A，与 LC5-R-1 并案。 |
+| NV-QRY-1 | FindPath 查询线程 | 方案 A：维持 `[Game]`（候选 B=放宽 [Any] 留档不删，工单原文见 MODULE3-LEAF-REVIEW.md §3-①） | Core FrameArena 单线程归属 | **已裁定=A（人工 2026-11-29）**：FindPath 维持 [Game]，零签名修订、零冻结面触碰；归档 MODULE3-LEAF-REVIEW.md §9 |
 | NV-QRY-2 | A* 退化缓解（长直走廊启发式失效）：暂不处理（退化面监控） vs 跳层加速（hierarchical search） vs 加权启发式 | A=暂不处理（预算为告警级观测，退化场景未实证）；B=跳层（典型加速 10×+，internal 面复杂度增加）；C=加权启发式（改动最小，最优性受损需评估） | 0.1ms 预算边缘场景、A* 最优性语义 | 倾向 A 起步（回归基准实证退化后再评 B/C——契约不变，internal 演进面） |
 | NV-QRY-3 | open list 实现：二叉堆（当前） vs 桶队列（dial's 变体，边权离散时） | A=二叉堆（通用、实现面已定）；B=桶队列（均匀网格边权近似均匀时更快，但实现复杂度与边界处理多） | A* 主循环热点、0.1ms 预算余量 | 倾向 A（预算达标前提下零切换动机） |
 | NV-QRY-4 | 0009 计数上报机制：NV-7 观测面原子槽（当前） vs 本叶自持计数器 + NV-7 拉取 | A=观测面宿主（计数单点、NavStats 汇集零搬运）；B=自持拉取（本叶零依赖 NV-7 符号更彻底，但多一层数据搬运） | NavStats 联动、NV-6/NV-7 接缝纯度 | 倾向 A（原子槽单点已零锁零反向调用，B 无实质增益） |

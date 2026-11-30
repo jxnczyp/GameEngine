@@ -1,7 +1,8 @@
 # Localization 叶子详设：LC-5 文本与资源变体检索核心（loc_query）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
-> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 A（LC5-R-1 GetText [Game]→[Any] 放宽评估，与 NV-QRY-1 并案，归档 MODULE3-LEAF-REVIEW.md）），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md）**
+> **仲裁工单 A 已裁决（2026-11-29）**——LC5-R-1 = 方案 A（与 NV-QRY-1 并案）：GetText/GetTextFormat 维持 [Game]（零签名修订、零冻结面触碰），归档 MODULE3-LEAF-REVIEW.md §9；冻结挂起解除，裁决回填完成。
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-5 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 **Asset/Profiler/ECS 符号零引用**（零打点调用——GetTextFormat 采样式 Zone 调用点归 LC-6 观测面由调用侧包裹，本叶为纯查询面）。
 > 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（查询结果为值语义输出，到实体/UI/场景的应用归消费方经服务注入承接——本叶零呈现应用面）· **LC-ARB-2=C**（查询输出驻留调用方 FrameArena，Arena 分配不另记账——查询路径稳态零堆分配 MEM-R05；本叶自有预分配面若有记 Tag=Localization）· **LC-ARB-3=A**（本叶零写侧——对 LC-2 代际槽纯读侧无锁比对，与 [Game] 提交竞态经时序性出清 + 视图有效期契约结构性消解）· **LC-ARB-4=①A**（本叶零事件发布原语、零感知轮询通道——事件订阅归消费方）。**LC-ARB-4② 已裁定 A，GetText 维持 [Game]（LC5-R-1）**。表状态翻转/宽限窗口径：本叶为纯读侧——视图有效期契约 = issuing 时刻帧序号锚定（发出帧当帧内有效，非消费时点帧界）+ 提交帧内旧表驻留（延迟一同步点时序性出清，LC-3=A 终态）；多字节镜像：本叶零镜像消费（GetSwitchState/QueryLocStats 归 LC-4/LC-6）。
@@ -26,7 +27,7 @@
 ### 1.2 做什么 / 不做什么
 
 - **做**：GetText（哈希查找 + ≤256B 文本 arena 拷贝；回退链逐级；全链未命中 → 0x0012_0001 TextNotFound + missCount——**合法领域结果非告警级**，三向区分口径 0001/0003/通用段 NotFound）；GetTextView（[Any] 零分配零拷贝；**issuing 时刻帧序号内部捕获**——视图有效期锚定发出时点所在帧，非消费时点帧界；DEBUG 跨切换点缓存使用计数告警，RELEASE 契约依赖调用方纪律）；IsViewCurrent（epoch 与 LC-2 LocaleGenerationSlot 无锁比对；过期 false——字节仍有效至退役窗出清，**契约性旧值非悬垂**）；GetTextFormat（{n} 槽位 n∈[0,15]；槽位越界 = 占位符原样保留 + fmtPlaceholderMissCount——合法降级非 Err，API-R04 经统计面暴露不静默；**ICU 类复数/选择器方案 = LC-ARB-8① 扩权封口，不自行实现**）；QueryLocalizedGuid（映射段命中 → 变体 GUID isVariant=true + 回退链逐级；未命中 → canonical 原样返回 isVariant=false 合法领域结果；**只输出 GUID 不执行加载**——变体资源加载由消费方经 Asset 异步链路完成，ASSET-R01/R02 GUID 单一引用面）；回退链逐级查找原语；查询路径稳态零堆分配（MEM-R05：输出驻留调用方 FrameArena / 零拷贝视图）；查询侧降级表达（0x0012_0002 TableNotReady——目标表未 Ready）；计数宿主（汇集归 LC-6，本叶不反向调用）。
-- **不做**：表数据持有（经 LC-2 ActiveSetView 只读缝取只读视图；**禁跨切换点缓存视图；content/index 内部指针逃出 Record 边界 = 详设 §3.1 禁持条款**）；索引构建（LC-2，只读使用不重建）；切换排定与提交（LC-4）；装配校验（LC-3）；Zone 打点调用（LC-6 观测面）；查询结果的呈现应用（UI/实体应用归消费方——LC-1=A）；LC-ARB-4② 放宽裁决（登记评估，本层不裁决）。
+- **不做**：表数据持有（经 LC-2 ActiveSetView 只读缝取只读视图；**禁跨切换点缓存视图；content/index 内部指针逃出 Record 边界 = 详设 §3.1 禁持条款**）；索引构建（LC-2，只读使用不重建）；切换排定与提交（LC-4）；装配校验（LC-3）；Zone 打点调用（LC-6 观测面）；查询结果的呈现应用（UI/实体应用归消费方——LC-1=A）；LC-ARB-4② 线程归属（已随仲裁工单 A 裁定=A，2026-11-29，归档 MODULE3-LEAF-REVIEW.md §9）。
 
 ### 1.3 允许依赖
 
@@ -175,8 +176,8 @@ fn LookupWithFallback(TextKey key, ActiveLocaleView active) -> LookupResult
 
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
-| LC5-R-1 | GetText 查询线程 | 方案 A：维持 `[Game]` | Core FrameArena 单线程归属 | 已裁定 A，与 NV-QRY-1 并案。 |
+| LC5-R-1 | GetText 查询线程 | 方案 A：维持 `[Game]`（候选 B=放宽 [Any] 留档不删，工单原文见 MODULE3-LEAF-REVIEW.md §3-①） | Core FrameArena 单线程归属 | **已裁定=A（人工 2026-11-29）**：GetText/GetTextFormat 维持 [Game]，零签名修订、零冻结面触碰；归档 MODULE3-LEAF-REVIEW.md §9 |
 | LC5-R-2 | 键哈希算法选型（详设 §2.7 internal 面）：**约束 = 哈希算法须与 .kloc 索引段资产端预计算算法一致**（详设 §7——子格式内固化为索引段，运行时仅对入参求哈希一次） | A=算法随 .kloc 子格式登记在 Asset §7 落账时一并固化（单一权威点，资产端与运行时零漂移）；B=本叶独立选型 + 资产端对齐（双点维护，漂移风险） | LC-ARB-7 批处理（Asset §7 子格式登记）、LC-2 BeginIndexBuild | 倾向 A（**不预设具体算法**——编号与算法以 Asset §7 批处理落账分配为准，登记序收口规则见 LC-1 §2 撞号注记） |
 | LC5-R-3 | GetTextFormat 槽位替换实现形态：单遍扫描 + arena 增长写入（当前倾向）vs 两遍扫描（先计输出长度再拷贝） | A=单遍（O(n) 单扫描；arena 尾部增长探测承接输出长度不可先知）；B=两遍（输出长度可先知精确预分配，但 O(2n) 扫描） | GetTextFormat ≤2µs 预算 | 倾向 A（文本输出有界 + arena 增长面成本低于二次扫描；B 留档——若 arena 增长探测开销实测超预算再评估） |
 
-**既有工单分流状态对照（guardian 三清单终态口径，本叶不改判、仅对照登记）**：LC-ARB-4② 为唯一未决议子项（其余 LC-ARB-1/2/3/4 主项已决议结项，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）——本叶为放宽评估登记落位叶，维持 [Game] 默认表述（§2/§8 线程标注按 A 口径落档，B 不预设）；LC-ARB-5 放行（登记类——①槽位参数越界语义/②键归一化两子项在本叶消费面呈现，登记不裁决）；LC-ARB-6/7 文档维护批处理项（LC5-R-2 与 LC-ARB-7 联动）；LC-ARB-8 扩权出口登记（①ICU 格式化/⑤字体渲染整形在本叶禁止清单封口）；LC-ARB-9 人工确认待办（本叶零感知）。
+**既有工单分流状态对照（guardian 三清单终态口径，本叶不改判、仅对照登记）**：LC-ARB-4② = 本叶 LC5-R-1 升单载体，**已随仲裁工单 A 裁定 = A（与 NV-QRY-1 并案，人工 2026-11-29，归档 MODULE3-LEAF-REVIEW.md §9）**——GetText 维持 [Game] 终态（§2/§8 线程标注即终态口径，候选 B 留档不删）；LC-ARB-1/2/3/4 主项已决议结项，归档 MODULE-BATCH-ARB11-19.md，2026-11-29；LC-ARB-5 放行（登记类——①槽位参数越界语义/②键归一化两子项在本叶消费面呈现，登记不裁决）；LC-ARB-6/7 文档维护批处理项（LC5-R-2 与 LC-ARB-7 联动）；LC-ARB-8 扩权出口登记（①ICU 格式化/⑤字体渲染整形在本叶禁止清单封口）；LC-ARB-9 人工确认待办（本叶零感知）。

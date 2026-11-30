@@ -1,9 +1,11 @@
 # Streaming 叶子详设：ST-4 预算派发面（dispatch_plane）——派发面（经 Asset 类型擦除入口）落位
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
-> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 B（ST-D-R2）：LoadChunked 触发判定落位，归档 MODULE3-LEAF-REVIEW.md），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md）**
+> **仲裁工单 B 已裁决（2026-11-29）**——ST-D-R2 = 方案 A：Asset 自决分块，Streaming 统一调用 LoadErased（零分块形态感知），归档 MODULE3-LEAF-REVIEW.md §9；冻结挂起解除，ST-4 分块路径"不视为可编码"时点约束解除，裁决回填完成。
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[streaming_module_detailed_design.md](../streaming_module_detailed_design.md) v1.2 §4.2③ / §2.5 / §3.1（派发回执形态）/ §5 表行 5/6 / §6 / §8 · 拆分唯一权威：[split_L1.md](split_L1.md) §3 ST4 行
-> 决议归档：[MODULE-BATCH-ARB11-19.md](../arbitration_records/MODULE-BATCH-ARB11-19.md)（工单包⑲：**ST-4=A** Asset 类型擦除异步加载入口 + LoadChunked 分块入口——Asset 详设 v1.3 §2.2 增补面已回填落账，派发面可编码时点已解除）
+> 决议归档：[MODULE-BATCH-ARB11-19.md](../arbitration_records/MODULE-BATCH-ARB11-19.md)（工单包⑲：**ST-4=A** Asset 类型擦除异步加载入口——Asset 详设 v1.3 §2.2 增补面已回填落账，派发面可编码时点已解除）
+> 仲裁归档：[MODULE3-LEAF-REVIEW.md](../arbitration_records/MODULE3-LEAF-REVIEW.md) §9（工单 B **ST-D-R2=A** 人工裁决 2026-11-29——分块请求统一经 LoadErased 提交终态落定，ST-4 分块路径"不视为可编码"时点约束解除）
 > 依赖权威：[global_deps.md](../global_deps.md) v1.4 第 25 行 `streaming: [core, asset, profiler]` · 01 §3.1 · rules/engine_rules.yaml dag_edges——三处一致；缺边/冲突→登记 §9 工单，不自行回填
 > 宪法锚点：ASSET-R01/R02 · API-R02/R03 · MEM-R01/R05 · THR-R01/R06/R08 · DEP-R01/R02 · 01 §5.1 规则 4（行为边界加重项）
 > 叶子标记：【叶子，停止拆分】· 预估业务 C++ ≈320 行（候集与 aging ~130、预算切片与顺延 ~70、类型擦除派发接缝与意图/Pinned 映射 ~80、在飞上限与饥饿上报 ~40；**≤500 达标，零豁免**——超限登记 §9 工单，不自行切割）
@@ -22,14 +24,14 @@
 
 ### 1.1 单一职责
 
-候选拓扑切片与每帧预算派发决策——按 band 序 → weight → aging 补偿取项，经 **Asset 类型擦除异步加载入口**（ST-4=A：泛化提交 + ErasedLoadHandle 族票据返回 + LoadChunked 分块入口，Asset v1.3 §2.2 已回填增补面）执行派发；意图映射（Load/Warmup）与派发时 Pinned 映射。派发序语义不变承诺（internal 实现可换，契约派发序 = band 桶序 → 带内 weight → aging 序）。
+候选拓扑切片与每帧预算派发决策——按 band 序 → weight → aging 补偿取项，经 **Asset 类型擦除异步加载入口**（ST-4=A：泛化提交 + ErasedLoadHandle 族票据返回；分块请求统一经 LoadErased 提交——Asset 内部依据分块元数据自决路由块表，本叶零分块形态感知【ST-D-R2=A 终态，归档 MODULE3-LEAF-REVIEW.md §9】）执行派发；意图映射（Load/Warmup）与派发时 Pinned 映射。派发序语义不变承诺（internal 实现可换，契约派发序 = band 桶序 → 带内 weight → aging 序）。
 
 ### 1.2 做什么 / 不做什么
 
 - **做**：
   - 优先级候集实现（band 桶序 + 带内 weight + aging 窗口提权——internal 档位：惰性重排/增量堆允许，派发序语义不变）；
   - dispatchPerTick 预算切片（超额项顺延下帧、进度不回退；预算参数由 ST-8 传入：StreamConfig 值或 ST-6 策略覆盖值——ST-8 预算调度落位的切片执行端）；
-  - **派发接缝**：Load/Warmup 意图经 Asset 类型擦除泛化提交承载（统一调用 LoadErased，Asset 按清单判定分块，ST-D-R2=A）；派发调用点 [Game] 对齐 Asset Load [Game] 契约；
+  - **派发接缝**：Load/Warmup 意图经 Asset 类型擦除泛化提交承载（统一调用 LoadErased，分块请求经同一入口提交——Asset 内部自决路由块表，Streaming 零分块形态感知，与 §1.2 行为边界一致；ST-D-R2=A 终态）；派发调用点 [Game] 对齐 Asset Load [Game] 契约；
   - completeAsPinned → Asset LoadFlags Pinned 映射（**映射发生在派发调用点 [Game]**，顶层 §2.5 口径）；
   - 回执票据写入 ST-3 ItemRecord（ErasedLoadHandle 族，零类型信息回流）；
   - maxInFlight 在飞上限判定（超限暂停派发，结算后恢复）；
@@ -100,7 +102,7 @@ fn ReportStarvation(顺延计数增量)                     // [Game]；starvati
 
 - **初始化**：无独立初始化时序（候集视图随 ST-3 Reserve 就绪、随批登记增量刷新）；
 - **每帧派发时序**（[Game]，ST-8 tick ③ 段）：ApplyAging（窗口提权）→ DispatchSlice（在飞上限判定 → band 桶序/weight/aging 取 budget 项）→ 逐项 MapIntentAndPinned（意图 + Pinned 映射）→ SubmitErasedLoad（Asset 类型擦除入口，[Game] 对齐 Asset Load 契约）→ 票据写 ST-3 + itemState 翻转 Dispatched → 顺延余量 ReportStarvation → 返回 dispatchedThisTick（ST-8 统计入账）；全程零阻塞等待（THR-R08）；
-- **异步**：派发后加载执行完全在 Asset 管线内（[IO] 读解码 → [Game 提交点] 装配 → Ready——streaming 全程不在链上）；完成感知 = ST-5 轮询主通道（ST-8=A 落定终态）；
+- **异步**：派发后加载执行完全在 Asset 管线内（[IO] 读解码 → [Game 提交点] 装配 → Ready——streaming 全程不在链上）；分块资产由 Asset 内部自决路由块表，本叶零分块形态感知（ST-D-R2=A 终态）；完成感知 = ST-5 轮询主通道（ST-8=A 落定终态）；
 - **销毁**：无独立销毁时序（候集视图随 ST-3 ReleaseAll 一并回收；关停段派发停止 = ST-8 停产态后 DispatchSlice 不再被调用）。
 
 ---
@@ -156,5 +158,5 @@ fn ReportStarvation(顺延计数增量)                     // [Game]；starvati
 | # | 权衡点 | 候选方案 | 影响面 | 倾向 |
 |---|---|---|---|---|
 | ST-D-R1 | 候集实现形态：惰性重排（脏标记 + 取项时调整，当前口径允许）vs 每次变更全量重排 vs 增量堆 | A=惰性重排（风暴场景摊还最优、实现简单）；B=全量重排（派发序强确定，但风暴下 O(n log n)/帧）；C=增量堆（严格序，实现复杂度最高） | 顶层 §6 风险点①、优先级风暴压测 | 倾向 A（派发序语义不变承诺由测试断言锁定，实现可演进；C 留作风暴压测不达标时演进项） |
-| ST-D-R2 | 分块触发判定 | A：由 Asset 检查清单并选择读取路径 | Asset §2.2 / ST-4 派发 | 已裁定 A。Streaming 统一调用 `LoadErased`，请求描述与驻留策略无需分块字段。 |
+| ST-D-R2 | 分块触发判定 | A：由 Asset 检查清单并选择读取路径（候选 B=提示位 v1-evolving/折中③留档不删，工单原文见 MODULE3-LEAF-REVIEW.md §3-②） | Asset §2.2 / ST-4 派发 | **已裁定=A（人工 2026-11-29）**：Asset 自决分块，Streaming 统一调用 LoadErased，零分块形态感知；归档 MODULE3-LEAF-REVIEW.md §9 |
 | ST-D-R3 | starvationCount 上报通道：落 ST-3 原子计数族、ST-7 只读聚合（当前拆分口径）vs 新增 ST-4→ST-7 层内边直写 | A=经 ST-3 计数族（真值源单一、不新增层内边——层内边集为 split_L1 §2 唯一权威）；B=直写 ST-7（少一跳，但新增层内边须 guardian 确认 + split_L1 边集修订） | 层内依赖图权威性、ST-7 聚合口径 | 倾向 A（不新增边；B 若提请属拆分权威文档修订，须走 §9 工单交 guardian，不自行回填） |

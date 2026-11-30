@@ -1,7 +1,8 @@
 # Localization 叶子详设：LC-2 表实例存储与代际槽（loc_store）
 
-> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**待评审**
-> **冻结挂起（2026-11-29）**——本叶 §9 含升人工仲裁工单（仲裁工单 C（LC2-R-4）：LoadTable 幂等面 × Failed 态重载衔接（联动 LC3-R-2），归档 MODULE3-LEAF-REVIEW.md），裁决回填后补冻结落卷标注；编码闸门暂闭（仅本叶）。
+> 文档版本：v1.0（2026-11-29，module-designer 首版产出）　评审状态：**评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md）**
+> **仲裁工单 C 已裁决（2026-11-29）**——LC2-R-4 = 方案 B：Failed 为终态，重载须 Release 后重新 LoadTable 登记（释放后同 Guid 重登记返回新句柄代际，幂等承诺仅覆盖未 Release 的重复登记），联动 LC3-R-2=A 失败表退出轮询，归档 MODULE3-LEAF-REVIEW.md §9；冻结挂起解除，裁决回填完成。
+> **冻结落卷（2026-11-29，9 新模块叶子批次）**——叶子评审通过（guardian 2026-11-29，归档 MODULE3-LEAF-REVIEW.md），叶内工单分流闭环（放行+批处理已闭合），接口冻结，module-implementer 编码闸门开放（受同模块挂起叶仲裁单时点约束的联动面除外）
 > 上位文档：[localization_module_detailed_design.md](../localization_module_detailed_design.md) v1.2 · 拆分：[split_L1.md](split_L1.md) §3 LC-2 行（权威叶子表）
 > 依赖权威源核对（2026-11-29）：global_deps.md `localization: [core, asset, profiler]` / engine_rules.yaml dag_edges 行 / banned_edges DEP-R11 行——三处一致在位，**无缺边、无冲突，无需登记边回填工单**；本叶 Asset 直调点（Load/SetPinned/Unpin）= 全模块三处直调点中本叶独占三处（另 GetLoadState 轮询归 LC-3），均在 `Localization→Asset` 权威边内。
 > 决议内化（工单包⑱，归档 MODULE-BATCH-ARB11-19.md，2026-11-29）：**LC-ARB-1=A**（本叶零服务注入感知——纯内部实现面，经 LC-1 接口锚点被服务对象聚合转发）· **LC-ARB-2=C**（MemTag=Localization——本叶为模块主要分配点，全量记账见 §3）· **LC-ARB-3=A**（[Game] 帧同步点提交 + 延迟一同步点释放——本叶承载退役窗时序性出清原语与代际槽结构，写动作由 LC-4/LC-6 触发，槽结构归本叶、递增执行点归调用侧，不产生第二写点）· **LC-ARB-4=①A**（本叶零事件发布原语）。表状态翻转统一口径（R2b 修订后终态）：**Record.state 唯一写点 = LC-3 Update① 轮询 Asset GetLoadState 后镜像翻转**——本叶仅提供原子 u8 槽位与有界镜像翻转口，LoadTable 登记点仅创建初始态 Loading、非翻转写点。宽限窗可判定量表述（R2b 终态）：**时序性出清 = 提交点不释放、延迟一个同步点即出清，不判定"活跃视图票据引用"（[Any] 读面不可判定量，不作为出清条件）**。多字节镜像发布形态已落名：seqlock 序号校验镜像 / 双缓冲镜像二选一 = **internal 实现期选型**（§9 LC2-R-1），契约面承诺 THR-R03 单写多读 + 读侧无撕裂（标量走单原子、多字节走镜像机制分档——对照 audio GetVoiceState 口径与 Asset §3.1 Record.state 原子 u8 先例，引用均已核对放行状态）。
@@ -242,6 +243,6 @@ SwitchMirror / StatsMirror 镜像槽               // 多字节 POD 发布原语
 | LC2-R-1 | **镜像槽发布机制实现期选型**（详设 §2.3/§2.5/§3.1 落名 = internal 实现期选型，契约面承诺 THR-R03 单写多读 + 读侧无撕裂不变）：seqlock 序号校验镜像 vs 双缓冲镜像 | A=seqlock（内存减半、写侧单次拷贝；读侧校验失败重读——镜像读面 GetSwitchState/QueryLocStats 为低频状态查询、写频 ≤1 帧/次，重试概率≈0）；B=双缓冲（读侧恒取完整槽零重试，但内存翻倍 + 槽指针翻转面） | LC-4 GetSwitchState、LC-6 QueryLocStats、LC-5（零感知）| 倾向 A（读面低频是决定性工况；B 留档——若未来镜像读面进热路径再评估。**internal 选型，两型实现均须通过 §8 无撕裂 TSAN 用例，契约面零改动**） |
 | LC2-R-2 | 索引预建执行形态：一次性完成（当前）vs 分帧预建（超大表 spike 摊帧） | A=一次性（≤5ms@10 万键，装配期执行不计帧预算，实现最简）；B=分帧（spike 摊帧，但引入预建中间态与 Ready 判定复杂化） | LC-3 调度、详设 §6 风险点③ | 倾向 A（v1 万键级工况 spike 可接受；B 留作超大表工况演进项） |
 | LC2-R-3 | 退役窗出清批处理粒度：每帧全量出清（当前）vs 有界配额（每帧 ≤N 表） | A=全量（窗口深度常态 ≤1，摊还开销可忽略）；B=配额（极端连续切换下限帧开销，但引入窗口积压与残量判定） | LC-6 Update③ 摊还预算 | 倾向 A |
-| LC2-R-4 | Failed 态重载语义 | B：`Failed` 为终态，释放后重新登记 | LC-3 轮询面与调用方句柄 | 已裁定 B；LC3-R-2 联动裁定 A，失败表退出轮询。 |
+| LC2-R-4 | Failed 态重载语义 | B：`Failed` 为终态，释放后重新登记 | LC-3 轮询面与调用方句柄 | 已裁定 B；LC3-R-2 联动裁定 A，失败表退出轮询。（工单原文见归档 MODULE3-LEAF-REVIEW.md §3-③） |
 
 **既有工单分流状态对照（guardian 三清单终态口径，本叶不改判、仅对照登记）**：LC-ARB-1=A / LC-2=C / LC-3=A / LC-4=①A 已决议结项（归档 MODULE-BATCH-ARB11-19.md，2026-11-29）；LC-ARB-5 放行（登记类）；LC-ARB-6/7 文档维护批处理项（0x0012 段回填 / Asset 侧 .kloc 登记——本叶 §2/§7 只注记不回填）；LC-ARB-8 扩权出口登记（本叶禁止清单封口表内容热改写⑦）；LC-ARB-9 人工确认待办（本叶零感知）。
