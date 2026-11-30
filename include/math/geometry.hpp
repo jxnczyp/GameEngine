@@ -41,13 +41,17 @@ struct AABB {
   Vec3 min;
   Vec3 max;
 
-  // §2.2 常量：Merge 恒等元；Surface/Volume = 0（详设 §2.2）
-  static constexpr AABB Empty{Vec3{std::numeric_limits<float>::infinity(),
-                                   std::numeric_limits<float>::infinity(),
-                                   std::numeric_limits<float>::infinity()},
-                              Vec3{-std::numeric_limits<float>::infinity(),
-                                   -std::numeric_limits<float>::infinity(),
-                                   -std::numeric_limits<float>::infinity()}};
+  // §2.2 常量：Merge 恒等元；Surface/Volume = 0（详设 §2.2）。
+  // 静态成员函数形式：类内 constexpr 变量在自身类型未完整处非法
+  // （2026-11-30 主会话编译验证修正），名字/语义不变。
+  static constexpr AABB Empty() noexcept {
+    return AABB{Vec3{std::numeric_limits<float>::infinity(),
+                     std::numeric_limits<float>::infinity(),
+                     std::numeric_limits<float>::infinity()},
+                Vec3{-std::numeric_limits<float>::infinity(),
+                     -std::numeric_limits<float>::infinity(),
+                     -std::numeric_limits<float>::infinity()}};
+  }
 };
 
 // 球体（16B）：本叶子入口 DEBUG 断言 radius≥0；负半径语义仅由 frustum 叶子按
@@ -56,8 +60,9 @@ struct Sphere {
   Vec3 center;
   float radius;
 
-  // §2.2 常量：仅供 frustum 全包含优化通道；本叶子函数入口拒绝（详设 §2.2）
-  static constexpr Sphere Empty{Vec3::Zero, -1.0f};
+  // §2.2 常量：仅供 frustum 全包含优化通道；本叶子函数入口拒绝（详设 §2.2）。
+  // 成员函数形式同上。
+  static constexpr Sphere Empty() noexcept { return Sphere{Vec3::Zero(), -1.0f}; }
 };
 
 // 平面（16B）：方程约定 n·p + d = 0（v1-frozen 唯一定义点）；normal 单位化约定。
@@ -160,8 +165,8 @@ constexpr AABB Merge(AABB a, AABB b) noexcept {
 // 文档（约束组件缩放范围），本叶子不做输入钳制。
 inline AABB Transformed(AABB b, Mat4 m) noexcept {
   assert(detail::DebugAabbInvariantOk(b));
-  Vec3 mn = Vec3::Zero;
-  Vec3 mx = Vec3::Zero;
+  Vec3 mn = Vec3::Zero();
+  Vec3 mx = Vec3::Zero();
   bool first = true;
   for (int i = 0; i < 8; ++i) {
     const Vec3 corner{(i & 1) != 0 ? b.max.x : b.min.x,

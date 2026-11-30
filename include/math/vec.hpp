@@ -34,9 +34,10 @@ struct Vec2 {
   float x;
   float y;
 
-  // §2.2 常量（v1-evolving 既有约定）
-  static constexpr Vec2 Zero{0.0f, 0.0f};
-  static constexpr Vec2 One{1.0f, 1.0f};
+  // §2.2 常量（v1-evolving 既有约定）。静态成员函数形式：类内 constexpr 变量在
+  // 自身类型未完整处非法（2026-11-30 主会话编译验证修正），名字/语义不变。
+  static constexpr Vec2 Zero() noexcept { return Vec2{0.0f, 0.0f}; }
+  static constexpr Vec2 One() noexcept { return Vec2{1.0f, 1.0f}; }
 };
 
 struct Vec3 {
@@ -44,13 +45,13 @@ struct Vec3 {
   float y;
   float z;
 
-  // §2.2 常量；Zero 参与 Normalize 失败语义（§2.5，v1-frozen）
-  static constexpr Vec3 Zero{0.0f, 0.0f, 0.0f};
-  static constexpr Vec3 One{1.0f, 1.0f, 1.0f};
+  // §2.2 常量；Zero 参与 Normalize 失败语义（§2.5，v1-frozen）。成员函数形式同上。
+  static constexpr Vec3 Zero() noexcept { return Vec3{0.0f, 0.0f, 0.0f}; }
+  static constexpr Vec3 One() noexcept { return Vec3{1.0f, 1.0f, 1.0f}; }
   // 单位轴：供轴向构造（quat 叶子 FromAxisAngle 消费方对接）
-  static constexpr Vec3 UnitX{1.0f, 0.0f, 0.0f};
-  static constexpr Vec3 UnitY{0.0f, 1.0f, 0.0f};
-  static constexpr Vec3 UnitZ{0.0f, 0.0f, 1.0f};
+  static constexpr Vec3 UnitX() noexcept { return Vec3{1.0f, 0.0f, 0.0f}; }
+  static constexpr Vec3 UnitY() noexcept { return Vec3{0.0f, 1.0f, 0.0f}; }
+  static constexpr Vec3 UnitZ() noexcept { return Vec3{0.0f, 0.0f, 1.0f}; }
 };
 
 struct alignas(16) Vec4 { // 对齐 16：SIMD 友好路径（详设 §2.1）
@@ -59,9 +60,9 @@ struct alignas(16) Vec4 { // 对齐 16：SIMD 友好路径（详设 §2.1）
   float z;
   float w;
 
-  // §2.2 常量
-  static constexpr Vec4 Zero{0.0f, 0.0f, 0.0f, 0.0f};
-  static constexpr Vec4 One{1.0f, 1.0f, 1.0f, 1.0f};
+  // §2.2 常量（成员函数形式同上）
+  static constexpr Vec4 Zero() noexcept { return Vec4{0.0f, 0.0f, 0.0f, 0.0f}; }
+  static constexpr Vec4 One() noexcept { return Vec4{1.0f, 1.0f, 1.0f, 1.0f}; }
 };
 
 // 布局纪律：编译期锁定 size/align（详设 §2.1；trivially-copyable 断言归测试锚点 §8）
@@ -109,7 +110,7 @@ inline Vec2 Normalize(Vec2 v) noexcept {
   const float len2 = LengthSqr(v);
   if (len2 < EPS * EPS) {
     detail::MathInvalidOpInc(detail::InvalidOpKind::NormalizeZero); // 详设 §4 DEBUG 失败链
-    return Vec2::Zero;
+    return Vec2::Zero();
   }
   return Scale(v, 1.0f / std::sqrt(len2));
 }
@@ -119,7 +120,7 @@ inline Vec2 Normalize(Vec2 v) noexcept {
 inline bool NormalizeSafe(const Vec2& v, Vec2& out) noexcept {
   const float len2 = LengthSqr(v);
   if (len2 < EPS * EPS) {
-    out = Vec2::Zero;
+    out = Vec2::Zero();
     return false;
   }
   out = Scale(v, 1.0f / std::sqrt(len2));
@@ -198,7 +199,7 @@ inline Vec3 Normalize(Vec3 v) noexcept {
   const float len2 = LengthSqr(v);
   if (len2 < EPS * EPS) { // 零向量与近零向量同路径（详设 §5，阈值随 numeric EPS）
     detail::MathInvalidOpInc(detail::InvalidOpKind::NormalizeZero); // 详设 §4 DEBUG 失败链
-    return Vec3::Zero; // v1-frozen：零向量→Zero，不 NaN 传播
+    return Vec3::Zero(); // v1-frozen：零向量→Zero，不 NaN 传播
   }
   return Scale(v, 1.0f / std::sqrt(len2)); // LengthSqr + 开方路径（详设 §6）
 }
@@ -208,7 +209,7 @@ inline Vec3 Normalize(Vec3 v) noexcept {
 inline bool NormalizeSafe(const Vec3& v, Vec3& out) noexcept {
   const float len2 = LengthSqr(v);
   if (len2 < EPS * EPS) {
-    out = Vec3::Zero;
+    out = Vec3::Zero();
     return false;
   }
   out = Scale(v, 1.0f / std::sqrt(len2));
@@ -255,7 +256,7 @@ inline Vec3 Refract(Vec3 incident, Vec3 normal, float eta) noexcept {
   const float cosi = -Dot(incident, normal);
   const float sint2 = eta * eta * (1.0f - cosi * cosi);
   if (sint2 > 1.0f) {
-    return Vec3::Zero; // 全内反射
+    return Vec3::Zero(); // 全内反射
   }
   const float cost = std::sqrt(1.0f - sint2);
   return Add(Scale(incident, eta), Scale(normal, eta * cosi - cost));
@@ -299,7 +300,7 @@ inline Vec4 Normalize(Vec4 v) noexcept {
   const float len2 = LengthSqr(v);
   if (len2 < EPS * EPS) {
     detail::MathInvalidOpInc(detail::InvalidOpKind::NormalizeZero); // 详设 §4 DEBUG 失败链
-    return Vec4::Zero;
+    return Vec4::Zero();
   }
   return Scale(v, 1.0f / std::sqrt(len2)); // Vec4 允许 intrinsics 替代（构建档位，详设 §6）
 }
@@ -308,7 +309,7 @@ inline Vec4 Normalize(Vec4 v) noexcept {
 inline bool NormalizeSafe(const Vec4& v, Vec4& out) noexcept {
   const float len2 = LengthSqr(v);
   if (len2 < EPS * EPS) {
-    out = Vec4::Zero;
+    out = Vec4::Zero();
     return false;
   }
   out = Scale(v, 1.0f / std::sqrt(len2));
