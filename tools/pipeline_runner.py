@@ -18,10 +18,18 @@
 
 簇相位（cluster phase）：pending → implementing → compile-fail(可回 implementing) → testing → tested
 叶状态（leaf status）：frozen → implementing → compile-fail → testing → tested → integrated
+
+v1.8 单提示词自足（2026-11-30 派发提速）：
+- implementer 提示词内联三份**逐字原文**（不经 LLM 改写，杜绝摘要漂移成为第二事实源）：
+  ①本叶详设全文；②各上游叶详设 §对外公开API契约 整节；③engine_rules.yaml 全局规则小节
+  （error_segments/thread_rules/memory_rules）——每份附派发时 sha256 前16位完整性哈希；
+- 派发时实时读盘抽取，文档不在/章节缺失即拒绝派发（缺『对外公开API契约』标题视为文档结构缺陷）；
+- 提示词新增落盘纪律：每产物文件一次性完整 write，禁渐进 Edit。
 """
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import sys
@@ -159,6 +167,61 @@ def _layout_line(lid, graph):
     else:
         parts.append(f"实现落位：{conf.get('impl_dir') or f'src/{module}'}/（.cpp）")
     return "\n".join(parts)
+
+
+# ---------------------------------------------------------------- v1.8 逐字摘录器（禁 LLM 改写，杜绝第二事实源）
+def _doc_text(rel_path):
+    full = os.path.join(ROOT, rel_path)
+    if not os.path.exists(full):
+        sys.exit(f"[错误] 设计文档不存在：{rel_path}——禁止派发（先补文档）")
+    return open(full, encoding="utf-8").read()
+
+
+def _sha16(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _markdown_section(rel_path, title_keywords, missing_fatal=True):
+    """机械摘录 markdown 文档中标题含 title_keywords 的 ## 整节（逐字，至下一个 ## 为止）。"""
+    lines = _doc_text(rel_path).splitlines()
+    start = None
+    for i, l in enumerate(lines):
+        if l.startswith("## ") and all(k in l for k in title_keywords):
+            start = i
+            break
+    if start is None:
+        if missing_fatal:
+            sys.exit(f"[错误] {rel_path} 未找到标题含 {title_keywords} 的 ## 章节——禁止派发（先修文档结构）")
+        return None, None
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if lines[j].startswith("## "):
+            end = j
+            break
+    section = "\n".join(lines[start:end]).strip()
+    return section, _sha16(section)
+
+
+def _yaml_top_sections(rel_path, keys):
+    """机械摘录 YAML 顶层键整节（逐字，至下一个顶层键为止）。"""
+    lines = _doc_text(rel_path).splitlines()
+    out = []
+    for key in keys:
+        start = None
+        for i, l in enumerate(lines):
+            if l.startswith(f"{key}:"):
+                start = i
+                break
+        if start is None:
+            sys.exit(f"[错误] {rel_path} 缺顶层键 {key}:——禁止派发")
+        end = len(lines)
+        for j in range(start + 1, len(lines)):
+            if lines[j] and not lines[j][0].isspace() and not lines[j].startswith("#"):
+                end = j
+                break
+        out.append("\n".join(lines[start:end]).strip())
+    digest = "\n\n".join(out)
+    return digest, _sha16(digest)
 
 
 def load_state(create=False):
@@ -329,24 +392,47 @@ def cmd_plan(args):
 
 
 def _implementer_leaf_prompt(lid, cluster, graph):
-    """优化1（v1.7 逐叶并行）：每叶一个 implementer 实例，对上游冻结契约编码，不等上游实现代码。"""
+    """v1.7（逐叶并行）+ v1.8（单提示词自足）：内联逐字原文，零探索即编码。"""
     leaves = {lf["id"]: lf for lf in graph["leaves"]}
     lf = leaves[lid]
-    up_lines = []
+
+    # ① 本叶冻结详设全文（逐字）
+    own_text = _doc_text(lf["design_doc"])
+    own_hash = _sha16(own_text)
+
+    # ② 上游叶 §对外公开API契约 整节（逐字+哈希守卫）
+    up_blocks = []
     for d in lf["deps"]:
         ud = leaves[d]
-        up_lines.append(f"  - {d}：{ud['design_doc']}（§对外API契约/数据所有权/线程约束，唯一对齐依据）")
-    return (
-        f"【派发：module-implementer 逐叶并行 · {lid}（簇 {cluster['id']}，v1.7 口径）】\n"
-        f"唯一真值：{lf['design_doc']}（本叶冻结详设）。"
-        f"锚定：rules/engine_rules.yaml + docs/03_constitution.md。\n"
+        sec, h = _markdown_section(ud["design_doc"], ("对外公开", "契约"))
+        up_blocks.append(
+            f"----- 上游契约摘录（逐字 · sha256:{h} · {ud['design_doc']} §对外公开API契约 · 唯一对齐依据：{d}）-----\n{sec}"
+        )
+
+    # ③ 全局规则小节（逐字）
+    rules_digest, rules_hash = _yaml_top_sections(
+        "rules/engine_rules.yaml", ["error_segments", "thread_rules", "memory_rules"])
+
+    head = (
+        f"【派发：module-implementer 逐叶并行 · {lid}（簇 {cluster['id']}，v1.8 单提示词自足口径）】\n"
+        f"唯一真值：{lf['design_doc']}（本叶冻结详设）。下方内联副本为派发时逐字原文+哈希校验，"
+        f"如怀疑与磁盘文件漂移，以磁盘文件为准并回报主会话，禁止按猜测的旧版编码。\n"
         f"上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），"
         f"禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n"
         f"产出：仅按详设契约实现，禁新增对外接口。\n"
+        f"落盘纪律：每个产物文件**一次性完整 write 落盘**（每文件恰好一次写入，禁止渐进 Edit/多次补写），"
+        f"落盘后自查行数与完整性再返回。\n"
         f"{_layout_line(lid, graph)}\n"
-        f"预估 {lf['est_lines']} 行" + ("【拆分豁免叶】" if lf["exempt"] else "")
-        + (("\n上游契约对齐清单：\n" + "\n".join(up_lines)) if up_lines else "\n零上游依赖。")
+        f"预估 {lf['est_lines']} 行" + ("【拆分豁免叶】" if lf["exempt"] else "") + "\n"
     )
+
+    blocks = [
+        f"===== 本叶冻结详设（逐字全文 · sha256:{own_hash} · {lf['design_doc']}）=====\n{own_text.strip()}"
+    ] + up_blocks + [
+        f"===== 全局规则摘录（逐字 · sha256:{rules_hash} · rules/engine_rules.yaml "
+        f"error_segments/thread_rules/memory_rules；完整规则仍以该文件与 docs/03_constitution.md 为准）=====\n{rules_digest}"
+    ]
+    return head + "\n".join(blocks) + "\n"
 
 
 def _test_writer_prompt(lid, graph):
@@ -359,6 +445,15 @@ def _test_writer_prompt(lid, graph):
         f"{_layout_line(lid, graph)}\n"
         f"比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。"
     )
+
+
+def _print_prompt_head(p, head_lines=12):
+    """v1.8：提示词内联详设全文后很长，人类可读输出只显示头部纪律段，全文走 --json 派发包。"""
+    lines = p.splitlines()
+    for l in lines[:head_lines]:
+        print("    " + l)
+    if len(lines) > head_lines:
+        print(f"    ...（后 {len(lines) - head_lines} 行为内联详设/契约逐字全文，已略——完整提示词见 --json 派发包）")
 
 
 def cmd_next(args):
@@ -403,12 +498,12 @@ def cmd_next(args):
         if a.get("note"):
             print(f"    {a['note']}")
         if a.get("prompt"):
-            print("    " + a["prompt"].replace("\n", "\n    "))
+            _print_prompt_head(a["prompt"])
         if a.get("prompts"):
             role = "implementer" if a["action"].startswith("dispatch_implementer") else "test-writer"
             for lid, p in a["prompts"].items():
                 print(f"    [并行 {role} · {lid}]")
-                print("    " + p.replace("\n", "\n    "))
+                _print_prompt_head(p)
     idle = all(a["action"] in ("done", "blocked") for a in actions)
     if idle:
         print("\n※ 无可派发簇：全部 tested 或被仲裁子图锁阻塞。")

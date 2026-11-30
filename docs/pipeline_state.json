@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-30T03:40:16",
+  "updated_at": "2026-11-30T04:25:13",
   "arbitration": {
     "blocked": {}
   },
@@ -43,15 +43,15 @@
     },
     {
       "id": "core/containers",
-      "status": "implementing"
+      "status": "testing"
     },
     {
       "id": "core/chan",
-      "status": "implementing"
+      "status": "testing"
     },
     {
       "id": "core/eventbus",
-      "status": "implementing"
+      "status": "testing"
     },
     {
       "id": "core/binser",
@@ -132,7 +132,7 @@
         "core-A",
         "core-B"
       ],
-      "phase": "implementing"
+      "phase": "testing"
     },
     {
       "id": "core-D",

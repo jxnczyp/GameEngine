@@ -21,3 +21,7 @@
 {"ts": "2026-11-30T03:15:20", "event": "update", "cluster": "core-B", "phase": "testing", "note": "memory.cpp 编译+smoke 链接通过；修复 SavePoint 成员函数名遮蔽嵌套类型（elaborated specifier ×3）"}
 {"ts": "2026-11-30T03:40:07", "event": "update", "cluster": "core-B", "phase": "tested", "note": "DEBUG+RELEASE 各 13/13、trap 8/8 守卫确认；返修 2 高危缺陷（DEF-1 堆重建悬挂空闲链、DEF-2 小对象重复释放绕过断言）+ 8 项测试侧修正（peak 全量口径、SavePoint 回滚算术、Pool 惰性首块口径、RELEASE 需 -DKESTREL_ASSERT_LEVEL=0 观测 Off 防御路径）；偏差 DEV-3~6 + GAP-1~2 待 guardian"}
 {"ts": "2026-11-30T03:40:16", "event": "update", "cluster": "core-C", "phase": "implementing", "note": "v1.7 派发 implementer ×3（containers/chan/eventbus）"}
+{"ts": "2026-11-30T03:52:48", "event": "update", "cluster": "core-C", "phase": "pending", "note": "首轮派发零产物（include/core、src/core 无 containers/chan/eventbus 落盘），按 core-A 事故口径重置重派"}
+{"ts": "2026-11-30T03:53:00", "event": "update", "cluster": "core-C", "phase": "implementing", "note": "v1.8 重派 implementer ×3（containers/chan/eventbus），逐叶并行；首轮零产物已确认"}
+{"ts": "2026-11-30T04:24:29", "event": "update", "cluster": "core-C", "phase": "compile-fail", "note": "簇级编译验证失败：containers.hpp detail:: 模板查找错误 ×N；chan.hpp:106 construct_at 指针误用（连带 eventbus/自检TU）"}
+{"ts": "2026-11-30T04:25:13", "event": "update", "cluster": "core-C", "phase": "testing", "note": "簇级编译验证通过（3 cpp+chan自检TU+containers头）；主会话机械修复 2 类编译错误：containers.hpp detail:: 限定符冗余（DenseIterator/ContainerAlign 实在 engine::core 下）、chan.hpp:106 construct_at 返回指针误用"}
