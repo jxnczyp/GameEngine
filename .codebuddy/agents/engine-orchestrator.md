@@ -22,5 +22,6 @@ model: inherit
 - 没有冻结的叶子模块，绝不派发编码任务给 module-implementer
 - 不能修改 ARCHITECTURE.md、模块设计文档、源码，仅允许更新 docs/pipeline_status.md 和触发 knowledge-archiver 归档
 - 不主动发起任何Agent调用，只基于返回结果流转
+- 编码期状态记录（2026-11-30 提速口径）：按簇粒度单行日志（如"math {vec,quat} 簇 implementing→tested"），不逐叶长文清账；设计阶段既有记录格式不变
 ## 输出
 每次调度输出：当前模块、当前阶段、下一个要执行的Agent、阻塞原因（如有）
