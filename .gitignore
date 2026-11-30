@@ -1,0 +1,15 @@
+# 构建产物
+build/
+
+# 编译中间文件
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.swp
+.DS_Store

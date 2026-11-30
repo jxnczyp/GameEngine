@@ -93,8 +93,13 @@ public:
   // 构造期一次性分配（§4/MEM-R05）；失败返回 false（§5 构造失败路径，
   // 禁无界降级——THR-R03 红线）。
   bool Init(u32 capacity, MemTag tag) {
+    // MemAlloc 契约（memory.cpp:46 kMinAlign=16，对齐参数须为 2 的幂且 16..65536）：
+    // alignof(Slot) 对 u64 值域为 8，会触发 DEBUG 对齐断言（CC-DEF-1，test_chan
+    // 实测）；提升到 16 属安全过度对齐（缓冲整体对齐 ≥ Slot 自然对齐）。
+    // 与 containers.hpp ContainerAlign 同构口径（叶内锚定，不改 memory 冻结契约）。
+    constexpr u64 kBufAlign = alignof(Slot) < 16 ? 16 : alignof(Slot);
     void* raw =
-        MemAlloc(static_cast<u64>(capacity) * sizeof(Slot), alignof(Slot), tag);
+        MemAlloc(static_cast<u64>(capacity) * sizeof(Slot), kBufAlign, tag);
     if (raw == nullptr) {
       return false;
     }

@@ -279,9 +279,11 @@ T& Vector<T>::operator[](u64 index) {
 
 template <typename K, typename V>
 HashMap<K, V>::HashMap(MemTag tag, u64 initial_capacity) noexcept : tag_(tag) {
-  if (initial_capacity == 0) return;
-  void* fresh = AllocTable(initial_capacity); // 失败已 Warn，降级 0 容量
-  if (fresh != nullptr) { raw_ = fresh; slots_ = static_cast<Slot*>(fresh); cap_ = initial_capacity; }
+  if (initial_capacity == 0) return; // 合法降级起点：首次 Insert 建表（Rehash 下限 16）
+  u64 cap = 16; // 契约：容量构造期必填，向上取 2 的幂（下限 16，mask 全槽位可达）
+  while (cap < initial_capacity) cap <<= 1;
+  void* fresh = AllocTable(cap); // 失败已 Warn，降级 0 容量
+  if (fresh != nullptr) { raw_ = fresh; slots_ = static_cast<Slot*>(fresh); cap_ = cap; }
 }
 
 template <typename K, typename V>
@@ -338,6 +340,7 @@ bool HashMap<K, V>::Rehash(u64 capacity) {
   const u64 old_cap = cap_;
   void* fresh = AllocTable(next);
   if (fresh == nullptr) return false;
+  raw_ = fresh; // §5 两阶段：迁移期间旧表由 old_raw 持有；新表落 raw_ 防重复释放
   slots_ = static_cast<Slot*>(fresh); cap_ = next;
   for (u64 i = 0; i < old_cap; ++i) {
     Slot& s = old_slots[i];
@@ -415,7 +418,7 @@ bool SparseSet<T>::GrowDense(u64 next) {
     Log(LogLevel::Warn, "core.containers", "SparseSet dense 扩容失败 tag={} cap={:#x} code={:#x}（原状态不变）", static_cast<u8>(tag_), next, kErrorCoreOutOfMemory);
     return false;
   }
-  void* rr = MemAlloc(next * sizeof(u32), sizeof(u32), tag_);
+  void* rr = MemAlloc(next * sizeof(u32), ContainerAlign<u32>(), tag_);
   if (rr == nullptr) { // §5：dense 新块一并放弃，原缓冲不变
     MemFree(rd);
     Log(LogLevel::Warn, "core.containers", "SparseSet reverse 扩容失败 tag={} cap={:#x} code={:#x}（原状态不变）", static_cast<u8>(tag_), next, kErrorCoreOutOfMemory);
@@ -439,7 +442,7 @@ bool SparseSet<T>::GrowDense(u64 next) {
 
 template <typename T>
 bool SparseSet<T>::GrowSparse(u64 keys) {
-  void* rs = MemAlloc(keys * sizeof(u32), sizeof(u32), tag_);
+  void* rs = MemAlloc(keys * sizeof(u32), ContainerAlign<u32>(), tag_);
   if (rs == nullptr) {
     Log(LogLevel::Warn, "core.containers", "SparseSet sparse 扩容失败 tag={} keys={:#x} code={:#x}（原状态不变）", static_cast<u8>(tag_), keys, kErrorCoreOutOfMemory);
     return false;

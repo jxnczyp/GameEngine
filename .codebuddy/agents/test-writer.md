@@ -15,3 +15,8 @@ model: inherit
 ## 约束
 - 不修改源码业务逻辑，只生成测试代码
 - 不修改设计文档、规约
+- 时间限制（强制，2026-11-30）：所有测试必须有时间限制——每个测试用例必须在限定时间内完成：
+  ①多线程/轮询/等待类循环一律带 steady_clock 截止时间（超时置失败标志后退出），禁止写无限阻塞等待的用例；
+  ②执行一律经 tools/run_test.sh 限时运行：整进程 `tools/run_test.sh <bin>`（TIMEOUT 默认 60s）、
+    逐用例隔离 `tools/run_test.sh <bin> --per-case`（PER_CASE_TIMEOUT 默认 30s/用例，单用例卡死报 TIMEOUT
+    不拖累其余用例）；任何 TIMEOUT 视为测试失败

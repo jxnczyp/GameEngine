@@ -230,6 +230,8 @@ TEST_CASE("chan: 容量恰满 cap-1 与 cap 行为差（详设 §8 边界）") {
   CHECK_FALSE(q.TryPush(4));  // 越界即拒
   CHECK(q.Pop() == 0);
   CHECK(q.TryPush(4)); // 腾一格恢复
+  while (q.Pop().has_value()) {
+  } // 清空后析构：DEBUG 非空销毁断言契约（详设 §4/§5），禁残留离场
 }
 
 TEST_CASE("chan: 容量 1（2^0）下界可用（详设 §8 边界：2 的幂约束含 2^0）") {
@@ -290,7 +292,9 @@ TEST_CASE("chan: PopBatch 批量语义（详设 §8 正常；CHN-4 按 B 口径�
 // =============================================================================
 
 TEST_CASE("chan: 单生产者 FIFO 保序（详设 §8 顺序：同一生产者视角）") {
-  MPSCQueue<u64> q(64, OverflowPolicy::TryPush);
+  // 容量取 1024 ≥ kN：CHN-3 有界契约下 1000 项须全数入队（cap=64 会越界即拒，
+  // 与本用例「全量保序」命题冲突——首版缺陷，2026-11-30 修复）。
+  MPSCQueue<u64> q(1024, OverflowPolicy::TryPush);
   constexpr u64 kN = 1000;
   for (u64 i = 0; i < kN; ++i) {
     CHECK(q.TryPush(i));
@@ -298,7 +302,7 @@ TEST_CASE("chan: 单生产者 FIFO 保序（详设 §8 顺序：同一生产者�
   for (u64 i = 0; i < kN; ++i) {
     CHECK(q.Pop() == i);
   }
-  CHECK_FALSE(q.Pop().has_value());
+  CHECK_FALSE(q.Pop().has_value()); // 已空，析构零残留（§4/§5）
 }
 
 TEST_CASE("chan: 移动-only 载荷所有权移交（详设 §3 值类型移动语义/不持裸指针契约）") {
@@ -323,13 +327,17 @@ TEST_CASE("chan: BlockingPush 空间充足即时入队（详设 §2 显式变体
   CHECK(q.BlockingPush(1));
   CHECK(q.BlockingPush(2));
   CHECK(q.Pop() == 1);
+  CHECK(q.Pop() == 2); // 清空后析构（§4/§5 非空销毁断言契约）
+  CHECK_FALSE(q.Pop().has_value());
 }
 
 TEST_CASE("chan: 拒绝策略下 BlockingPush 满载即时拒绝不阻塞（详设 §4/CTR-3 同构口径）") {
   MPSCQueue<u64> q(4, OverflowPolicy::TryPush);
   CHECK(q.TryPush(1));
   CHECK(q.TryPush(2));
-  CHECK_FALSE(q.BlockingPush(3)); // 即时 false，无 cv 等待
+  CHECK(q.TryPush(3));
+  CHECK(q.TryPush(4)); // 填满（4/4）
+  CHECK_FALSE(q.BlockingPush(5)); // 满载即时 false，无 cv 等待（构造期拒绝策略优先）
   CHECK(q.Pop() == 1);
 }
 

@@ -442,6 +442,9 @@ def _test_writer_prompt(lid, graph):
         f"唯一真值：{lf['design_doc']} §单元测试清单 + 已实现代码。\n"
         f"产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、"
         f"不改源码/设计文档/CMakeLists。\n"
+        f"时间限制（强制）：所有用例必须在限定时间内完成——多线程/轮询循环一律带 steady_clock 截止时间"
+        f"（超时置失败标志后退出），禁止无限阻塞等待；执行一律经 tools/run_test.sh（整进程 TIMEOUT "
+        f"默认 60s；--per-case 逐用例隔离限时，PER_CASE_TIMEOUT 默认 30s/用例），卡死报 TIMEOUT 即失败。\n"
         f"{_layout_line(lid, graph)}\n"
         f"比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。"
     )

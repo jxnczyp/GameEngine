@@ -16,7 +16,7 @@ namespace engine::core {
 
 String::String(MemTag tag, u64 initial_capacity) noexcept : tag_(tag) {
   if (initial_capacity == 0) return; // 合法降级起点：首次 Assign/Append 再扩容
-  void* raw = MemAlloc(initial_capacity, sizeof(char), tag_);
+  void* raw = MemAlloc(initial_capacity, ContainerAlign<char>(), tag_);
   if (raw == nullptr) { // §5/API-R04：失败降级 0 容量，不抛异常
     Log(LogLevel::Warn, "core.containers", "String 构造期分配失败 tag={} cap={:#x} code={:#x}（降级 0 容量）", static_cast<u8>(tag_), initial_capacity, kErrorCoreOutOfMemory);
     return;
@@ -54,7 +54,7 @@ String& String::operator=(String&& other) noexcept {
 bool String::ReserveFor(u64 total) {
   if (total <= cap_) return true;
   const u64 next = cap_ * 2 > total ? cap_ * 2 : total; // 翻倍下限 total
-  void* raw = MemAlloc(next, sizeof(char), tag_);
+  void* raw = MemAlloc(next, ContainerAlign<char>(), tag_);
   if (raw == nullptr) { // §5：失败保持原缓冲与内容不变
     Log(LogLevel::Warn, "core.containers", "String 扩容失败 tag={} need={:#x} code={:#x}（原内容保持不变）", static_cast<u8>(tag_), total, kErrorCoreOutOfMemory);
     return false;

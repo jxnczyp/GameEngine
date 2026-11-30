@@ -186,7 +186,7 @@ TEST_CASE("Vector Reserve 预留边界、内容保留与扩容失败原缓冲完
   CHECK(v.Data() == p1); // 预留区间内零再分配（容量 ≥ 64 行为级验证，DEF-2）
 
   // §5 异常：扩容失败返回失败态，原缓冲与内容不变，不抛异常（API-R04）
-  CHECK(v.Reserve(u64{1} << 40) == false); // 2^42 字节 → MemAlloc 失败
+  CHECK(v.Reserve(u64{1} << 46) == false); // 2^48 字节请求 → MemAlloc 确定性失败
   CHECK(v.Size() == 64);
   CHECK(v.Data() == p1); // 原缓冲不变
   for (u64 i = 0; i < 64; ++i) {
@@ -284,7 +284,7 @@ TEST_CASE("HashMap Rehash 显式扩容、失败回滚原表完好（详设 §5/�
     CHECK(m.Find(k) != nullptr);
   }
   // §5：Rehash 中途失败 → 原表完好（先分配新表再迁移，hpp:336-340）
-  CHECK(m.Rehash(u64{1} << 40) == false); // 巨表分配失败
+  CHECK(m.Rehash(u64{1} << 45) == false); // 巨表（≈2^48.6 字节）分配失败
   CHECK(m.Size() == 6);
   for (int k = 0; k < 6; ++k) {
     int* p = m.Find(k);
@@ -360,7 +360,7 @@ TEST_CASE("String/StringView 往返与失败路径原内容不变（详设 §8 �
     // §5：扩容失败 false 原内容不变（API-R04 不抛异常）
     // 借用真实指针构造超长 view 触发 ReserveFor 失败（当次调用语义，不解引用）。
     static char kDummy[4] = "XYZ";
-    const StringView huge(kDummy, u64{1} << 40);
+    const StringView huge(kDummy, u64{1} << 48); // ≥2^48 字节请求确定性 MemAlloc NULL
     String g(MemTag::String, 4);
     REQUIRE(g.Assign("keep"));
     CHECK(g.Append(huge) == false);
@@ -570,27 +570,27 @@ TEST_CASE("RingBuffer PushOverwrite 显式覆盖语义（详设 §2/§8，CTR-3/
 TEST_CASE("六容器构造期分配失败降级 0 容量（详设 §5 降级/API-R04）") {
   REQUIRE(EnsureHeapReady());
   // Vector：降级 0 容量，首次 Push 懒扩容（hpp:221）
-  Vector<int> v(MemTag::Temp, u64{1} << 40); // 4TB 请求 → 失败降级
+  Vector<int> v(MemTag::Temp, u64{1} << 46); // 2^48 字节请求 → 确定性失败降级
   CHECK(v.Size() == 0);
   REQUIRE(v.Push(42));
   CHECK(v[0] == 42);
   // HashMap：降级后首次 Insert 建表（hpp:359）
-  HashMap<int, int> m(MemTag::Temp, u64{1} << 40);
+  HashMap<int, int> m(MemTag::Temp, u64{1} << 45); // 表字节 ≈2^48.6 → 确定性失败降级
   CHECK(m.Size() == 0);
   REQUIRE(m.Insert(1, 1));
   CHECK(*m.Find(1) == 1);
   // String：降级空串，CStr 空态可用（cpp:20-25）
-  String s(MemTag::Temp, u64{1} << 40);
+  String s(MemTag::Temp, u64{1} << 48); // ≥2^48 字节请求 → 确定性失败降级
   CHECK(s.CStr()[0] == '\0');
   REQUIRE(s.Assign("ok"));
   CHECK(s.View() == "ok");
   // SparseSet：懒扩容兜底（hpp:405）
-  SparseSet<u32> sp(MemTag::Temp, u64{1} << 40);
+  SparseSet<u32> sp(MemTag::Temp, u64{1} << 45); // dense/sparse ≈2^47 字节 → 确定性失败降级
   CHECK(sp.Size() == 0);
   REQUIRE(sp.Add(7));
   CHECK(sp.Contains(7));
   // RingBuffer：降级 0 容量 → 入队恒失败态（hpp:525），Pop 空态 false
-  RingBuffer<int> rb(MemTag::Temp, u64{1} << 40);
+  RingBuffer<int> rb(MemTag::Temp, u64{1} << 45); // 槽字节 ≈2^47 → 确定性失败降级
   CHECK(rb.Capacity() == 0);
   CHECK(rb.Push(1) == false);
   CHECK(rb.PushOverwrite(1) == 0); // T{} 返回，值丢弃（文档化降级口径）
