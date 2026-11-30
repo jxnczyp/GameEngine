@@ -1,0 +1,400 @@
+# engine_rules.yaml — 机读规则清单（校验 Agent 消费）
+# 与 docs/03_constitution.md 条目一一对应（rule_id 双向映射）。
+# 修改规则时：先改宪法文档，再同步本文件，二者编号必须一致。
+# schema_version: 1
+
+meta:
+  schema_version: 1
+  constitution_doc: docs/03_constitution.md
+  dag_doc: docs/01_modules_dag.md
+  # 2026-11-28：人工架构师输入新增 9 个一级顶层模块（animation/input/audio/ui/network/profiler/navigation/localization/streaming）
+  modules: [Core, Math, RAHI, ECS, Asset, Renderer, Physics, Scene, Animation, Audio, UI, Network, Navigation, Input, Profiler, Localization, Streaming, Editor, App]
+  check_types: [include_graph, symbol_scan, pattern, runtime_metric, struct_assert]
+
+# ============ 模块依赖 DAG（宪法 DEP-R01/R02）============
+dag_edges:
+  # A -> B 表示 A 依赖 B（允许 A include B）
+  - {from: Math,     to: []}
+  - {from: Core,     to: []}
+  # ---- 2026-11-28 业务→Profiler 显式允许边 12 条（与 01 §3.1 同步，guardian 疑点4 判定=逐条登记，
+  #      按拓扑层分组：L1 RAHI/ECS/Asset/Renderer；L2 Physics/Animation/Audio/UI/Network/Navigation；
+  #      L1 基础服务 Localization/Streaming。边清单膨胀为远期 ARB-D06 pattern 候选，留档注记见 01 §3.1；
+  #      editor/app 两行此前已含 Profiler，不在 12 条之列。2026-11-28 S-6-ARB-2 落定方案 B（批次 2 叶子评审
+  #      UE 对标放行）：Scene→Profiler 边移除（打点产生侧归 Scene transition 叶 S-4），13 条→12 条，
+  #      无环证明不受影响——Profiler 仅依赖 Core，移除指向 Profiler 的边只减少入边）----
+  - {from: RAHI,     to: [Core, Math, Profiler]}
+  - {from: ECS,      to: [Core, Math, Profiler]}
+  - {from: Asset,    to: [RAHI, Core, Math, Profiler]}
+  - {from: Physics,  to: [ECS, Asset, Core, Math, Profiler]}
+  # Scene 行 2026-11-28 S-6-ARB-2 落定方案 B：profiler 边移除（打点产生侧归 S-4，S-6 零 Profiler 符号）
+  - {from: Scene,    to: [ECS, Asset, Core, Math]}
+  - {from: Renderer, to: [RAHI, Asset, ECS, Core, Math, Profiler]}
+  # ---- 2026-11-28 人工输入新增 9 个一级顶层模块 ----
+  - {from: Animation,    to: [Core, Math, Asset, ECS, Profiler]}
+  - {from: Input,        to: [Core]}
+  - {from: Audio,        to: [Core, Asset, Profiler]}
+  - {from: UI,           to: [Core, Math, Asset, ECS, Profiler]}
+  - {from: Network,      to: [Core, Profiler]}
+  - {from: Profiler,     to: [Core]}
+  - {from: Navigation,   to: [Core, Math, Asset, Profiler]}
+  - {from: Localization, to: [Core, Asset, Profiler]}
+  - {from: Streaming,    to: [Core, Asset, Profiler]}
+  # Editor 行 2026-11-28 增补 animation/input/profiler 三边；人工原文 resource/render 两旧名
+  # 已按既有权威命名映射改写为 asset/renderer（resource→asset、render→renderer 按既有权威命名映射，2026-11-28）
+  - {from: Editor,   to: [Renderer, Physics, Scene, Animation, Input, Profiler, Asset, ECS, Core, Math]}
+  # App 行 2026-11-28 增补 animation/input/audio/ui/profiler 五边
+  # App 行 2026-11-29 增补 Network 边：App→Network 上行消费边 [AUTO]，依据 NW-ARB-9 确认登记
+  #（2026-11-29，归档 NW-ARB-9.md；与 docs/01_modules_dag.md §3.1、docs/global_deps.md app 行
+  # 三处权威源同步回填；DEP-R01 [AUTO] 机读校验随本条目生效）
+  - {from: App,      to: [Editor, Renderer, Physics, Scene, Animation, Input, Audio, UI, Network, Profiler, Asset, ECS, RAHI, Core, Math]}
+
+banned_edges:
+  # 任何未在 dag_edges 中出现的边都是违规；以下为显式强调的典型反向边
+  - {from: Core, to: "*",     rule: DEP-R01}
+  - {from: Math, to: "*",     rule: DEP-R01}
+  - {from: RAHI, to: [Renderer, ECS, Asset, Scene, Physics, Editor, App], rule: DEP-R02}
+  - {from: ECS,  to: [RAHI, Renderer, Asset, Scene, Physics, Editor, App], rule: DEP-R02}
+  - {from: Asset, to: [Renderer, ECS, Scene, Physics, Editor, App], rule: DEP-R02}
+  - {from: Scene, to: [Renderer, RAHI, Physics, Editor, App], rule: DEP-R02}
+  - {from: Physics, to: [Renderer, RAHI, Scene, Editor, App], rule: DEP-R02}
+  - {from: Renderer, to: [Scene, Physics, Editor, App], rule: DEP-R02}
+  # ---- 2026-11-28 人工输入新增禁止规则（DEP-R10/R11 正式编号已入宪法 v1.3，2026-11-28 同步登记）----
+  # 人工规则 1：network 不允许直接依赖 ecs、scene；网络到实体的映射必须通过上层 App/Scene 的适配层转发
+  #（引擎不做内置网络快照/自动复制）
+  - {from: Network, to: [ECS, Scene], rule: DEP-R10,
+     note: 网络到实体的映射必须通过上层 App/Scene 的适配层转发；引擎不做内置网络快照/自动复制}
+  # 人工规则 2：audio、navigation、localization 不能反向依赖 scene/renderer
+  - {from: Audio,        to: [Scene, Renderer], rule: DEP-R11}
+  - {from: Navigation,   to: [Scene, Renderer], rule: DEP-R11}
+  - {from: Localization, to: [Scene, Renderer], rule: DEP-R11}
+  # 人工规则 3（边部分）：profiler 不依赖任何业务模块（profiler→一切业务模块为禁止边）
+  - {from: Profiler, to: "*", rule: DEP-R11,
+     note: profiler 是低侵入观测模块，profiler 不依赖任何业务模块；所有模块可选依赖 profiler（业务→Profiler 方向合法，已逐条登记进 dag_edges）。通配禁止为防业务模块反向依赖 profiler，Profiler→Core/Math 等基座/L1 数据模块的引用不触禁（对齐宪法 DEP-R11 文字，2026-11-28）}
+  # ---- 人工规则 3 行为部分已随 12 条显式允许边落定；人工规则 4 为行为边界，非纯边禁令，登记为评审口径（ARB/评审消费）----
+  # 人工规则 3（行为部分）：所有模块可选依赖 profiler —— 业务→Profiler 方向已于 2026-11-28 按
+  #   guardian 疑点4 判定（逐条登记）登记进 dag_edges 12 条显式允许边（S-6-ARB-2 方案 B 后 Scene 不在其列），
+  #   机读校验不再误报
+  # 人工规则 4（行为边界）：streaming 仅负责资源流式加载，不介入渲染、动画播放逻辑（无独立边禁令，评审/ARB 口径）
+
+# ============ 符号边界扫描（DEP-R03~R08）============
+symbol_bans:
+  - rule_id: DEP-R04
+    check_type: symbol_scan
+    what: vulkan_native
+    patterns: ["vk[A-Z]", "Vk[A-Z]", "#include <vulkan"]
+    allowed_dirs: ["src/rahi/backends/vulkan/"]
+  - rule_id: DEP-R05
+    check_type: include_graph
+    what: null_backend_compiles
+    # CI 配置层面校验：Null 后端必须编译通过
+  - rule_id: DEP-R06
+    check_type: symbol_scan
+    what: jolt_native
+    patterns: ["JPH::", "#include <Jolt"]
+    allowed_dirs: ["src/physics/"]
+    # ---- 2026-11-28 注记（工单包⑩ W-2 已决议·路线②，world 详设 v1.1 回填）----
+    # 模块内加严：JPH:: 符号扫描限 6 白名单叶（world/shape_build/body_registry/body_sync/stepper/query），
+    # 非全 src/physics/（见 docs/physics/split_L1.md §1.3/§5）。机读双向校验落位：
+    # ① JPH:: 符号扫描限 6 白名单叶（其余 5 叶 contracts/writeback/events/stats/facade 零 JPH:: 命中）；
+    # ② JoltPassport 持有者名单核对（名单=world/shape_build/body_registry/body_sync/stepper/query；
+    #    world 叶为唯一签发点且自身访问形态维持直持不经 Passport；Passport 禁出 6 叶集，
+    #    出叶面扫描禁传 writeback/events/stats/facade 及模块外）。
+  - rule_id: DEP-R07
+    check_type: symbol_scan
+    what: imgui_native
+    patterns: ["ImGui::", "ImVec", "#include <imgui"]
+    allowed_dirs: ["src/editor/", "src/core/debug/overlay/"]   # 调试覆盖层白名单
+  - rule_id: DEP-R08
+    check_type: include_graph
+    what: third_party_whitelist
+    allowed_third_party: [imgui, jolt, stb, tinygltf]
+    allowed_dirs_by_lib:
+      stb: [src/asset/loaders/, tools/]
+      tinygltf: [src/asset/importers/, tools/]
+  - rule_id: DEP-R03
+    check_type: pattern
+    what: platform_ifdef_leak
+    patterns: ["#ifdef _WIN32", "#ifdef __APPLE__", "#ifdef __ANDROID__", "#if defined(__linux__)"]
+    # ARB-D06 修订（人工决议 APP-DEP-R03-1，2026-11-28）：增补 App 平台入口，限定仅此单目录，不得泛化
+    allowed_dirs: ["src/core/platform/", "src/rahi/backends/", "src/app/platform_entry/"]
+    note: src/app/platform_entry/ 为分平台编译单元（每平台一个 main_*.cpp，构建系统按平台选择性编译），源码内零平台宏
+
+# ============ 授权 API 名单（API-R01 定性 + DEP-R04/GPU-R03 授权点的 [AUTO] 校验入口）============
+authorization_lists:
+  - {api: Core.PlatformWindow.GetNativeHandle, allowed_modules: [RAHI],
+     note: 窗口原生句柄仅图形后端适配层可用（RAHI backends 子层）}
+  - {api: RAHI.CmdPipelineBarrierExplicit, allowed_callers: [RAHI.internal, Renderer.FrameGraph],
+     note: FrameGraph 授权随 ARB-D07 落定（2026-11-29 白名单函数级准入）；名单外调用违规（GPU-R03）}
+
+# ============ 接口规则（API）============
+api_rules:
+  - rule_id: API-R01
+    check_type: pattern
+    what: public_api_types
+    banned_in_public_headers: ["T*", "&*", "raw pointer return"]
+    evidence_hints: 启发式扫描公共头文件返回裸指针；需评审确认
+    enforcement: ARB-assisted
+  - rule_id: API-R02
+    check_type: pattern
+    what: pimpl_leak
+    patterns: ["*Internal", "Impl*"]
+    banned_in: public headers
+    enforcement: AUTO
+  - rule_id: API-R04
+    check_type: pattern
+    what: exception_escape
+    evidence_hints: 公共接口标注 [[noexcept-ish]] / 错误码；静态工具仅提示
+    enforcement: ARB-assisted
+  - rule_id: API-R06
+    check_type: pattern
+    what: cached_raw_reference
+    evidence_hints: 成员变量中缓存其他模块对象指针/引用，评审抽查
+    enforcement: ARB-assisted
+
+# ============ 内存规则（MEM）============
+# MemTag 枚举清单（权威定义 = Core 详设 §2.3；枚举版本递增记录：
+#   v1-frozen → v1.1 修订，ARB-D06 + 人工决议 R-ARB-6+S-ARB-5，2026-11-28 增补 RAHI/Scene 两值——
+#   RAHI 内部内存（命令池/staging/句柄表）记 Tag=RAHI，Scene 活跃 transition 上下文记 Tag=Scene；
+#   v1.1 → v1.2 增补，宪法 v1.5，ARB-D06 同批一次性决议，工单包 ⑪~⑲ 合并登记，2026-11-29，
+#   归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md：追加 9 值
+#   Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming
+#   （11→20 值，u8 底层位段与宽度不变；既有 11 值与编号次序不变；
+#   工单包⑥ BT-3 决议「维持 11 值紧凑、拒绝扩展位预留」的紧凑结论保留，
+#   本次增补即 ⑥ 决议预留的「未来增 Tag 一律走 ARB-D06」通道之行使（工单 AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2）；
+#   UE LLM tag 按子系统独立注册口径沿用））
+mem_tag_enum: [PerFrame, Asset, ECS, Renderer, Physics, Editor, String, Temp, Serialization, RAHI, Scene, Animation, Input, Audio, UI, Network, Profiler, Navigation, Localization, Streaming]
+memory_rules:
+  - rule_id: MEM-R01
+    check_type: symbol_scan
+    what: raw_heap_alloc
+    banned_patterns: ["\\bmalloc\\s*\\(", "\\bfree\\s*\\(", "\\bnew\\s+(?!Engine)", "\\bdelete\\s+"]
+    allowed_dirs: ["src/core/memory/"]
+    note: 容器必须绑定引擎 allocator
+  - rule_id: MEM-R02
+    check_type: pattern
+    what: arena_escape
+    enforcement: ARB-assisted
+    evidence_hints: FrameArena 分配对象的指针存入长期容器时告警
+  - rule_id: MEM-R04
+    check_type: struct_assert
+    what: handle_generation
+    enforcement: AUTO
+    note: Handle<T> 类型模板强制携带 gen 字段；API 封死裸索引访问
+  - rule_id: MEM-R05
+    check_type: runtime_metric
+    what: steady_state_allocs_per_frame
+    budget: {max: 0, unit: allocs/frame, phase: steady_state}
+    on_breach: warn_then_review
+  - rule_id: MEM-R07
+    check_type: runtime_metric
+    what: vram_budget
+    budget:
+      desktop_max_gb: 4.0
+      mobile_max_gb: 1.5
+      lru_evict_start_pct: 85
+    on_breach: warn_then_review
+
+# ============ 线程规则（THR）============
+thread_rules:
+  roles: [Game, Render, Worker, IO, Physics]
+  rules:
+  - rule_id: THR-R01
+    check_type: pattern
+    what: thread_affinity_annotation
+    require_annotation: true   # 公共 API 必须标注线程归属
+    enforcement: AUTO(annotation)-plus-ARB
+  - rule_id: THR-R02
+    enforcement: ARB
+    # v2 修订（ARB-D06，人工决议 E-ARB-5⊃E-ARB-4，2026-11-28）：结构变更（archetype 迁移/增删组件）
+    # 仅主线程可变；组件值按 System 声明读写集可并行写（UE Mass FMassProcessor 读写集口径）
+    evidence_hints: 结构变更仅主线程口径下的可变访问点集中审查 + System 声明读写集与实际组件写访问一致性核对（并行写冲突面）
+  - rule_id: THR-R03
+    enforcement: ARB
+    evidence_hints: 跨线程共享可变状态评审
+  - rule_id: THR-R06
+    check_type: symbol_scan
+    what: raw_thread_creation
+    banned_patterns: ["std::thread\\s*\\(", "pthread_create", "NSThread"]
+    # ---- allowed_dirs = 模块自建线程白名单（封闭、逐条登记、不得泛化）----
+    # v1.5 增补（宪法 v1.5，ARB-D06，工单包 ⑪~⑲，2026-11-29，归档 MODULE-BATCH-ARB11-19.md）三行：
+    #   src/audio/    — AudioMixerThread 专用混音线程，设备回调驱动（工单 AU-1①，AU-ARB-1 路线①）
+    #   src/network/  — NetworkIOThread 专用收发线程，socket 收发/分片/心跳（工单 NW-1①，NW-ARB-1 路线①；
+    #                   C-ARB-6 先例不外溢 Network 的登记已含 NW-1 决议）
+    #   src/profiler/ — ProfilerSamplerThread 专属采样线程（工单 PF-2B，PF-ARB-2 路线B）
+    #   白名单性质 = C-ARB-6 资源模块先例的扩展（宪法 THR-R06 v1.5 注记）；白名单外自行建线程仍一律违规
+    allowed_dirs: ["src/core/jobs/", "src/core/platform/", "src/asset/io/", "src/physics/", "src/audio/", "src/network/", "src/profiler/"]
+    # 2026-11-28 登记（LEAF-BATCH2-RELEASE ⑫ W-3，UE 对标放行）：Jolt JobSystem 内部线程池以单条目登记
+    #（登记主体="JobSystem 内部线程池"，非逐线程登记；UE Chaos TaskGraph 公共池同构）
+    note: Jolt JobSystem 内部线程池以单条目登记（登记主体="JobSystem 内部线程池"，非逐线程登记；UE Chaos TaskGraph 公共池同构；来源 LEAF-BATCH2-RELEASE ⑫，2026-11-28）
+  - rule_id: THR-R08
+    enforcement: ARB
+    evidence_hints: 无超时 Wait 的评审检查
+
+# ============ GPU 同步规则（GPU）============
+gpu_rules:
+  - rule_id: GPU-R01
+    check_type: runtime_metric
+    what: in_flight_frames
+    budget: {value: 2, allowed: [2, 3]}
+  - rule_id: GPU-R03
+    enforcement: ARB-assisted
+    evidence_hints: 手写 barrier 必须出现在 RAHI 显式屏障 API（函数名清单核对）
+  - rule_id: GPU-R05
+    check_type: runtime_metric
+    what: upload_chunk_size
+    budget: {max_mb: 16}
+
+# ============ ECS 规则（ECS）============
+ecs_rules:
+  - rule_id: ECS-R01
+    check_type: struct_assert
+    what: chunk_size
+    budget: {bytes: 16384, tunable_with_regression: true}
+  - rule_id: ECS-R02
+    check_type: pattern
+    what: component_raw_pointer
+    banned_in_component_fields: ["*", "&", "std::unique_ptr", "std::shared_ptr"]
+    enforcement: AUTO   # 组件注册表 + 字段类型静态反射检查
+  - rule_id: ECS-R03
+    enforcement: AUTO   # API 封死裸索引访问
+  - rule_id: ECS-R05
+    check_type: struct_assert
+    what: system_rw_conflict
+    enforcement: AUTO   # 调度器启动时校验读写集，冲突系统串行
+  - rule_id: ECS-R06
+    check_type: pattern
+    what: duplicate_component_registration
+    enforcement: AUTO
+
+# ============ 资源规则（ASSET）============
+asset_rules:
+  - rule_id: ASSET-R01
+    check_type: pattern
+    what: path_based_asset_ref
+    evidence_hints: 非白名单模块出现资产路径字符串字面量告警
+    enforcement: ARB-assisted
+  - rule_id: ASSET-R03
+    check_type: struct_assert
+    what: lru_state_machine
+    states: [Temporary, Pinned, Warmup]
+    evictable_states: [Temporary]
+    enforcement: AUTO
+  - rule_id: ASSET-R04
+    check_type: include_graph
+    what: asset_dependency_cycle
+    enforcement: AUTO
+  - rule_id: ASSET-R06
+    check_type: runtime_metric
+    what: main_thread_io_wait
+    budget: {max_ms_per_frame: 1.0}
+
+# ============ 性能红线（PERF，与 docs/06 同源）============
+perf_budgets:
+  - rule_id: PERF-R01
+    what: draw_calls_per_frame
+    budget: {desktop_max: 1500, mobile_max: 800}
+    on_breach: warn_3_builds_then_fail
+  - rule_id: PERF-R02
+    what: cpu_frame_budget_ms
+    budget: {game_thread: 8.0, render_thread: 8.0, at_fps: 60}
+  - rule_id: PERF-R03
+    what: triangles_per_frame
+    budget: {desktop_max_m: 3.0, mobile_max_m: 1.0}
+  - rule_id: PERF-R04
+    what: asset_load_main_thread_stall_ms_per_frame
+    budget: {max: 1.0}
+  - rule_id: PERF-R05
+    what: hot_rebuild_time_s
+    budget: {max: 60, platform: macOS_M1, scope: incremental_game_code}
+  - rule_id: PERF-R06
+    what: gpu_frame_budget_ms
+    budget: {desktop_60fps_max: 16.6, mobile_30fps_max: 33.3}
+    note: 软红线；GPU-R01/MEM-R07 为硬约束
+
+# ============ 仲裁辅助规则（宪法中的 [ARB] 条目，静态工具仅提供证据）============
+arb_rules:
+  - {rule_id: DEP-R09, evidence_hints: 事件发布者反向修改自身状态的链路评审}
+  - {rule_id: DEP-R01, evidence_hints: 依赖合法性由 dag_edges+banned_edges 全量覆盖, enforcement: AUTO}
+  - {rule_id: DEP-R02, evidence_hints: 同上, enforcement: AUTO}
+  - {rule_id: API-R03, evidence_hints: 公共接口签名 diff 评审；破坏性变更走 ARB-D06}
+  - {rule_id: API-R05, evidence_hints: 无依赖边模块间的调用点评审（仅限数据拉取/事件/注入）}
+  - {rule_id: ASSET-R02, evidence_hints: 同步加载调用点须在编译期白名单（启动关键路径）内}
+  - {rule_id: ASSET-R05, evidence_hints: 热重载替换点与旧句柄持有方的时序评审}
+  - {rule_id: ECS-R04, evidence_hints: 结构变更命令缓冲 flush 点位断言 + 同步点外写入告警}
+  - {rule_id: GPU-R02, evidence_hints: 跨队列同步点清单评审（仅 semaphore，禁混用）}
+  - {rule_id: GPU-R04, evidence_hints: RAHI 内部 fence 绑定断言}
+  # GPU-R06 v1.4 实施细则修订（ARB-D06，工单包 ⑧，2026-11-28，宪法 v1.4）：
+  # 重建=全局事件评审口径更新为「重建=全局事件 + 池化目标不随 swapchain/Device 重建随建随毁、
+  # 重建期池化句柄代际失效处理（对齐 MEM-R04）」；非池化目标随建随毁口径不变
+  - {rule_id: GPU-R06, evidence_hints: swapchain 重建=全局事件评审（v1.4 细则：池化目标不随重建随建随毁，重建期池化句柄代际失效处理——对齐 MEM-R04；非池化目标随建随毁口径不变）}
+  - {rule_id: MEM-R03, evidence_hints: 跨模块 shared_ptr / 裸所有权扫描告警}
+  - {rule_id: MEM-R06, evidence_hints: 录制期销毁断言（RAHI 帧尾安全队列唯一入口）}
+  - {rule_id: MEM-R08, evidence_hints: 跨边界传递类型的 trivially-copyable 检查}
+  - {rule_id: THR-R04, evidence_hints: IO 线程回调中 ECS/Renderer 符号扫描}
+  - {rule_id: THR-R05, evidence_hints: 渲染线程对 ECS 的可变访问扫描（应恒为空）}
+  - {rule_id: THR-R07, evidence_hints: 物理回调内直接 ECS 写入扫描}
+  - {rule_id: THR-R09, evidence_hints: 关停顺序集中审查（App 层唯一关停路径；v1.4 注记：渲染段含 swapchain 销毁后池化目标释放段序，lifecycle §4；v1.5 注记：AudioMixer/NetworkIO/ProfilerSampler 三模块自建线程的停止/排空/join 编入 lifecycle 模块关停段联动，04 §2.1）}
+
+# ============ 豁免登记（EXEMPT）============
+# 豁免必须登记 here + 理由 + 过期里程碑；过期后校验 Agent 自动重新报警
+exemptions:
+  - {rule_id: ARCH-R4(规约4), file: src/core/jobs/, reason: 调度器/worker池/watchdog 共享任务图与队列状态强耦合；备选切割线因 jobs→runtime 反向边否决, expires_at_milestone: 精细设计复核}
+#  - {rule_id: MEM-R01, file: src/xx/yy.cpp, reason: "...", expires_at_milestone: M5}
+
+# ============ 人工仲裁点（与 docs/09_arbitration_decisions.md 同步）============
+arbitration_points:
+  # ---- 2026-11-29 批量裁定：D01/D02/D05/D07/D08/D09/D10/D12 采纳登记在案的推荐倾向落定 decided（决策原文
+  #      见 docs/09_arbitration_decisions.md「已决（2026-11-29 批量裁定）」节）；ARB-D11 人工保留维持 open
+  #      （仓库当前无任何着色器源码，RAHI 仅消费 SPIR-V，语言选型待另行裁决）----
+  - {id: ARB-D01, topic: 新增第三方依赖, status: decided, decision: 四条准入标准（无自研替代计划+许可证兼容+单模块内可用+不引入第二图形/物理后端），逐条过检后登记}
+  - {id: ARB-D02, topic: 性能红线豁免, status: decided, decision: 架构负责人单签；豁免期限绑定里程碑；YAML exemptions 必填 expires_at_milestone，过期自动失效回红线}
+  - {id: ARB-D03, topic: Asset->RAHI 直连上传 vs 经 Renderer 中转, status: decided, decision: 直连 RAHI}
+  - {id: ARB-D04, topic: Scene 是否依赖 Renderer（渲染数据拉取模型）, status: decided, decision: Renderer 拉 ECS 数据，Scene 不依赖 Renderer}
+  - {id: ARB-D05, topic: 编辑器进程模型（同进程 Play-In-Editor vs 独立进程）, status: decided, decision: 选项 A 同进程 PIE（快照恢复）；D6 债务挂账，崩溃频率成痛点再评估 B}
+  - {id: ARB-D06, topic: 宪法规则/公共 API 破坏性变更, status: decided, decision: 方案 A 裁决即修订（2026-11-29）——架构负责人单签授权 ARB-D06，guardian 重评审事后制衡，会签前置取消；同源工单可合并登记一条修订；修订三件套强制（宪法版本递增+§10 修订记录+YAML 同步）；备选 B 双签/C 分级/D 冻结窗留档，单签失误或频次失控可升级 C}
+  - {id: ARB-D07, topic: 裸 Pass（绕过 FrameGraph）的准入条件, status: decided, decision: 白名单函数级准入；每个裸 Pass 须 RAHI 层显式 API+注释；禁应用层直接裸录（authorization_lists 落地）}
+  - {id: ARB-D08, topic: 渲染线程独立 vs 主线程合并, status: decided, decision: M3 起独立渲染线程；移动低端机允许合并；两模式长期并存（RD-ARB-2 口径）}
+  - {id: ARB-D09, topic: 物理步进频率与 ECS 结构变更时序, status: decided, decision: 固定 60Hz+渲染插值；高频物理走子步进可选通道（P-ARB-2 口径）；体增删同步点每帧一次（S1 消费延迟一帧，Physics 工单①方案 A），note: 同帧插值需求触发时再走 ARB-D06 修订 ECS §4.2}
+  - {id: ARB-D10, topic: 资产打包格式（散文件 vs 打包容器）, status: decided, decision: 开发期散文件+目录清单、发布期容器+包内偏移；打包步骤转换、运行时同一读取接口；容器对齐/压缩为实现期参数}
+  - {id: ARB-D11, topic: 着色器编写语言与预处理管线, status: decided, decision: 方案 A（2026-11-29）——GLSL + glslang/glslc 离线编译 → SPIR-V + 自研预处理宏最小集（变体 permutation+平台宏，禁图灵完备滥用）；SPIR-V 唯一运行时格式契约不变（RAHI 只消费不编译）；glslang 登记 ARB-D01 工具链依赖 + 版本锁定 + SPIR-V 回归用例进 assetc；债务 D3 挂账；备选 B HLSL+DXC / C Slang / D 延迟选型留档，双前端并存可经 ARB-D06 重开}
+  - {id: ARB-D12, topic: 组件 chunk 大小与 Archetype 迁移策略调优, status: decided, decision: 16KB 以 M2 实测校准（M8 前）；滞留缓冲不引入（E-ARB-1 口径，迁移抖动实测出现再重开）}
+# ---- 模块详设阶段新增工单（v1.1，2026-11-27；权威原文见各模块详设 §9，汇总见 docs/09）----
+# 决议同步：M-ARB-5 已决议（2026-11-28），status: decided / resolution: 方案A（模块内零依赖断言设施；方案 B 永久否决），
+# 归档见 docs/arbitration_records/M-ARB-5.md（本节为 ID 列表结构，无逐条 status 字段，故按注释标注）
+module_work_orders:
+  core: [C-ARB-1, C-ARB-2, C-ARB-3, C-ARB-4, C-ARB-5, C-ARB-6]
+  math: [M-ARB-1, M-ARB-2, M-ARB-3, M-ARB-4, M-ARB-5]   # M-ARB-5: decided（2026-11-28，方案A；归档见 docs/arbitration_records/M-ARB-5.md），M-ARB-1~4 仍 open
+  ecs: [E-ARB-1, E-ARB-2, E-ARB-3, E-ARB-4, E-ARB-5]
+  rahi: [R-ARB-1, R-ARB-2, R-ARB-3, R-ARB-4, R-ARB-5, R-ARB-6]
+  asset: [A-ARB-1, A-ARB-2, A-ARB-3, A-ARB-4, A-ARB-5, A-ARB-6, A-ARB-7]
+  renderer: [RD-ARB-1, RD-ARB-2, RD-ARB-3, RD-ARB-4, RD-ARB-5, RD-ARB-6, RD-ARB-7]
+  scene: [S-ARB-1, S-ARB-2, S-ARB-3, S-ARB-4, S-ARB-5]
+  physics: [P-ARB-1, P-ARB-2, P-ARB-3, P-ARB-4, P-ARB-5, physics-workorder-2]
+  editor: [ED-ARB-1, ED-ARB-2, ED-ARB-3, ED-ARB-4]
+  app: [AP-ARB-1, AP-ARB-2, AP-ARB-3]   # APP-DEP-R03-1: decided（2026-11-28，路线③，宪法 DEP-R03 v1.2；归档见 docs/arbitration_records/APP-DEP-R03-1.md），见本文件 symbol_bans DEP-R03 注释
+  # ---- 2026-11-28 人工输入新增 9 个一级顶层模块：详设未启动，待生成（对齐既有 ID 列表结构，暂无工单 ID）----
+  # 注：outline-pending 为前置标记，非 pipeline_status 状态枚举值（guardian 意见1，2026-11-28）
+  # v1.5 注记（2026-11-29）：工单包 ⑪~⑲ 决议（MemTag v1.2 九 Tag + THR-R06 三增补）已合并登记归档
+  # docs/arbitration_records/MODULE-BATCH-ARB11-19.md；工单 AU-1①/NW-1①/PF-2B 为其中宪法修订面依据
+  animation: []    # status: outline-pending
+  input: []        # status: outline-pending
+  audio: []        # status: outline-pending
+  ui: []           # status: outline-pending
+  network: []      # status: outline-pending
+  profiler: []     # status: outline-pending
+  navigation: []   # status: outline-pending
+  localization: [] # status: outline-pending
+  streaming: []    # status: outline-pending
+abi_pending_freeze:
+  - {what: Core Event 签名, pending_on: [C-ARB-5, C-ARB-6]}
+  - {what: Editor EditorInit, pending_on: [ED-ARB-4]}
+  - {what: RAHI 绑定类签名, pending_on: [R-ARB-3]}
+  - {what: Scene 场景事件签名（派生）, pending_on: [C-ARB-5]}
+  # ---- 2026-11-28 工单包⑨（RD-L-12 + RD-L-21-camera）决议落地（宪法 v1.4，ARB-D06 一次修订，归档
+  #      LEAF-BATCH2-ARB6-10.md 决议⑨）：以下三项挂起清账，注记更新为「v1.4 已修订（多 View 化）」----
+  - {what: Renderer ExtractFrame 签名, pending_on: [],
+     note: v1.4 已修订（多 View 化）——签名修订为 Result<RenderViewSet>，out-of-band Result 通道移除（历史注记保留于 extract 叶 §2）}
+  - {what: Renderer RenderView 结构, pending_on: [],
+     note: v1.4 已修订（多 View 化）——RenderView 单结构修订为 RenderViewSet（views 数组承载，UE FSceneViewFamily 同构）；类型唯一定义点不变（renderer_common_types.h）}
+  - {what: Renderer Camera API, pending_on: [],
+     note: v1.4 已修订（多 View 化）——Camera API 由 MainCamera 唯一改为激活相机集（注册返回句柄、激活集由 App/Editor 维护）；MainCamera 原表述保留 v1.4 历史注记}
