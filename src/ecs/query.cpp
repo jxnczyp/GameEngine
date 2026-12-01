@@ -151,10 +151,20 @@ core::Result<QueryId> QueryRegistry::Register(const QueryDesc& desc) {
     entry.writeCount = static_cast<u32>(desc.write.count);
     entry.withCount = static_cast<u32>(desc.with.count);
     entry.withoutCount = static_cast<u32>(desc.without.count);
-    std::memcpy(entry.read, desc.read.data, desc.read.count * sizeof(ComponentId));
-    std::memcpy(entry.write, desc.write.data, desc.write.count * sizeof(ComponentId));
-    std::memcpy(entry.with, desc.with.data, desc.with.count * sizeof(ComponentId));
-    std::memcpy(entry.without, desc.without.data, desc.without.count * sizeof(ComponentId));
+    // 0 长度跳过拷贝：Span 空视图为 data=nullptr——memcpy 实参禁 null（UB 面，
+    // ASan 拦截器对 memcpy(_, nullptr, 0) 同样报错）
+    if (desc.read.count != 0) {
+        std::memcpy(entry.read, desc.read.data, desc.read.count * sizeof(ComponentId));
+    }
+    if (desc.write.count != 0) {
+        std::memcpy(entry.write, desc.write.data, desc.write.count * sizeof(ComponentId));
+    }
+    if (desc.with.count != 0) {
+        std::memcpy(entry.with, desc.with.data, desc.with.count * sizeof(ComponentId));
+    }
+    if (desc.without.count != 0) {
+        std::memcpy(entry.without, desc.without.data, desc.without.count * sizeof(ComponentId));
+    }
     const QueryId id{count_ + 1}; // 0 保留无效
     ++count_;
     return core::MakeOk(id);
@@ -173,8 +183,12 @@ void QueryRegistry::SyncDerivedRw(QueryId query, Span<const ComponentId> read,
     }
     entry.readCount = static_cast<u32>(read.count);
     entry.writeCount = static_cast<u32>(write.count);
-    std::memcpy(entry.read, read.data, read.count * sizeof(ComponentId));
-    std::memcpy(entry.write, write.data, write.count * sizeof(ComponentId));
+    if (read.count != 0) { // 0 长度跳过：memcpy 实参禁 null（UB 面）
+        std::memcpy(entry.read, read.data, read.count * sizeof(ComponentId));
+    }
+    if (write.count != 0) {
+        std::memcpy(entry.write, write.data, write.count * sizeof(ComponentId));
+    }
 }
 
 QueryView QueryRegistry::Query(QueryId query) const noexcept {

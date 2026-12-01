@@ -19,6 +19,14 @@
 // RELEASE 构建跳过方式：不定义 MATH_TEST_ASSERT_TRAP 即整段不编译；默认构建
 // （本文件主体）在 DEBUG/RELEASE 下均不触发任何断言，可安全运行。
 //
+// 缺口补写登记（2026-11-30 覆盖度核对 vs 详设 §8/§2.4/§6）：
+//   - Ortho 正向构造 golden：原文件仅覆盖非法参数断言（trap 段），§6 投影构造
+//     golden 对账缺正交分支 → 补「mat Ortho 构造 golden 与 near/far 端点深度」；
+//   - LookAt 正向视图语义：原文件仅覆盖非法 up 断言 → 补「mat LookAt 视图语义
+//     golden」。
+//   其余 §8 清单行（布局/正常/边界/异常/并发）原文件已覆盖，不重复造轮子；
+//   性能行归 M1 基准集（原豁免登记维持），合规行为静态扫描登记（维持）。
+//
 // 性能锚点豁免登记（归 M1 回归基准集，不入本文件，详设 §8 性能行）：
 //   - 10^7 次 Mat4×Vec4 变换 < 120ms（Mac M1）；
 //   - Mat4 乘法 <20ns 锚点。
@@ -497,6 +505,56 @@ TEST_CASE("mat 并发：thread_local 计数器并发准确性（详设 §8 并�
 #else
   SKIP("RELEASE 构建计数器编译为空，并发准确性语义仅 DEBUG 验证");
 #endif
+}
+
+// ---- §2.4/§6 缺口补写：Ortho 构造 golden（投影构造 golden 对账随回归覆盖）------
+// 原文件仅覆盖 Ortho 非法参数断言（trap 段），缺正向构造验证——补写。
+TEST_CASE("mat Ortho 构造 golden 与 near/far 端点深度（详设 §2.4/§6 缺口补写）") {
+  const Mat4 o = Ortho(-1.0f, 3.0f, -2.0f, 2.0f, 0.5f, 2.5f);
+  // rl=1/4，tb=1/4，fn=1/2（OpenGL 风格 NDC z∈[-1,1]、右手视图空间——同 Perspective 口径）
+  CHECK(AlmostEqual4(o.c0, Vec4{0.5f, 0.0f, 0.0f, 0.0f}));
+  CHECK(AlmostEqual4(o.c1, Vec4{0.0f, 0.5f, 0.0f, 0.0f}));
+  CHECK(AlmostEqual4(o.c2, Vec4{0.0f, 0.0f, -1.0f, 0.0f}));
+  CHECK(AlmostEqual4(o.c3, Vec4{-0.5f, 0.0f, -1.5f, 1.0f}));
+
+  // near/far 端点投影深度（与 Perspective 用例同口径）
+  CHECK(AlmostEqual(MulPoint(o, Vec3{0.0f, 0.0f, -0.5f}).z, -1.0f));
+  CHECK(AlmostEqual(MulPoint(o, Vec3{0.0f, 0.0f, -2.5f}).z, 1.0f));
+  // 平截头体 x/y 边界映射 NDC ±1
+  CHECK(AlmostEqual(MulPoint(o, Vec3{3.0f, 0.0f, -1.5f}).x, 1.0f));
+  CHECK(AlmostEqual(MulPoint(o, Vec3{-1.0f, 0.0f, -1.5f}).x, -1.0f));
+  CHECK(AlmostEqual(MulPoint(o, Vec3{0.0f, 2.0f, -1.5f}).y, 1.0f));
+  CHECK(AlmostEqual(MulPoint(o, Vec3{0.0f, -2.0f, -1.5f}).y, -1.0f));
+}
+
+// ---- §2.4/§6 缺口补写：LookAt 视图语义 golden（原文件仅覆盖非法 up 断言）--------
+TEST_CASE("mat LookAt 视图语义 golden（详设 §2.4/§6 缺口补写）") {
+  // 标准姿态：eye=(0,0,5) 看原点，up=+Y → 恒等旋转 + 平移 (0,0,-5)
+  const Mat4 v = LookAt(Vec3{0.0f, 0.0f, 5.0f}, Vec3::Zero(), Vec3::UnitY());
+  CHECK(AlmostEqualM(v, Mat4{Vec4{1.0f, 0.0f, 0.0f, 0.0f},
+                             Vec4{0.0f, 1.0f, 0.0f, 0.0f},
+                             Vec4{0.0f, 0.0f, 1.0f, 0.0f},
+                             Vec4{0.0f, 0.0f, -5.0f, 1.0f}}));
+
+  // eye 恒映射到视图原点
+  CHECK(AlmostEqual3(MulPoint(v, Vec3{0.0f, 0.0f, 5.0f}), Vec3::Zero()));
+  // target 落在视线 -Z 轴上（距 eye 5）
+  const Vec3 tv = MulPoint(v, Vec3::Zero());
+  CHECK(AlmostEqual(tv.x, 0.0f));
+  CHECK(AlmostEqual(tv.y, 0.0f));
+  CHECK(AlmostEqual(tv.z, -5.0f));
+  // 相机右方/上方探针（与 eye 同深度）→ 视图 +X / +Y
+  CHECK(AlmostEqual3(MulPoint(v, Vec3{1.0f, 0.0f, 5.0f}), Vec3{1.0f, 0.0f, 0.0f}));
+  CHECK(AlmostEqual3(MulPoint(v, Vec3{0.0f, 1.0f, 5.0f}), Vec3{0.0f, 1.0f, 0.0f}));
+
+  // 非平凡 eye：视线方向恒映射 -Z（右手系约定），eye 恒映射零
+  const Vec3 eye{2.0f, 3.0f, 4.0f};
+  const Mat4 v2 = LookAt(eye, Vec3::Zero(), Vec3::UnitY());
+  CHECK(AlmostEqual3(MulPoint(v2, eye), Vec3::Zero(), 1e-5f));
+  const Vec3 fwd = Normalize(Sub(Vec3::Zero(), eye));
+  CHECK(AlmostEqual3(MulVector(v2, fwd), Vec3{0.0f, 0.0f, -1.0f}, 1e-5f));
+  const Vec3 right = Normalize(Cross(fwd, Vec3::UnitY()));
+  CHECK(AlmostEqual3(MulVector(v2, right), Vec3{1.0f, 0.0f, 0.0f}, 1e-5f));
 }
 
 // =============================================================================

@@ -95,9 +95,14 @@ core::Result<SystemId> Scheduler::Register(const SystemDesc& desc) {
 }
 
 core::Result<void> Scheduler::FinalizeValidation() {
-    if (finalized_ || count_ == 0) {
-        finalized_ = true; // 零系统：合法空执行序（详设 §8 边界）
-        return core::MakeOk();
+    if (finalized_) {
+        return core::MakeOk(); // 幂等：重复调用直接返回（DEF-1 绕行口径成 no-op）
+    }
+    if (count_ == 0) {
+        return core::MakeOk(); // 零系统：合法空结论（详设 §8 边界）——DEF-1 口径：
+                               // 不闩锁 finalized_（系统注册经门面发生于 ECS::Init
+                               // 之后，Init 装配段此时恒为零系统；注册窗保持开放，
+                               // 首次 RunSystems 惰性固化，见 Run）
     }
     // 收集权威 SystemDecl（值拷贝输入——校验期与调用方解耦，详设 §3）
     auto* decls = static_cast<SystemDecl*>(core::MemAlloc(sizeof(SystemDecl) * count_, 64,
@@ -196,6 +201,19 @@ void Scheduler::Run(World& world, SystemStage stage, const core::FrameTime& fram
     if (shutdown_) {
         core::Log(core::LogLevel::Warn, "ecs.scheduler", "Shutdown 后 RunSystems 拒绝（空操作 + Warn）");
         return;
+    }
+    if (count_ == 0) {
+        return; // 零系统世界：合法空执行（详设 §8 边界；未固化亦无需校验）
+    }
+    if (!finalized_) {
+        // DEF-1：启动校验消费落位——系统注册经门面发生于 ECS::Init 之后（Init
+        // 装配段零系统校验不闩锁），首次执行前同线程原子完成 ValidateStartup →
+        // 固化执行序（ECS-R05 强保证维持：未校验系统集绝不执行，无旁路）
+        if (auto r = FinalizeValidation(); r.IsErr()) {
+            KASSERT(false, "ECS-8 启动校验失败（0003，code={:#x}）——拒绝执行未校验系统集",
+                    r.error);
+            return; // RELEASE：拒绝执行（0003 = 启动失败 App 终止口径，不静默放行）
+        }
     }
     KASSERT(finalized_, "RunSystems 前必须完成 ECS-8 启动校验（ECS-R05 强保证）");
     const u32 stageIndex = static_cast<u32>(stage);

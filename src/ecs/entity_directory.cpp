@@ -263,7 +263,10 @@ core::ErrorCode EntityDirectory::Destroy(Entity entity) {
     s->record = DirectoryRecord{}; // 行数据回收归 ECS-5（经 ECS-7 迁移入口，§4.3）
     s->alive = false;
     s->pending = false;
-    ++s->gen; // 复用时代际递增（本叶为唯一递增点，口径自洽）
+    // 代际递增不在此：详设 §4.2 递增唯一收口 = Create 复用链弹出（++s->gen）；
+    // §4.3 Destroy 仅清 record/alive/入复用链。此处再递增一次会导致 Destroy→
+    // Create 复用 gen 跳变 +2（悬垂防护只需复用时的单次递增；旧句柄失活由
+    // alive=false 保证，复用后由 gen 比对保证——见锚 3「e2.gen == e.gen + 1」）
     s->nextFree = freeHead_;
     freeHead_ = entity.index;
     alive_.fetch_sub(1, std::memory_order_relaxed);

@@ -28,7 +28,9 @@ bool PoolAppend(u8** pool, u32* cap, u32* len, const void* data, u32 bytes) noex
         if (next == nullptr) {
             return false;
         }
-        std::memcpy(next, *pool, *len);
+        if (*len != 0) {
+            std::memcpy(next, *pool, *len); // 0 长度跳过：memcpy 实参禁 null（UB 面）
+        }
         core::MemFree(*pool);
         *pool = next;
         *cap = newCap;
@@ -149,14 +151,22 @@ namespace {
 core::Result<void> ApplyOne(CommandBufferState& state, const CommandRecord& cmd) {
     const CommandWorldContext& world = *state.context;
     switch (cmd.kind) {
-    case CommandRecord::Kind::Create:
+    case CommandRecord::Kind::Create: {
         if (world.directory.IsAlive(cmd.entity)) {
             return core::MakeOk(); // 重试幂等：已激活（失败保留命令重试口径，父 §5）
         }
         if (!world.directory.CommitReserved(cmd.entity)) {
             return core::MakeErr<void>(kErrorEcsInvalidState, "占位实体激活失败");
         }
+        // DEF-4 第三路 Bind：占位激活与 World::Create 同口径——惰性绑定空组件集
+        // archetype（哨兵行号 = 无物理行；首 Add 经 AddColumn 哨兵路径分配真实行）
+        Archetype* empty = world.archetypes.FindOrInsert(ComponentIdSet{});
+        if (empty == nullptr ||
+            !world.directory.Bind(cmd.entity, DirectoryRecord{empty, kInvalidRow})) {
+            return core::MakeErr<void>(kErrorOutOfMemory, "占位实体空组件集绑定失败");
+        }
         return core::MakeOk();
+    }
     case CommandRecord::Kind::Add: {
         if (!world.directory.IsAlive(cmd.entity)) {
             return core::MakeOk(); // 死实体：上层统一跳过计数（不中断事务，§5）
@@ -187,7 +197,13 @@ core::Result<void> ApplyOne(CommandBufferState& state, const CommandRecord& cmd)
         if (!world.archetypes.CaptureRow(cmd.entity, snapshot, sizeof(snapshot), &written)) {
             return core::MakeErr<void>(kErrorOutOfMemory, "DestroyRow 行快照失败");
         }
-        UndoRecord captured{UndoRecord::Kind::RowCaptured, cmd.entity, 0, {}, 0, 0, 0};
+        // DEF-4：销毁前位置记录随快照入 undo（零组件实体 = 空组件集哨兵记录，
+        // 回滚时无逆迁移可重放——直接重绑该记录，见 RollbackOne RowCaptured）
+        DirectoryRecord before{};
+        if (const DirectoryRecord* rec = world.directory.Locate(cmd.entity)) {
+            before = *rec;
+        }
+        UndoRecord captured{UndoRecord::Kind::RowCaptured, cmd.entity, 0, before, 0, 0, 0};
         UndoSink(&state, captured, snapshot, written);
         world.archetypes.RemoveRow(cmd.entity);
         const core::ErrorCode code = world.directory.Destroy(cmd.entity);
@@ -198,15 +214,40 @@ core::Result<void> ApplyOne(CommandBufferState& state, const CommandRecord& cmd)
     }
     case CommandRecord::Kind::SingletonAdd:
     case CommandRecord::Kind::SingletonRemove: {
+        // ID 空间口径（ECS-3 §2.5 F3-1 候选 A）：单例 = 挂伪实体的普通组件——
+        // WorldSingletonId 与 ComponentId 同池注册、同值（FNV-1a16 u16 哈希）。cmd.component
+        // 身兼两职：先作 WorldSingletonId 索引伪实体表（65536 槽，u16 恒越界安全），
+        // 再作 ComponentId 驱动迁移/位集（u16 全空间键域）；二者严禁拆分为两套 ID。
         const bool add = cmd.kind == CommandRecord::Kind::SingletonAdd;
         if (cmd.component >= world.singletonEntities.count) {
-            return core::MakeOk(); // 未注册单例：跳过 + Warn（下）
+            return core::MakeOk(); // 防御性越界守卫（u16 键域恒小于槽数）
         }
-        const Entity pseudo = world.singletonEntities[cmd.component];
+        Entity pseudo = world.singletonEntities[cmd.component];
+        if ((!pseudo.IsValid() || !world.directory.IsAlive(pseudo)) && add) {
+            // DEF-5 伪实体惰性挂载（同步点内）：同池注册制（ECS-3 §2.5 F3-1 候选 A）
+            // 下，单例组件与普通组件同通道注册（RegisterComponent 同值即注册），
+            // RegisterSingletonSlot 的注册期预挂载可能从未发生——伪实体挂载变更
+            // 语义归 ECS-7（ECS-3 §2.5），此处惰性补挂：目录建槽 + 空组件集哨兵
+            // 绑定（与注册期挂载同口径，kInvalidRow = 无物理行）+ 伪实体表回写，
+            // 闭合 GetSingleton「sid → 伪实体 → 目录记录 → 列指针」定位链。
+            // 回滚口径：惰性挂载不产生 undo 记录——中途失败回滚后伪实体以「已挂载
+            // 未加列」态残留（= 合法的「注册后未挂载」世界态，同锚 2 挂载前面语义；
+            // 仅目录存活计数 +1，无结构不一致）。
+            pseudo = world.directory.Create();
+            if (!pseudo.IsValid()) {
+                return core::MakeErr<void>(kErrorOutOfMemory, "SingletonAdd 伪实体惰性挂载（目录建槽）");
+            }
+            Archetype* empty = world.archetypes.FindOrInsert(ComponentIdSet{});
+            if (empty == nullptr ||
+                !world.directory.Bind(pseudo, DirectoryRecord{empty, kInvalidRow})) {
+                return core::MakeErr<void>(kErrorOutOfMemory, "SingletonAdd 伪实体惰性挂载（哨兵绑定）");
+            }
+            world.singletonEntities[cmd.component] = pseudo;
+        }
         if (!pseudo.IsValid() || !world.directory.IsAlive(pseudo)) {
             core::Log(core::LogLevel::Warn, "ecs.cmdbuffer", "单例组件未注册/伪实体缺失（key={}）——命令跳过",
                       cmd.component);
-            return core::MakeOk();
+            return core::MakeOk(); // 仅 SingletonRemove 可达：未挂载单例移除 = no-op
         }
         auto r = add ? world.archetypes.AddColumn(pseudo, cmd.component, state.payload + cmd.payloadOffset)
                      : world.archetypes.RemoveColumn(pseudo, cmd.component);
@@ -232,7 +273,16 @@ void RollbackOne(CommandBufferState& state, const UndoRecord& rec) {
         break;
     case UndoRecord::Kind::RowCaptured: // 逆操作 = 身份复原 + 整行重放
         if (world.directory.Resurrect(rec.entity)) {
-            static_cast<void>(world.archetypes.RestoreRow(rec.entity, payload, rec.payloadSize));
+            u16 compCount = 0; // 快照首字段 = 组件计数（CaptureRow 恒写入，payload ≥ 2B）
+            std::memcpy(&compCount, payload, sizeof(compCount));
+            if (compCount == 0) {
+                // DEF-4 零组件实体（空组件集哨兵记录）：无逆迁移可重放——直接
+                // 回滚位置记录（Destroy 前快照），保持「实体恒属恰一个 archetype」
+                static_cast<void>(world.directory.Bind(rec.entity, rec.before));
+            } else {
+                static_cast<void>(
+                    world.archetypes.RestoreRow(rec.entity, payload, rec.payloadSize));
+            }
         } else {
             core::Log(core::LogLevel::Error, "ecs.cmdbuffer", "Rollback RowCaptured 身份复原失败（index={}）",
                       rec.entity.index);
@@ -266,8 +316,14 @@ core::Result<void> CmdBufferExecute(CommandBufferState& state) {
     u64 applied = 0;
     for (u64 i = 0; i < state.cmds.Size(); ++i) {
         const CommandRecord& cmd = state.cmds[i];
-        const bool skipsDead = cmd.kind != CommandRecord::Kind::Create;
-        if (skipsDead && !state.context->directory.IsAlive(cmd.entity)) {
+        // 死实体跳过口径（详设 §5）仅适用于实体键命令；Create 恒执行（占位激活/
+        // 重试幂等），SingletonAdd/SingletonRemove 以 Entity::Null() 为占位（键 =
+        // component，伪实体存活判定在 ApplyOne 内按 component 键执行）——二者不入
+        // 死实体预跳过，否则单例命令被 IsAlive(Null)==false 恒静默吞掉
+        const bool entityKeyed = cmd.kind == CommandRecord::Kind::Add ||
+                                 cmd.kind == CommandRecord::Kind::Remove ||
+                                 cmd.kind == CommandRecord::Kind::DestroyRow;
+        if (entityKeyed && !state.context->directory.IsAlive(cmd.entity)) {
             ++state.deadEntitySkips; // 死实体命令静默跳过 + Warn 计数（父 §5）
             continue;
         }

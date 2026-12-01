@@ -24,30 +24,40 @@
 #include "entity_directory.hpp"
 
 #include <atomic>
+#include <bit> // std::countr_zero（ComponentIdSet 置位位迭代，迁移 O(组件数) 口径）
 
 namespace engine::ecs {
 
-// ---- ComponentIdSet：256 位定长位集（internal；F5-1 未落定取多字候选口径，
-// 与 ECS-3 F3-3 上限联动——合并 guardian 权衡工单候选）--------------------------
+// ---- ComponentIdSet：u16 全空间 65536 位定长位集（internal；F5-1 未落定取多字
+// 候选口径——键域与 ECS-3 FNV-1a16 ComponentId（及 WorldSingletonId，F3-1 候选
+// A 同池注册口径）全空间对齐，ECS-8 DeclIdSet 同键域先例；置位位迭代经
+// ForEachSetBit 保持迁移路径 O(组件数) 预算）------------------------------------
 struct ComponentIdSet {
-    u64 words[4] = {};
+    static constexpr u32 kWords = 1024; // 65536 位 / 64
+    u64 words[kWords] = {};
 
     void Set(ComponentId id) noexcept {
-        KASSERT(id < 256, "ComponentIdSet 位宽上限 256（F5-1 未落定候选口径）");
-        if (id < 256) {
-            words[id / 64] |= u64{1} << (id % 64);
-        }
+        KASSERT(id < kWords * 64, "ComponentIdSet 位宽上限 65536（u16 全空间）");
+        words[id / 64] |= u64{1} << (id % 64); // ComponentId = u16，恒在位宽内
     }
-    void Clear(ComponentId id) noexcept {
-        if (id < 256) {
-            words[id / 64] &= ~(u64{1} << (id % 64));
-        }
-    }
+    void Clear(ComponentId id) noexcept { words[id / 64] &= ~(u64{1} << (id % 64)); }
     [[nodiscard]] bool Test(ComponentId id) const noexcept {
-        return id < 256 && ((words[id / 64] >> (id % 64)) & 1u) != 0;
+        return ((words[id / 64] >> (id % 64)) & 1u) != 0;
+    }
+    // O(置位数) 升序迭代（迁移/快照路径的 O(组件数) 预算口径，详设 §1.1）
+    template <typename F>
+    void ForEachSetBit(F&& fn) const {
+        for (u32 w = 0; w < kWords; ++w) {
+            u64 bits = words[w];
+            while (bits != 0) {
+                const u32 bit = static_cast<u32>(std::countr_zero(bits));
+                bits &= bits - 1;
+                fn(static_cast<ComponentId>(w * 64 + bit));
+            }
+        }
     }
     [[nodiscard]] bool Intersects(const ComponentIdSet& other) const noexcept {
-        for (u32 i = 0; i < 4; ++i) {
+        for (u32 i = 0; i < kWords; ++i) {
             if ((words[i] & other.words[i]) != 0) {
                 return true;
             }
@@ -55,7 +65,7 @@ struct ComponentIdSet {
         return false;
     }
     [[nodiscard]] bool Contains(const ComponentIdSet& subset) const noexcept {
-        for (u32 i = 0; i < 4; ++i) {
+        for (u32 i = 0; i < kWords; ++i) {
             if ((subset.words[i] & ~words[i]) != 0) {
                 return false;
             }
@@ -110,7 +120,9 @@ struct Archetype {
     ComponentIdSet mask;
     core::Vector<Chunk*> chunks;
     SparseIndexSet entitySparse;   // key = Entity.index → 打包行号（ECS-2 原语复用）
-    u32 columnIndexOf[256];        // ComponentId → 列序号（kInvalidColumnIndex = 无）
+    u32 columnIndexOf[65536];      // ComponentId（u16 全空间，FNV-1a16 哈希域）→ 列序号
+                                   // （kInvalidColumnIndex = 无；容量 = 组件列上限 256 的
+                                   // 键域覆盖，非列数上限——列数上限归 ECS-4 kMaxChunkColumns）
     ChunkLayout layout;
     u32 totalRows = 0;
 
@@ -178,7 +190,7 @@ public:
                 continue;
             }
             bool excluded = false;
-            for (u32 w = 0; w < 4 && !excluded; ++w) { // without ∩ mask ≠ ∅ → 排除
+            for (u32 w = 0; w < ComponentIdSet::kWords && !excluded; ++w) { // without ∩ mask ≠ ∅ → 排除
                 excluded = (withoutMask.words[w] & arch->mask.words[w]) != 0;
             }
             if (!excluded) {

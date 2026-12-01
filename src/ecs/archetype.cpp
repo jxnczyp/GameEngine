@@ -65,24 +65,33 @@ Archetype* ArchetypeTable::CreateArchetype(const ComponentIdSet& mask) {
     for (u32& idx : arch->columnIndexOf) {
         idx = Archetype::kInvalidColumnIndex;
     }
-    // 布局计算（详设 §4.2 FindOrInsert：经 ECS-3 size/align 排列列布局）
+    // 布局计算（详设 §4.2 FindOrInsert：经 ECS-3 size/align 排列列布局）——置位位
+    // 升序迭代（O(组件数)）；组件列上限 256（ECS-4 kMaxChunkColumns-1），超限按
+    // 布局失败同出口处理（锚 7「列数超 256 上限 → 0002」联动口径）
     ColumnSpec specs[256];
     u32 n = 0;
-    for (u32 id = 0; id < 256; ++n, ++id) {
-        while (id < 256 && !mask.Test(static_cast<ComponentId>(id))) {
-            ++id;
+    bool invalid = false; // 未注册组件 / 列数超上限（防御 specs 越界）
+    mask.ForEachSetBit([&](ComponentId id) {
+        if (invalid) {
+            return;
         }
-        if (id >= 256) {
-            break;
+        if (n >= 256) {
+            invalid = true; // 列数超 256 上限 → 布局失败面（不静默截断）
+            return;
         }
-        const ComponentInfo* info = ComponentRegistry::Get().Describe(static_cast<ComponentId>(id));
+        const ComponentInfo* info = ComponentRegistry::Get().Describe(id);
         KASSERT(info != nullptr, "archetype 含未注册组件（注册门槛兜底，ECS-R02）");
         if (info == nullptr) {
-            std::destroy_at(arch);
-            core::MemFree(arch);
-            return nullptr;
+            invalid = true;
+            return;
         }
         specs[n] = ColumnSpec{static_cast<u16>(id), info->size, info->align};
+        ++n;
+    });
+    if (invalid) {
+        std::destroy_at(arch);
+        core::MemFree(arch);
+        return nullptr;
     }
     auto layout = ComputeLayout(Span<const ColumnSpec>{specs, n});
     if (layout.IsErr()) {
@@ -179,7 +188,22 @@ core::Result<DirectoryRecord> ArchetypeTable::AddColumn(Entity entity, Component
         return core::MakeErr<DirectoryRecord>(kErrorEcsNotFound, "AddColumn 悬垂实体");
     }
     Archetype* src = static_cast<Archetype*>(rec->owner);
-    if (src->columnIndexOf[component] != Archetype::kInvalidColumnIndex) {
+    if (src == nullptr) {
+        // DEF-4 惰性绑定兜底：record.owner 为空（未走创建期绑定路径的防御面，
+        // ECS-R03 无崩溃口径）——视同空组件集 archetype 成员（哨兵行号 = 无物
+        // 理行），先补绑再迁移（与 World::Create/CommitReserved 第三路 Bind 同口径）
+        src = FindOrInsert(ComponentIdSet{});
+        if (src == nullptr) {
+            return core::MakeErr<DirectoryRecord>(kErrorOutOfMemory, "AddColumn 空组件集惰性绑定");
+        }
+        if (!directory_->Bind(entity, DirectoryRecord{src, kInvalidRow})) {
+            return core::MakeErr<DirectoryRecord>(kErrorOutOfMemory, "AddColumn 空组件集目录绑定");
+        }
+    }
+    // 哨兵行号（kInvalidRow）= 实体隶属空组件集 archetype 但尚无物理行（创建期
+    // 惰性绑定口径——DEF-4）：首 Add 不回收源行，仅目标行分配 + 值拷入
+    const bool srcNoRow = rec->row == kInvalidRow;
+    if (!srcNoRow && src->columnIndexOf[component] != Archetype::kInvalidColumnIndex) {
         return core::MakeOk(*rec); // 幂等：已含该组件（v1-frozen Add 语义 no-op）
     }
     ComponentIdSet dstMask = src->mask;
@@ -194,10 +218,12 @@ core::Result<DirectoryRecord> ArchetypeTable::AddColumn(Entity entity, Component
     const u32 dstChunkIndex = static_cast<u32>(dst->chunks.Size()) - 1;
     const u32 dstRow = dstChunk->usedRows++;
     ++dst->totalRows;
-    for (u32 id = 0; id < 256; ++id) {
-        if (!dstMask.Test(static_cast<ComponentId>(id))) {
-            continue;
-        }
+    // 实体契约列（SOA 第 0 列）随新行写入：查询实体↔值对账（锚 9）与 swap-remove
+    // 交换回填（moved = ents[lastRow] → 目录回写）均以该列为权威——缺写则列内为
+    // 未初始化垃圾，回填时 moved.index 野值致 entitySparse.Add 越界/GrowSparse
+    // 无界循环/目录 SlotAt 野指针解引用（SIGSEGV 根因面）
+    ChunkEntities(*dstChunk)[dstRow] = entity;
+    dstMask.ForEachSetBit([&](ComponentId id) { // O(组件数) 逐列拷贝（位域 = u16 全空间）
         const u32 dstCol = dst->columnIndexOf[id];
         const u16 stride = dst->layout.strides[dstCol];
         u8* dstPtr = ChunkColumn(*dstChunk, dstCol) + static_cast<u64>(dstRow) * stride;
@@ -212,22 +238,24 @@ core::Result<DirectoryRecord> ArchetypeTable::AddColumn(Entity entity, Component
             std::memcpy(dstPtr, ChunkColumn(*srcLoc.chunk, srcCol) + static_cast<u64>(srcLoc.row) * srcStride,
                         srcStride);
         }
+    });
+    // ---- 源行回收（哨兵路径跳过：源无物理行/无稀疏集项）----
+    if (!srcNoRow) {
+        const ArchetypeLoc srcLoc = DecodeLoc(*src, before.row);
+        Chunk* srcChunk = srcLoc.chunk;
+        const u32 srcChunkIndex = before.row >> 16;
+        const u32 lastRow = --srcChunk->usedRows;
+        --src->totalRows;
+        if (srcLoc.row != lastRow) {
+            MoveRowWithinArchetype(*src, srcChunk, srcLoc.row, lastRow);
+            Span<Entity> ents = ChunkEntities(*srcChunk);
+            const Entity moved = ents[lastRow];
+            const u32 packed = PackRowLoc(srcChunkIndex, srcLoc.row);
+            src->entitySparse.Add(moved.index, packed); // swap 回填行号更新
+            directory_->Bind(moved, DirectoryRecord{src, packed}); // WriteBackLocation
+        }
+        src->entitySparse.Remove(entity.index);
     }
-    // ---- 源行交换回填（swap-remove）----
-    const ArchetypeLoc srcLoc = DecodeLoc(*src, before.row);
-    Chunk* srcChunk = srcLoc.chunk;
-    const u32 srcChunkIndex = before.row >> 16;
-    const u32 lastRow = --srcChunk->usedRows;
-    --src->totalRows;
-    if (srcLoc.row != lastRow) {
-        MoveRowWithinArchetype(*src, srcChunk, srcLoc.row, lastRow);
-        Span<Entity> ents = ChunkEntities(*srcChunk);
-        const Entity moved = ents[lastRow];
-        const u32 packed = PackRowLoc(srcChunkIndex, srcLoc.row);
-        src->entitySparse.Add(moved.index, packed); // swap 回填行号更新
-        directory_->Bind(moved, DirectoryRecord{src, packed}); // WriteBackLocation
-    }
-    src->entitySparse.Remove(entity.index);
     // ---- 目录回写 + undo 记录上报（单向接口：不知道回滚策略）----
     const u32 newPacked = PackRowLoc(dstChunkIndex, dstRow);
     if (!dst->entitySparse.Add(entity.index, newPacked)) {
@@ -260,6 +288,31 @@ core::Result<DirectoryRecord> ArchetypeTable::RemoveColumn(Entity entity, Compon
     const DirectoryRecord before = *rec;
     ComponentIdSet dstMask = src->mask;
     dstMask.Clear(component);
+    if (dstMask.Count() == 0) {
+        // DEF-4 哨兵口径：逆迁移至空组件集——目标无列无行，不分配物理行（空
+        // archetype 永不占 chunk，锚 9 chunk 计数口径保持）；源行回收 + 空组件集
+        // 哨兵重绑 = AddColumn 首 Add 的精确逆操作（undo ColumnAdded 回滚路径）
+        const u32 srcChunkIndex = before.row >> 16;
+        Chunk* srcChunk = srcLoc.chunk;
+        const u32 lastRow = --srcChunk->usedRows;
+        --src->totalRows;
+        if (srcLoc.row != lastRow) {
+            MoveRowWithinArchetype(*src, srcChunk, srcLoc.row, lastRow);
+            const Entity moved = ChunkEntities(*srcChunk)[lastRow];
+            const u32 packed = PackRowLoc(srcChunkIndex, srcLoc.row);
+            src->entitySparse.Add(moved.index, packed);
+            directory_->Bind(moved, DirectoryRecord{src, packed});
+        }
+        src->entitySparse.Remove(entity.index);
+        Archetype* empty = FindOrInsert(ComponentIdSet{});
+        if (empty == nullptr) {
+            return core::MakeErr<DirectoryRecord>(kErrorOutOfMemory, "RemoveColumn 空组件集定位");
+        }
+        directory_->Bind(entity, DirectoryRecord{empty, kInvalidRow});
+        Report(UndoRecord{UndoRecord::Kind::ColumnRemoved, entity, component, before, 0, 0, 0},
+               oldStride > 0 ? scratch_ : nullptr, oldStride);
+        return core::MakeOk(DirectoryRecord{empty, kInvalidRow});
+    }
     Archetype* dst = FindOrInsert(dstMask);
     Chunk* dstChunk = dst != nullptr ? EnsureChunkWithSpace(*dst) : nullptr;
     if (dst == nullptr || dstChunk == nullptr) {
@@ -268,10 +321,8 @@ core::Result<DirectoryRecord> ArchetypeTable::RemoveColumn(Entity entity, Compon
     const u32 dstChunkIndex = static_cast<u32>(dst->chunks.Size()) - 1;
     const u32 dstRow = dstChunk->usedRows++;
     ++dst->totalRows;
-    for (u32 id = 0; id < 256; ++id) {
-        if (!dstMask.Test(static_cast<ComponentId>(id))) {
-            continue;
-        }
+    ChunkEntities(*dstChunk)[dstRow] = entity; // 实体契约列随新行写入（同 AddColumn 口径）
+    dstMask.ForEachSetBit([&](ComponentId id) { // O(组件数) 逐列保留拷贝（位域 = u16 全空间）
         const u32 dstCol = dst->columnIndexOf[id];
         const u16 stride = dst->layout.strides[dstCol];
         u8* dstPtr = ChunkColumn(*dstChunk, dstCol) + static_cast<u64>(dstRow) * stride;
@@ -279,7 +330,7 @@ core::Result<DirectoryRecord> ArchetypeTable::RemoveColumn(Entity entity, Compon
         std::memcpy(dstPtr,
                     ChunkColumn(*srcLoc.chunk, sCol) + static_cast<u64>(srcLoc.row) * src->layout.strides[sCol],
                     stride);
-    }
+    });
     const u32 srcChunkIndex = before.row >> 16;
     Chunk* srcChunk = srcLoc.chunk;
     const u32 lastRow = --srcChunk->usedRows;
@@ -309,6 +360,9 @@ void ArchetypeTable::RemoveRow(Entity entity) {
         return; // 死实体行清扫幂等（调用方已校验身份）
     }
     Archetype* src = static_cast<Archetype*>(rec->owner);
+    if (src == nullptr || rec->row == kInvalidRow) {
+        return; // DEF-4 哨兵行（空组件集成员无物理行）：无行可清扫（幂等）
+    }
     const u32 srcChunkIndex = rec->row >> 16;
     const ArchetypeLoc srcLoc = DecodeLoc(*src, rec->row);
     Chunk* srcChunk = srcLoc.chunk;
@@ -330,7 +384,13 @@ bool ArchetypeTable::CaptureRow(Entity entity, u8* dst, u32 dstCap, u32* written
         return false;
     }
     const Archetype* src = FromRecord(*rec);
-    const ArchetypeLoc srcLoc = DecodeLoc(*src, rec->row);
+    // DEF-4 哨兵口径：owner 空/哨兵行 = 无物理行（空组件集成员）——快照仅含
+    // 零组件计数，不解码行位置（空 archetype 无 chunk，DecodeLoc 越界面）
+    const bool hasRow = src != nullptr && rec->row != kInvalidRow;
+    ArchetypeLoc srcLoc{};
+    if (hasRow) {
+        srcLoc = DecodeLoc(*src, rec->row);
+    }
     u32 cursor = 0;
     auto put = [&](const void* data, u32 bytes) noexcept {
         if (cursor + bytes > dstCap) {
@@ -341,28 +401,34 @@ bool ArchetypeTable::CaptureRow(Entity entity, u8* dst, u32 dstCap, u32* written
         return true;
     };
     u16 compCount = 0;
-    for (u32 id = 0; id < 256; ++id) {
-        if (src->columnIndexOf[id] != Archetype::kInvalidColumnIndex) {
-            ++compCount;
-        }
+    if (hasRow) {
+        src->mask.ForEachSetBit([&](ComponentId) { ++compCount; }); // 置位数 = 组件数
     }
     if (!put(&compCount, sizeof(compCount))) {
         return false;
     }
-    for (u32 id = 0; id < 256; ++id) {
-        const u32 col = src->columnIndexOf[id];
-        if (col == Archetype::kInvalidColumnIndex) {
-            continue;
-        }
-        const u16 uid = static_cast<u16>(id);
-        const u16 size = src->layout.strides[col];
-        if (!put(&uid, sizeof(uid)) || !put(&size, sizeof(size))) {
-            return false;
-        }
-        if (size > 0 &&
-            !put(ChunkColumn(*srcLoc.chunk, col) + static_cast<u64>(srcLoc.row) * size, size)) {
-            return false;
-        }
+    bool captured = true;
+    if (hasRow) {
+        // 置位位升序迭代（u16 全空间键域）；uid = 组件 ComponentId（RestoreRow 逆迁移键）
+        src->mask.ForEachSetBit([&](ComponentId id) {
+            if (!captured) {
+                return;
+            }
+            const u32 col = src->columnIndexOf[id];
+            const u16 uid = static_cast<u16>(id);
+            const u16 size = src->layout.strides[col];
+            if (!put(&uid, sizeof(uid)) || !put(&size, sizeof(size))) {
+                captured = false;
+                return;
+            }
+            if (size > 0 &&
+                !put(ChunkColumn(*srcLoc.chunk, col) + static_cast<u64>(srcLoc.row) * size, size)) {
+                captured = false;
+            }
+        });
+    }
+    if (!captured) {
+        return false;
     }
     *written = cursor;
     return true;

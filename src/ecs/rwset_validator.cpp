@@ -81,9 +81,12 @@ void BuildDeclView(const SystemDecl& decl, DeclView& out) noexcept {
 // ---- 并查集（串行组划分 = 冲突图连通分量，F8-2 当前默认口径）--------------------
 struct DisjointSet {
     explicit DisjointSet(u32 n) : parent(core::MemTag::ECS, n), rank(core::MemTag::ECS, n) {
+        // 契约修正：Vector(MemTag, cap) 只预留容量、size_=0（containers §2 冻结面），
+        // 成员建立必须经 Push；构造期分配失败 → Push 失败 → size<n，
+        // 由 IsValid()（Data()==nullptr 探针）拦截至 OOM 失败路径，不触碰非法索引。
         for (u32 i = 0; i < n; ++i) {
-            parent[i] = i;
-            rank[i] = 0;
+            parent.Push(i);
+            rank.Push(u8{0});
         }
     }
     [[nodiscard]] bool IsValid() const noexcept {

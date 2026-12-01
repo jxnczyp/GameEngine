@@ -40,6 +40,20 @@ WorldState* StateOf(World& world) noexcept {
 const WorldState* StateOf(const World& world) noexcept {
     return static_cast<const WorldState*>(detail::WorldAccess::StateConst(world));
 }
+
+// DEF-4 第三路 Bind：实体创建期惰性绑定空组件集 archetype（全仓 Bind 调用点
+// 仅单例伪实体挂载与迁移回写两路——本函数补创建/占位激活路）。哨兵行号
+// kInvalidRow = 无物理行：实体恒属恰一个 archetype（ECS-5 §4.1 首 archetype
+// 前提 + 迁移语义前提），首 Add 经 AddColumn 哨兵路径分配真实行；undo 对偶
+// （ColumnAdded ↔ ColumnRemoved 哨兵重绑）保证回滚可逆（ECS-R04 事务口径）
+void BindEmptyArchetype(WorldState& state, Entity entity) noexcept {
+    Archetype* empty = state.archetypes.FindOrInsert(ComponentIdSet{});
+    if (empty == nullptr ||
+        !state.directory.Bind(entity, DirectoryRecord{empty, kInvalidRow})) {
+        core::Log(core::LogLevel::Error, "ecs.world", "新建实体空组件集绑定失败（index={}）",
+                  entity.index);
+    }
+}
 } // namespace
 
 // =============================================================================
@@ -103,7 +117,11 @@ Entity World::Create() {
     if (state == nullptr) {
         return Entity::Null(); // 未装配 World 安全拒绝（详设 §8）
     }
-    return state->directory.Create(); // → ECS-2
+    Entity e = state->directory.Create(); // → ECS-2
+    if (e.IsValid()) {
+        BindEmptyArchetype(*state, e); // DEF-4：创建期绑定空组件集 archetype（第三路）
+    }
+    return e;
 }
 
 core::ErrorCode World::Destroy(Entity entity) {
@@ -248,6 +266,9 @@ core::ErrorCode WorldGuardedRemove(World& world, Entity entity, ComponentId comp
     return kErrorOk;
 }
 
+// ID 空间口径（ECS-3 §2.5 F3-1 候选 A）：WorldSingletonId 与 ComponentId 同池注册、
+// 同值（FNV-1a16 u16 哈希）——singleton 仅用于伪实体表索引（65536 槽），查得伪实体
+// 后列存取以同一值作 ComponentId（u16 全空间键域），无第二套 ID 解析。
 void* WorldSingletonField(World& world, WorldSingletonId singleton, u32 size) noexcept {
     WorldState* state = StateOf(world);
     if (state == nullptr || singleton >= kSingletonEntitySlots) {
@@ -298,7 +319,9 @@ core::Result<WorldSingletonId> RegisterSingletonSlot(std::string_view name, u16 
     // 一次性装配，行数据变更仍经命令通道）
     const Entity pseudo = state->directory.Create();
     Archetype* empty = state->archetypes.FindOrInsert(ComponentIdSet{}); // 空组件集首块外 archetype
-    if (empty == nullptr || !state->directory.Bind(pseudo, DirectoryRecord{empty, 0})) {
+    // DEF-4：哨兵行号 = 无物理行（与实体创建期绑定同口径；伪实体首 SingletonAdd
+    // 经 AddColumn 哨兵路径分配真实行）
+    if (empty == nullptr || !state->directory.Bind(pseudo, DirectoryRecord{empty, kInvalidRow})) {
         return core::MakeErr<WorldSingletonId>(kErrorOutOfMemory, "单例伪实体挂载");
     }
     state->singletonEntities[id] = pseudo;
@@ -371,6 +394,14 @@ core::Result<void> Init(const EcsConfig& config) {
     }
     detail::SetEpochSourceImpl(&state->epoch); // 纪元读侧装配（写侧唯一 = ECS-7）
     state->registry.OpenRegistration();        // 组件注册窗口开启（装配序后）
+    // DEF-1：ECS-8 启动校验编排（scheduler.hpp 装配段契约——收集权威声明 →
+    // ValidateStartup → 固化执行序）：失败 = 0003 启动失败 → 返回错误 + 逆序回滚
+    // （fail 路径）；成功 = FinalizeValidation 固化执行序。零系统 = 合法空结论，
+    // 不闩锁注册窗（系统注册经门面发生于 ECS::Init 之后，首次 RunSystems 惰性
+    // 固化——见 scheduler.cpp Run/FinalizeValidation 口径注记）
+    if (auto r = state->scheduler.FinalizeValidation(); r.IsErr()) {
+        return fail("FinalizeValidation（ECS-8 启动校验 0003）", r.error);
+    }
     state->initialized = true;
     detail::WorldAccess::SetState(g_world, state);
     return core::MakeOk();
