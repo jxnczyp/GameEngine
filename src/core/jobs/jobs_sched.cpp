@@ -73,13 +73,32 @@ void FinalizeNode(u32 idx, u32 final_state) noexcept {
     bool transitioned = false;
     {
       std::lock_guard<std::mutex> lock(n.edge_mutex);
-      const u32 prev = n.state.exchange(fs, std::memory_order_acq_rel);
-      if (prev == StFree) {
-        KASSERT(false, "jobs: FinalizeNode 于已回收节点（前置条件被破坏，idx={}）",
-                item & 0xFFFFu);
-        continue; // 防御路径：清扫互斥前置条件下不可达
+      // 条件转移：仅自活跃非终态（Pending/Running）单向转入终态。旧「无条件
+      // exchange」存在 TOCTOU——调用方（ForceBreakWaiters jobs_api.cpp /
+      // ForceCancelAll / 级联 worklist）均先 load 判定再调本函数，节点可在
+      // 该窗口被 SweepCompleted 回收（终态+无等待者+无租约 → StFree）：
+      //   DEBUG：prev==StFree 命中 KASSERT → std::abort()——第 3 轮回归
+      //     SIGABRT(134) 精确根因（watchdog 打破/关停强杀与清扫并发交错）；
+      //   RELEASE：对空闲节点置终态 = 状态机污染——节点同时挂空闲链与终态
+      //     （AllocNode 不查状态，弹出后 Submit 在终态上发布）、active_count
+      //     错账、陈旧反向边快照向任意下标级联/调度（ASAN 轮 SEGV 0x0 /
+      //     bad_function_call 的上游污染源）。
+      // 收敛 DEF-1：既有终态不被后续终态覆盖——watchdog/关停 Cancelled 预
+      // 标记对等待者/句柄保持可见，RunOne 收尾 Done/Failed 仅幂等记账。
+      for (;;) {
+        u32 prev = n.state.load(std::memory_order_acquire);
+        if (prev == StFree) {
+          break; // 已回收：无事。防御路径静默返回（旧 KASSERT 崩溃口径废止）
+        }
+        if (IsFinalState(prev)) {
+          break; // 已终态：保留首个终态（幂等守卫同旧 transitioned=false 口径）
+        }
+        if (n.state.compare_exchange_strong(prev, fs, std::memory_order_acq_rel,
+                                            std::memory_order_acquire)) {
+          transitioned = true;
+          break;
+        }
       }
-      transitioned = !IsFinalState(prev); // 幂等守卫：watchdog 预标记不重复记账
       if (fs == StCancelled) {
         n.cancel_flag.store(true, std::memory_order_relaxed); // ShouldCancel 载体
       }
@@ -101,18 +120,45 @@ void FinalizeNode(u32 idx, u32 final_state) noexcept {
     for (u32 k = 0; k < count; ++k) {
       Node& d = sys.nodes[snapshot[k]];
       if (propagate) {
+        // 级联取消：CAS 一次性尝试在 RunOne 租约守卫回退（jobs_api.cpp
+        // dep-guard：陈旧执行者短暂 Running 后回退 Pending）面前会丢失取消——
+        // CAS 失败时目标可能正处于「将快速回退」的 Running 窗（其 dep_count
+        // ≥1 保证持有者不能进入 fn，只会 revert/revert-fail），回退后滞留
+        // Pending 且依赖已终态非 Done、dep_count 永不归零 → 节点滞留 +
+        // active_count 泄漏（清扫不可达，唯 watchdog/关停强杀兜底）。有界重试
+        // 覆盖该快速回退窗（轮询一律有界，复用 kEnqueueMaxSweeps 上界）；重试
+        // 耗尽或目标已终态则放弃——其自身终结路径/ watchdog 按语义兜底。
         u32 expect = StPending;
-        if (d.state.compare_exchange_strong(expect, StCancelled,
-                                            std::memory_order_acq_rel,
-                                            std::memory_order_acquire)) {
+        bool cascaded = d.state.compare_exchange_strong(
+            expect, StCancelled, std::memory_order_acq_rel,
+            std::memory_order_acquire);
+        u32 retry = 0;
+        while (!cascaded && d.state.load(std::memory_order_acquire) == StRunning &&
+               retry < kEnqueueMaxSweeps) {
+          std::this_thread::yield(); // 等待持有者回退（有界，禁无界自旋）
+          expect = StPending;
+          cascaded = d.state.compare_exchange_strong(
+              expect, StCancelled, std::memory_order_acq_rel,
+              std::memory_order_acquire);
+          ++retry;
+        }
+        if (cascaded) {
           sys.active_count.fetch_sub(1, std::memory_order_relaxed);
           sys.progress.fetch_add(1, std::memory_order_relaxed);
           d.cancel_flag.store(true, std::memory_order_relaxed);
           worklist[wl_count++] = (StCancelled << 16) | snapshot[k]; // 迭代终结
         }
-        // CAS 失败 = 依赖已运行中/已终结——其自身终结路径按直连依赖语义处理
+        // CAS 失败 = 依赖已运行中（持有者将自行终结/回退后由上述重试命中）或
+        // 已终结——其自身终结路径按直连依赖语义处理
       } else if (d.dep_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-        ScheduleReady(snapshot[k]); // 最后一条依赖满足 ⇒ 可调度（§4.2）
+        // 最后一条依赖满足 ⇒ 可调度（§4.2）。单源调度协议（jobs_api.cpp
+        // SubmitInternal）：依赖方提交时于发布前判定 dep_count 终值——全部
+        // 递减先于此读 ⇒ 本处见 StFree（未发布）跳过，发布方判定 0 负责调度；
+        // 本读先于全部递减 ⇒ 判定非 0 不调度，末位递减方（本处）见已发布
+        // ⇒ 调度。此处仅入队已发布（非 StFree）节点，恰一方调度，无重复条目。
+        if (d.state.load(std::memory_order_acquire) != StFree) {
+          ScheduleReady(snapshot[k]);
+        }
       }
     }
   }

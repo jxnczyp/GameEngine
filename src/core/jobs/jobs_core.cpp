@@ -83,7 +83,9 @@ u32 AllocNode() noexcept {
 // 1) 终结态入参：CAS 声明 终结态→StFree（仅一方成功 ⇒ 并发 SweepCompleted 防双推）；
 // 2) StFree 入参（Submit 回滚路径）：节点刚由本线程自空闲链弹出，独占无竞争。
 // 代际先递增（MEM-R04：使在飞句柄失效）——节点尚不在空闲链，无并发访问者；
-// 状态以 StFree 于声明时（release）发布，出链者经 free_head acquire 可见。
+// relaxed 足够：生命周期护栏经随后的 free_head CAS（release/acquire）建立，
+// 代际仅作句柄比对值；状态以 StFree 于声明时（release）发布，出链者经
+// free_head acquire 可见。
 void ReleaseNode(u32 idx) noexcept {
   JobSystem& sys = Sys();
   Node& n = sys.nodes[idx];
@@ -94,7 +96,7 @@ void ReleaseNode(u32 idx) noexcept {
       return; // 他方清扫已回收（幂等守卫）
     }
   }
-  ++n.generation;
+  n.generation.fetch_add(1, std::memory_order_relaxed);
   u64 head = sys.free_head_raw.load(std::memory_order_acquire);
   for (;;) {
     n.free_next = FreeIndexOf(head);
@@ -109,15 +111,17 @@ void ReleaseNode(u32 idx) noexcept {
 
 // 节点池耗尽时的一次有界清扫（O(节点数)，摊还进 Submit——§6）：回收无等待者、
 // 无回调租约的终结态节点。有界、无分配；并发清扫由 ReleaseNode 内 CAS 声明
-// 互斥；run_lease 排除 force-cancel（Running 被标 Cancelled）后回调收尾仍触及
-// 节点字段的窗口（RunOne 于 FinalizeNode 后释放租约，见 jobs_api.cpp）。
+// 互斥；run_lease 计数 ==0 排除 force-cancel（Running 被标 Cancelled）后回调
+// 收尾仍触及节点字段的窗口（收尾方 release 减回 ⇒ fn 置空等写对 acquire 读
+// 全可见；计数 >0 即有执行者持有，并发执行者的失败减回不影响胜方——见
+// jobs_api.cpp RunOne 租约协议）。
 void SweepCompleted() noexcept {
   JobSystem& sys = Sys();
   for (u32 i = 0; i < kMaxNodes; ++i) {
     Node& n = sys.nodes[i];
     if (IsFinalState(n.state.load(std::memory_order_acquire)) &&
         n.waiters.load(std::memory_order_acquire) == 0 &&
-        !n.run_lease.load(std::memory_order_acquire)) {
+        n.run_lease.load(std::memory_order_acquire) == 0) {
       ReleaseNode(i);
     }
   }

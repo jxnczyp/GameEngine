@@ -64,7 +64,9 @@ void RollbackDepEdges(detail::JobSystem& sys, u32 idx, const JobDesc& desc) noex
     }
     detail::Node& d = sys.nodes[dep.index];
     std::lock_guard<std::mutex> lock(d.edge_mutex);
-    if (d.generation != dep.generation) {
+    // edge_mutex 临界区内（与 ReleaseNode 代际递增的并发读——原子消竞争；
+    // 锁内读 relaxed 即可，代际仅作比对值）
+    if (d.generation.load(std::memory_order_relaxed) != dep.generation) {
       continue; // 已回收复用 → 边随终结快照消费，无需摘除
     }
     const u32 cnt = d.dependents_count.load(std::memory_order_relaxed);
@@ -109,7 +111,9 @@ ErrorCode WaitUntilHandle(JobHandle handle, double deadline) noexcept {
   detail::Node& n = sys.nodes[handle.index];
   const double start = NowSeconds();
   for (;;) {
-    if (n.generation != handle.generation) {
+    // acquire 配对 ReleaseNode 声明期的 release（终态交换）——终结可见 ⇒ 代际
+    // 递增亦可见；失配 = 已回收复用，原任务已终结。
+    if (n.generation.load(std::memory_order_acquire) != handle.generation) {
       return kErrorOk; // 节点已回收复用 = 原任务已终结
     }
     const u32 st = n.state.load(std::memory_order_acquire);
@@ -145,7 +149,7 @@ ErrorCode WaitUntilHandle(JobHandle handle, double deadline) noexcept {
 #endif
     {
       std::unique_lock<std::mutex> lock(n.edge_mutex);
-      if (n.generation == handle.generation &&
+      if (n.generation.load(std::memory_order_relaxed) == handle.generation &&
           !detail::IsFinalState(n.state.load(std::memory_order_acquire))) {
         n.wait_cv.wait_for(lock, std::chrono::milliseconds(1)); // 有界轮询
       }
@@ -222,8 +226,9 @@ void JobSetFailed(JobContext& ctx, ErrorCode code) noexcept {
 
 // ---- SubmitInternal（Submit/JobContext::Sub 共享内核；§3 登记协议）-------------
 // 时序：分配节点 → 填充（未发布期独占）→ 持依赖节点 edge_mutex 登记反向边
-//（与终结快照同锁 ⇒ 无丢失边）→ release 发布 StPending → 发布后复核级联取消
-//（终结快照先于发布完成时 CAS 失败的补漏）→ 无依赖即调度。
+//（与终结快照同锁 ⇒ 无丢失边）→ 发布前可调度判定（dep_count 终值，单源调度）
+// → release 发布 StPending → 发布后复核级联取消（终结快照先于发布完成时
+// CAS 失败的补漏）→ 判定为真即调度 / 否则由末位依赖递减方唯一调度。
 JobHandle SubmitInternal(const JobDesc& desc, u32 depth) noexcept {
   JobSystem& sys = Sys();
   if (!sys.initialized.load(std::memory_order_acquire)) {
@@ -240,8 +245,22 @@ JobHandle SubmitInternal(const JobDesc& desc, u32 depth) noexcept {
   }
   u32 idx = AllocNode();
   if (idx == kFreeNone) {
-    SweepCompleted(); // 节点池耗尽：一次有界清扫（O(节点数) 摊还进 Submit，§6）
-    idx = AllocNode();
+    // 节点池耗尽：有界协同清扫重试（O(节点数)/趟摊还进 Submit，§6）。首次清扫
+    // 可能恰逢 worker 唤醒时延窗口（空闲等待有界 1ms——cv 谓词仅 exit_flag，入队
+    // 通知不提前唤醒）：在飞任务已被 worker 批量终结但 Done 节点尚未回池（回池
+    // 唯经 SweepCompleted），单次清扫即放弃会产生伪「耗尽」。退避重试让出 CPU
+    // 并给予消费方推进窗口（微睡眠覆盖 1ms 唤醒周期）；真耗尽（在飞节点均不可
+    // 回收）仍按 §5 Null + Warn，有界（轮询一律有界，平台事实）。
+    for (u32 attempt = 0; attempt < kEnqueueMaxSweeps && idx == kFreeNone; ++attempt) {
+      SweepCompleted();
+      idx = AllocNode();
+      if (idx == kFreeNone) {
+        std::this_thread::yield(); // 让出 CPU 予 worker 消费在飞任务
+        if ((attempt & 7u) == 7u) { // 每 8 趟追加微睡眠：覆盖 1ms cv 唤醒周期
+          std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+      }
+    }
     if (idx == kFreeNone) {
       Log(LogLevel::Warn, "core.jobs", "Submit: 节点池耗尽（{} 节点），返回 Null 句柄",
           kMaxNodes);
@@ -279,7 +298,7 @@ JobHandle SubmitInternal(const JobDesc& desc, u32 depth) noexcept {
     // Pending/Running：持 edge_mutex 复核后登记（与终结快照同锁 ⇒ 无丢失边）
     std::lock_guard<std::mutex> lock(d.edge_mutex);
     st = d.state.load(std::memory_order_relaxed);
-    if (d.generation != dep.generation) {
+    if (d.generation.load(std::memory_order_relaxed) != dep.generation) {
       continue; // 已回收复用 → 已完成语义
     }
     if (st == StDone) {
@@ -305,10 +324,20 @@ JobHandle SubmitInternal(const JobDesc& desc, u32 depth) noexcept {
     return JobHandle::Null();
   }
 
+  // ---- 可调度判定（发布前同线程程序序读）：依赖登记已完成 ⇒ dep_count 即终值。
+  // 单源调度收敛——0 ⇒ 发布方调度；非 0 ⇒ 由末位依赖递减方（FinalizeNode 完成
+  // 路径，jobs_sched.cpp）唯一调度。旧「发布后复核 dep_count==0」与递减方存在
+  // 第三时序：末位递减落在「发布」与「复核读」之间 ⇒ 双方各调度一次 ⇒ 同代
+  // 重复队列条目 ⇒ 同索引并发 RunOne 执行者（租约覆写/fn 中途覆写竞态来源）。
+  // 时序全覆盖论证：递减全部先于本读 ⇒ 末位递减方彼时见 StFree（未发布）跳过，
+  //   本读见 0 ⇒ 发布方调度；递减后于本读 ⇒ 本读非 0 不调度，递减方见已发布
+  //   ⇒ 调度——恰一方。
+  const bool schedule_now = (n.dep_count.load(std::memory_order_relaxed) == 0);
+
   // ---- 发布（release）：此后依赖终结/级联方可作用于本节点 ----
   n.state.store(StPending, std::memory_order_release);
   sys.active_count.fetch_add(1, std::memory_order_acq_rel);
-  const JobHandle handle{idx, n.generation};
+  const JobHandle handle{idx, n.generation.load(std::memory_order_relaxed)};
   if (dep_cancelled) {
     FinalizeNode(idx, StCancelled); // 级联：已取消依赖 ⇒ 本任务取消（§4.2/§5）
     return handle;
@@ -321,39 +350,44 @@ JobHandle SubmitInternal(const JobDesc& desc, u32 depth) noexcept {
     }
     Node& d = sys.nodes[dep.index];
     const u32 st = d.state.load(std::memory_order_acquire);
-    if (d.generation == dep.generation && IsFinalState(st) && st != StDone) {
+    if (d.generation.load(std::memory_order_acquire) == dep.generation &&
+        IsFinalState(st) && st != StDone) {
       FinalizeNode(idx, StCancelled);
       return handle;
     }
   }
-  if (n.dep_count.load(std::memory_order_acquire) == 0) {
+  if (schedule_now) {
     ScheduleReady(idx); // 无依赖/依赖全部先期完成 ⇒ 立即可调度（§4.2）
   }
   return handle;
 }
 
 // ---- RunOne（回调执行；终态统一走 FinalizeNode，§3 状态位 = 错误码通道载体）----
-// run_lease 回调租约：置位于 CAS 之前（先租约后转 Running ⇒ force-cancel 观测到
-// Running 时租约必可见，acq_rel CAS 同步），释放于 FinalizeNode 之后——清扫在
-// 租约存续期不得回收节点（jobs_core.cpp SweepCompleted 条件）。
+// run_lease 租约（计数制）：先 fetch_add(1) 立据再 CAS(Pending→Running)——立据
+// 先于转 Running ⇒ force-cancel 观测到 Running 时租约必可见；CAS 失败/依赖回退
+// 路径对称 fetch_sub(1) 减回（失败方只销自己的 +1，胜方租约不被覆写——旧 bool
+// 盲写下并发执行者（重复/陈旧调度条目来源）的失败清零曾致清扫于回调中途回收
+// 节点、复用覆写 fn 于调用进行中：ASAN bad_function_call / SEGV READ 0x0 /
+// free 非堆地址报告根因）。租约释放于 FinalizeNode 之后——清扫在计数 >0 期
+// 不得回收节点（jobs_core.cpp SweepCompleted 条件）。
 void RunOne(u32 idx) noexcept {
   JobSystem& sys = Sys();
   Node& n = sys.nodes[idx];
-  n.run_lease.store(true, std::memory_order_release);
+  n.run_lease.fetch_add(1, std::memory_order_acq_rel);
   u32 expect = StPending;
   if (!n.state.compare_exchange_strong(expect, StRunning, std::memory_order_acq_rel,
                                        std::memory_order_acquire)) {
-    n.run_lease.store(false, std::memory_order_release);
+    n.run_lease.fetch_sub(1, std::memory_order_release);
     return; // 陈旧条目/已取消——CAS 失败即弃
   }
   if (n.dep_count.load(std::memory_order_acquire) != 0) {
     // 陈旧条目守卫：节点已被复用且依赖未满足——禁早期执行破坏 fork/join 次序；
-    // 回退 Pending（依赖终结或其自身调度条目仍会调度它）。
+    // 回退 Pending（依赖终结的末位递减方仍会调度它，jobs_sched.cpp）。
     expect = StRunning;
     const bool reverted =
         n.state.compare_exchange_strong(expect, StPending, std::memory_order_release,
                                         std::memory_order_acquire);
-    n.run_lease.store(false, std::memory_order_release);
+    n.run_lease.fetch_sub(1, std::memory_order_release);
     (void)reverted; // 回退失败 = 终结路径已转换（Cancelled）——同样丢弃
     return;
   }
@@ -362,12 +396,18 @@ void RunOne(u32 idx) noexcept {
   }
   {
     JobContext ctx = JobSystemAccessor::Make(&sys, idx);
-    n.fn(ctx); // JB-6 已放行：Job 边界无 try/catch 包边界（不抛不捕）
+    // 纵深防御闸：RunOne 为 noexcept 边界——bad_function_call（空 fn 调用）
+    // 穿出 = std::terminate（SIGABRT 观测签名之一）。健康协议下本判定恒真
+    // （CAS 门唯一胜者 + 发布 release→acquire 序保证 fn 写可见 + 租约清扫
+    // 互斥保证无并发覆写）；此为协议外污染路径下的最后闸门，零成本分支。
+    if (n.fn) {
+      n.fn(ctx); // JB-6 已放行：Job 边界无 try/catch 包边界（不抛不捕）
+    }
   }
   const bool failed = n.failed;
   n.fn = nullptr; // 执行后置空防悬挂捕获（§3）
   FinalizeNode(idx, failed ? StFailed : StDone);
-  n.run_lease.store(false, std::memory_order_release); // 租约释放：清扫方可回收
+  n.run_lease.fetch_sub(1, std::memory_order_release); // 租约释放：清扫方可回收
 }
 
 // ---- ProcessOneEntry（队列载荷消化；载荷 = 节点下标，无标记位）------------------
@@ -397,6 +437,7 @@ void WorkerMain(u32 worker_index) noexcept {
   t_is_worker = true;
   const u32 my = worker_index;
   (void)ThreadArena(); // §4.1：每 worker 领取线程本地 FrameArena（惰性创建）
+  u32 idle_rounds = 0;  // 连续空闲轮数（有界忙等退避计数）
   for (;;) {
     if (sys.exit_flag.load(std::memory_order_acquire)) {
       break;
@@ -419,12 +460,24 @@ void WorkerMain(u32 worker_index) noexcept {
         did = true;
       }
     }
-    if (!did) {
-      std::unique_lock<std::mutex> lock(sys.wake_mutex[my]);
-      sys.wake_cv[my].wait_for(lock, std::chrono::milliseconds(1), [&] {
-        return sys.exit_flag.load(std::memory_order_acquire);
-      });
+    if (did) {
+      idle_rounds = 0;
+      continue;
     }
+    // ---- 空闲：有界忙等退避（消除突发期 cv 唤醒时延——下方 cv 谓词仅 exit_flag，
+    // ScheduleReady 的入队通知无法提前唤醒，唤醒依赖 1ms 超时；突发提交期该时延
+    // 足以让生产者掏空节点池并遭遇伪「耗尽」）。持续空闲仍转 1ms cv 有界等待
+    // 让出 CPU（THR-R03 有界口径；64 轮 yield ≈ 64µs，同 kWaitSpinSeconds 先例）。
+    ++idle_rounds;
+    if (idle_rounds <= kWorkerIdleSpinRounds) {
+      std::this_thread::yield();
+      continue;
+    }
+    idle_rounds = 0;
+    std::unique_lock<std::mutex> lock(sys.wake_mutex[my]);
+    sys.wake_cv[my].wait_for(lock, std::chrono::milliseconds(1), [&] {
+      return sys.exit_flag.load(std::memory_order_acquire);
+    });
   }
   // 退出前排空（chan 销毁残留自检零残留；级联条目一并消化）
   u32 payload = 0;

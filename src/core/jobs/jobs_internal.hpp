@@ -39,6 +39,9 @@ inline constexpr u32 kMaxForkDepth = 64;  // fork 深度上限（§2/§5）
 inline constexpr u32 kMaxWorkers = 16;    // worker ≤16 核假设（父 §6）
 inline constexpr u32 kQueueCap = 4096;    // chan 队列容量（2 的幂；> kMaxNodes）
 inline constexpr u32 kEnqueueMaxSweeps = 64; // 入队有界重试上界（平台事实：轮询一律有界）
+inline constexpr u32 kWorkerIdleSpinRounds = 64; // worker 空闲有界忙等轮数（消除突发期
+// cv 唤醒时延——cv 谓词仅 exit_flag，入队通知无法提前唤醒，唤醒依赖 1ms 超时；
+// 持续空闲仍转 1ms cv 等待让出 CPU，THR-R03 有界口径同 kWaitSpinSeconds 64µs 先例）
 inline constexpr u64 kArenaBytes = 128u << 10; // 每 worker 线程本地 FrameArena（§4.1）
 inline constexpr double kWaitSpinSeconds = 64e-6;   // Wait 忙等上限 64µs（§6/JB-2 A）
 inline constexpr double kWatchdogPeriod = 10.0;     // 无进展周期 10s（§4.3/JB-4 A）
@@ -72,9 +75,19 @@ struct Node {
   std::atomic<u32> dep_count{0};           // JB-5 A：未满足依赖计数（0 = 可调度）
   std::atomic<u32> dependents_count{0};    // 反向依赖边数（edge_mutex 保护）
   std::atomic<u32> waiters{0};             // Wait 阻塞等待者数（清扫判定）
-  std::atomic<bool> run_lease{false};      // RunOne 回调租约（force-cancel 后防清扫
-                                           // 与回调收尾竞态——节点生命周期护栏）
-  u32 generation = 1;                      // 句柄代际（MEM-R04；回池时递增）
+  // RunOne 回调租约（计数制；force-cancel 后防清扫与回调收尾竞态——节点生命周期
+  // 护栏）。协议：执行者先 fetch_add(1) 立据再 CAS(Pending→Running)，CAS 失败/
+  // 依赖回退路径对称 fetch_sub(1) 减回——失败方只销自己的 +1，胜方租约不被覆写。
+  // 旧 bool 盲写（败方 store(false)）在同索引并发执行者（重复/陈旧调度条目来源）
+  // 下会清零胜方租约，致清扫于回调中途回收节点、复用覆写 fn（ASAN bad_function_
+  // call/SEGV 0x0/free 非堆地址报告根因）。清扫判 ==0（acquire 配对收尾方 release
+  // 减回 ⇒ fn 置空等收尾写全可见）。
+  std::atomic<u32> run_lease{0};
+  // 句柄代际（MEM-R04；回池时递增）。atomic 必要：ReleaseNode 于 edge_mutex 外
+  // 递增（空闲链声明独占），而 WaitUntilHandle/SubmitInternal 发布复核在无锁
+  // 路径读代际——裸 u32 构成数据竞争（UB），原子化消竞争（internal 布局，详设
+  // §2 ABI 档位 internal 允许；初始值 1 不变，句柄失效语义不变）。
+  std::atomic<u32> generation{1};
   u32 depth = 0;                           // fork 深度（上限 64）
   JobQueue queue = JobQueue::Parallel;     // 诊断保留（入队选路在 Submit 完成）
   std::string_view tag{};                  // 仅诊断用，不持久化（§3/§7）

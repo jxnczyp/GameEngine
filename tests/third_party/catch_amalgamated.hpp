@@ -3859,7 +3859,7 @@ namespace Catch {
         WarnAbout::What warnings = WarnAbout::Nothing;
         ShowDurations showDurations = ShowDurations::DefaultForReporter;
         double minDuration = -1;
-        TestRunOrder runOrder = TestRunOrder::Randomized;
+        TestRunOrder runOrder = TestRunOrder::Declared; // 上游 Catch2 v3.11 出厂默认（声明序）；本仓库测试文件均按声明序编排全局状态时序（diag/jobs 生命周期 + eventbus 单次 Init），随机默认会破坏状态前提
         ColourMode defaultColourMode = ColourMode::PlatformDefault;
         WaitForKeypress::When waitForKeypress = WaitForKeypress::Never;
 
