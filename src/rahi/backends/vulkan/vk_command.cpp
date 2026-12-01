@@ -204,6 +204,20 @@ void VkCmd_End(const VkCtxView&, BackendCmdBufferRef ref) {
   KASSERT(r == VK_SUCCESS, "vkEndCommandBuffer 失败（{}）", static_cast<int>(r));
 }
 
+void VkCmd_Release(const VkCtxView&, BackendCmdBufferRef ref) {
+  // M6-EVO-20261201 弃用归还原语（Abort 链路；归还口径与 Submit 池回收镜像）：
+  // 槽位归 CbSlot{} + vkFreeCommandBuffers；幂等容错（悬亡/重复归还 no-op）。
+  if (ref.id == 0 || ref.id > kCbPool) {
+    return;
+  }
+  CbSlot& cb = g_reg.cbs[ref.id - 1];
+  if (!cb.allocated) {
+    return;
+  }
+  ReleaseCommandBuffer(cb.cmd, cb.frameSlot, cb.queue);
+  cb = CbSlot{};
+}
+
 void VkCmd_RecordBindPipeline(const VkCtxView&, BackendCmdBufferRef ref, BackendPipelineHandle p) {
   CbSlot* cb = FindCb(ref);
   if (cb != nullptr && p.id != 0) {
@@ -583,6 +597,7 @@ void Vk_Command_Shutdown(const VkCtxView&) {}
 BackendCmdBufferRef VkCmd_Acquire(const VkCtxView&, u32, QueueType) { return {}; }
 void VkCmd_Begin(const VkCtxView&, BackendCmdBufferRef) {}
 void VkCmd_End(const VkCtxView&, BackendCmdBufferRef) {}
+void VkCmd_Release(const VkCtxView&, BackendCmdBufferRef) {} // stub：无 SDK 档 no-op
 void VkCmd_RecordBindPipeline(const VkCtxView&, BackendCmdBufferRef, BackendPipelineHandle) {}
 void VkCmd_RecordBindVertexBuffers(const VkCtxView&, BackendCmdBufferRef,
                                    std::span<const BackendEntityRef>) {}

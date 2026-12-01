@@ -59,7 +59,7 @@ fn Images_Get(SwapchainRef) -> span<EntityRef>               // 供 RAHI-2 注�
 | 实体 | 说明 | 约束 |
 |---|---|---|
 | SurfaceRef/VkSwapchain/ImageViews | 交换链执行实体 | 归本叶持有；生命周期由 RAHI-6 状态机驱动（本叶只执行） |
-| ImageIndex 环 | acquire/present 配对执行状态 | 与 semaphore 消费衔接（RAHI-3 供给的 sem 经门面） |
+| ImageIndex 环 | acquire/present 配对执行状态 | 与 semaphore 消费衔接（RAHI-3 供给的 sem 经门面）【RAHI-6 偏差追认注记，2026-12-01，M6-ARB-20261201 方案 A：acquire 配对信号量归 RAHI-6 交换链配对状态自持（经接缝原语面创建/销毁，生命周期随 swapchain），不触碰 RAHI-3 fence/semaphore 槽位语义——本行「RAHI-3 供给的 sem」表述仅指 present 侧信号量，acquire 侧由 RAHI-6 自持；vk 执行侧落地时按此口径】 |
 | 授权窗口句柄 | 透传自 VK-1 | **仅执行侧使用，禁驻留副本出接缝** |
 
 - **所有权**：swapchain/surface 实体归本叶；images 的句柄语义归 RAHI-2（本叶仅 EntityRef 列表供给）。

@@ -31,7 +31,6 @@ inline constexpr u32 kDrainPerFrameCap = 4096;      // R-ARB-2 单帧释放上�
 inline constexpr u32 kMaxTrackedCmdBufs = 64;       // 引用集登记槽（帧内 CB 上界内）
 inline constexpr u32 kMaxRefsPerCmdBuf = 128;       // 单 CB 引用上限（溢出 Warn）
 inline constexpr u32 kInvalidFree = 0xFFFFFFFFu;
-inline constexpr u32 kDrainAllSlot = 0xFFFFFFFFu;   // 全量排空标记（Teardown/FlushIdle）
 
 // ---- 通用资源条目（四表合一；字段按 kind 解释）--------------------------------
 struct ResourceEntry {
@@ -583,6 +582,9 @@ TexHandle Resource_RegisterBackbuffer(RhiDevice* device, BackendEntityRef entity
   e->format = static_cast<u32>(desc.format);
   e->mips = desc.mips;
   e->flags = 1u; // isBackbuffer
+  LedgerAdd(st, e->memClass, e->bytes); // occupancy 账本同步（MEM-R07 唯一口径：
+  // backbuffer 占 DeviceLocal，不入账则 GpuStats 显存分列漏报——2026-12-01
+  // DEF-RAHI-1 返修后全装配用例激活暴露，随 M6-ARB-20261201 收口）
   st->liveHandles.fetch_add(1, std::memory_order_relaxed);
   out.index = ref.index;
   out.generation = ref.generation;
@@ -593,7 +595,11 @@ void Resource_UnregisterBackbuffers(RhiDevice* device) {
   ResourceState* st = State(device);
   // 低频路径（重建/销毁，非帧热点）：扫描注销 isBackbuffer 槽位；实体销毁归 VK-4
   st->tables[static_cast<u32>(ResourceKind::Texture)].ForEachBackbuffer([st](GenericResourceRef ref) {
-    st->tables[static_cast<u32>(ResourceKind::Texture)].Release(ref);
+    auto& table = st->tables[static_cast<u32>(ResourceKind::Texture)];
+    if (ResourceEntry* e = table.TryGet(ref)) {
+      LedgerSub(st, e->memClass, e->bytes); // 账本出账（与 RegisterBackbuffer 入账配对）
+    }
+    table.Release(ref);
     st->liveHandles.fetch_sub(1, std::memory_order_relaxed);
   });
 }

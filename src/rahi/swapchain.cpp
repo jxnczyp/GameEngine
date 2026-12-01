@@ -4,8 +4,8 @@
 // 职责：初始创建（装配钩子）、AcquireBackbuffer、Outdated/SurfaceLost 处置
 //       策略（重试状态机 {Idle, RebuildPending, Rebuilding, RetryWait}）、
 //       RecreateSwapchain、SwapchainRecreated 事件发布（GPU-R06，Core 总线）。
-// 重建期 backbuffer 句柄语义（SWP-3 open）：取 A=立即失效——重建成功即注册新
-// 句柄、旧句柄经 RAHI-2 注销立即失效（登记待 guardian 裁决，不预设结论）。
+// 重建期 backbuffer 句柄语义（SWP-3 已裁定方案 A=立即失效，2026-12-01 追认归档
+// M6-ARB-20261201）：重建成功即注册新句柄、旧句柄经 RAHI-2 注销立即失效。
 // 单交换链假设（R-ARB-4 预留扩展点，SWP-1：多实例化改造点 = SwapchainState）。
 // =============================================================================
 
@@ -41,11 +41,12 @@ struct SwapchainState {
   core::EventId recreatedEvent = core::kInvalidEventId; // "rahi.swapchain.recreated"
   core::OpaqueHandle window{};     // 授权句柄仅转发（不驻留原生句柄副本出接缝）
   BackendSemaphoreRef acquireSems[3] = {}; // acquire 配对信号量（每槽位一枚）
-  // 偏差登记（待 guardian 复核）：vks 详设 §3「ImageIndex 环与 semaphore 消费衔接
-  // （RAHI-3 供给的 sem 经门面）」与 swapchain 详设 §1.3「禁 RAHI-3 反向」存在
-  // 消费面 tension——6→3 禁边约束下叶内消化：acquire 配对信号量归交换链配对
-  // 状态自持（经接缝原语面创建/销毁，生命周期随 swapchain；不触碰 RAHI-3
-  // fence/semaphore 槽位语义）
+  // RAHI-6 偏差已复核采纳（方案 A 追认，2026-12-01，归档 M6-ARB-20261201）：
+  // vks 详设 §3「ImageIndex 环与 semaphore 消费衔接（RAHI-3 供给的 sem 经门面）」
+  // 与 swapchain 详设 §1.3「禁 RAHI-3 反向」存在消费面 tension——6→3 禁边约束
+  // 下叶内消化：acquire 配对信号量归交换链配对状态自持（经接缝原语面创建/销毁，
+  // 生命周期随 swapchain；不触碰 RAHI-3 fence/semaphore 槽位语义）。
+  // vks 详设已同步补注记勘误（docs/rahi/vk_swapchain_detailed_design.md）。
 };
 
 [[nodiscard]] SwapchainState* State(const RhiDevice* device) noexcept {

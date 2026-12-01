@@ -8,9 +8,11 @@
 
 全闸门（快闸门绿后收官用）:
     python3 tools/gate.py full <leaf_id> [-- 额外 Catch2 参数]
-      DEBUG + RELEASE + trap 三态**并行编译**（互不依赖）→
-      DEBUG/RELEASE 二进制**并行实跑** + trap 逐叶验证。
-      RELEASE 口径 -DNDEBUG；trap 宏从测试文件头自动探测（*_TEST_ASSERT_TRAP）。
+      DEBUG + RELEASE + trap + NOEX 四态**并行编译**（互不依赖）→
+      DEBUG/RELEASE/NOEX 二进制**并行实跑** + trap 逐叶验证。
+      RELEASE 口径 -DNDEBUG；trap 宏从测试文件头自动探测（*_TEST_ASSERT_TRAP）；
+      NOEX 口径 -fno-exceptions（异常构建编译矩阵【M6-ARB-20261201 方案 A】，
+      CI 门禁前置——防 throw/catch 违禁引入， Catch2 amalgamated 已验证兼容）。
 
 源码闭包自动推导（与 pipeline_runner._impl_files 同口径）：本叶公共头 +
 实现文件（单文件 src/{module}/{leaf}.cpp 或子目录 src/{module}/{leaf}/），
@@ -126,6 +128,7 @@ def main():
     sources = ["tests/third_party/catch_amalgamated.cpp", test_file] + _link_sources(lid, graph)
     os.makedirs(os.path.join(ROOT, "build", "bin"), exist_ok=True)
     os.makedirs(os.path.join(ROOT, "build", "bin_rel"), exist_ok=True)
+    os.makedirs(os.path.join(ROOT, "build", "bin_noex"), exist_ok=True)
 
     jobs = []
     if mode == "fast":
@@ -136,6 +139,9 @@ def main():
                      "build/err_%s_dbg.txt" % short))
         jobs.append(("RELEASE", "build/bin_rel/test_%s" % short, ["-DNDEBUG"],
                      "build/err_%s_rel.txt" % short))
+        # NOEX：异常构建编译矩阵（M6-ARB-20261201 方案 A，CI 门禁前置）
+        jobs.append(("NOEX", "build/bin_noex/test_%s" % short, ["-fno-exceptions"],
+                     "build/err_%s_noex.txt" % short))
         traps = _trap_macros(test_file)
         if traps:
             jobs.append(("TRAP", "build/bin/trap_%s" % short, traps,
@@ -155,9 +161,10 @@ def main():
         ok = _run("DEBUG", f"build/bin/test_{short}", extra)
     else:
         runs = [("DEBUG", f"build/bin/test_{short}", extra),
-                ("RELEASE", f"build/bin_rel/test_{short}", extra)]
+                ("RELEASE", f"build/bin_rel/test_{short}", extra),
+                ("NOEX", f"build/bin_noex/test_{short}", extra)]
         trap_bin = f"build/bin/trap_{short}"
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             futures = [pool.submit(_run, t, b, a) for t, b, a in runs]
             if os.path.exists(trap_bin):
                 futures.append(pool.submit(

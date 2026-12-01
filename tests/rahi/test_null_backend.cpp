@@ -21,11 +21,11 @@
 //   bash tools/run_test.sh ./test_null_backend --per-case     # 逐用例隔离限时 30s/用例
 //   [stress] 用例默认调试档千级（STRESS_SCALE 常量）；全量档 -DSTRESS_SCALE=10 重编。
 //
-// 闸门注记（2026-11-30 口径）：
-//   本叶直测后端接缝实例（绕过 DEF-RAHI-1 装配冲突段），全用例当前即可运行。
-//   「ImagesGet 空列表透传」用例为 DEF-RAHI-1（登记见 test_device.cpp 文件头）
-//   的另一侧契约证据：本叶行为（空列表透传）与其详设 §2 明文一致 = 契约正确，
-//   冲突责任面在 swapchain.cpp RegisterImages 非空校验（defect 已立案）。
+// 闸门注记（2026-12-01 更新）：
+//   本叶直测后端接缝实例，全用例运行。
+//   DEF-RAHI-1 已决议（方案 B，2026-12-01）：Null ImagesGet 改返回 1 枚稳定伪
+//   实体（null_backend.cpp），NB-3「空列表透传」口径废止留档；本文件用例断言
+//   已同步翻转（原空列表断言 = 返修前契约证据，现按方案 B 新契约锚定）。
 //   DEF-RAHI-4（command.cpp 池对象 vptr，登记见 test_command.cpp 文件头）与本叶
 //   无交集（零 CB 池依赖），不阻断本文件。
 //
@@ -267,19 +267,29 @@ TEST_CASE("null_backend/正常：上传面哑缓冲（Acquire→Ptr 恒非空→
     rig.Down();
 }
 
-TEST_CASE("null_backend/正常：交换链面空跑（Create→ImagesGet 空→Acquire→Present→Recreate→Destroy）",
+TEST_CASE("null_backend/正常：交换链面空跑（Create→ImagesGet 伪实体→Acquire→Present→Recreate→Destroy）",
           "[rahi][null_backend]") {
     BackendRig rig;
     REQUIRE(rig.Boot());
     IBackend* be = rig.backend;
+
+    // M6-ARB-20261201 验收①（DEF-RAHI-1 返修核心回归）：实体 id 空间不相交——
+    // 伪实体构造期从统一记账计数器取号入账，先于本用例一切 Create* 发号；禁
+    // 固定伪实体值（曾用 1，与首笔 CreateBuffer 撞号，污染记账配平）。
+    auto preBuf = be->CreateBuffer(BufferDesc{});
+    REQUIRE(preBuf.IsOk());
+    REQUIRE(preBuf.value != 0); // BackendEntityRef = u64 别名（0 = null）
 
     auto sc = be->SwapchainCreate(core::OpaqueHandle{}, 1280, 720);
     REQUIRE(sc.IsOk());
     REQUIRE(sc.value.IsValid());
 
     const std::span<const BackendEntityRef> images = be->ImagesGet(sc.value);
-    REQUIRE(images.empty()); // NB-3 镜像契约：空列表透传——本叶行为与其详设 §2 一致，
-    // 冲突面在 swapchain.cpp RegisterImages 非空校验（DEF-RAHI-1，登记见 test_device.cpp）
+    REQUIRE(images.size() == 1); // DEF-RAHI-1 方案 B 新契约：1 枚稳定伪实体（非空，
+    // 满足 RegisterImages 校验与 AcquireImage 恒 0 槽位索引面）
+    REQUIRE(images[0] != 0);
+    REQUIRE(images[0] != preBuf.value); // 验收①：与 Create* 发号不相交
+    REQUIRE(images[0] < preBuf.value); // 构造期取号先于用例内 Create（入账锚点）
 
     auto img = be->AcquireImage(sc.value, BackendSemaphoreRef{});
     REQUIRE(img.IsOk());
@@ -289,7 +299,9 @@ TEST_CASE("null_backend/正常：交换链面空跑（Create→ImagesGet 空→A
     auto rec = be->SwapchainRecreate(sc.value, 640, 480);
     REQUIRE(rec.IsOk());
     REQUIRE(rec.value.id == sc.value.id); // Null 重建透传（同 ref）
-    REQUIRE(be->ImagesGet(rec.value).empty()); // 重建后仍空列表透传
+    const std::span<const BackendEntityRef> imagesAfter = be->ImagesGet(rec.value);
+    REQUIRE(imagesAfter.size() == 1); // 重建后仍单伪实体
+    REQUIRE(imagesAfter[0] == images[0]); // 伪实体稳定（Null 重建透传语义）
     be->SwapchainDestroy(sc.value);
     rig.Down();
 }

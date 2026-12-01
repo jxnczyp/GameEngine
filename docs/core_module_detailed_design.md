@@ -79,7 +79,10 @@ type ErrorCode = u32                       // 0 = OK
                           0007 NotSupported / 0008 Busy / 0009 InternalFatal）
   0x0002_xxxx  Math      （预留给数值域错误）
   0x0003_xxxx  RAHI      （0001 DeviceLost / 0002 OutOfDeviceMemory / 0003 ShaderCompileFailed
-                          0004 SurfaceLost / 0005 UnsupportedFeature / 0006 InvalidHandle)
+                          0004 SurfaceLost / 0005 UnsupportedFeature / 0006 InvalidHandle
+                          ……000F InternalUnexpected / 0010 UploadQueueFull——上传排队满
+                          backpressure 具名上报【M6-ARB-20261201 决议 A，2026-12-01】登记级增补，
+                          rahi_abi.h 权威定义；归档 docs/arbitration_records/M6-ARB-20261201.md）
   0x0004_xxxx  ECS
   0x0005_xxxx  Asset     （0001 NotFound / 0002 CorruptData / 0003 VersionMismatch
                           0004 DependencyCycle / 0005 DecodeFailed / 0006 UploadFailed

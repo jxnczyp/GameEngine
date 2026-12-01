@@ -37,8 +37,9 @@ struct RhiDevice; // 模块自有不透明接口对象（API-R01 定性；State 
                   // 关键字与 rahi_device_internal.h 定义体一致（struct，成员 public 语义）
 
 // =============================================================================
-// §2.2 错误码：RAHI 段 0x0003_xxxx（0001~0006 为父详设冻结码；0007~000E 为
-// 叶子详设具名登记码——command/upload/vk_* 详设 §2/§5 已签名登记，值序顺延只增）
+// §2.2 错误码：RAHI 段 0x0003_xxxx（0001~0006 为父详设冻结码；0007~000F 为
+// 叶子详设具名登记码——command/upload/vk_* 详设 §2/§5 已签名登记，值序顺延只增；
+// 0010 = M6-ARB-20261201 决议 A 登记级增补：上传排队满 backpressure 具名上报）
 // =============================================================================
 inline constexpr ErrorCode kErrorRhiDeviceLost = 0x0003'0001;        // 设备丢失
 inline constexpr ErrorCode kErrorRhiOutOfDeviceMemory = 0x0003'0002; // 显存分配失败
@@ -55,6 +56,7 @@ inline constexpr ErrorCode kErrorRhiMappingFailed = 0x0003'000C;      // host-vi
 inline constexpr ErrorCode kErrorRhiInvalidBytecode = 0x0003'000D;    // 非法字节码（vk_pipeline §2）
 inline constexpr ErrorCode kErrorRhiFormatUnsupported = 0x0003'000E;  // 格式不支持（vk_resource §2）
 inline constexpr ErrorCode kErrorRhiInternalUnexpected = 0x0003'000F; // 结构性违约（防御断言登记）
+inline constexpr ErrorCode kErrorRhiUploadQueueFull = 0x0003'0010;    // 上传排队满（backpressure，M6-ARB-20261201 方案 A）
 // 通用段镜像（ECS 段先例同口径：复用 Core 0x0001 通用码，权威定义归 Core 详设）
 inline constexpr ErrorCode kErrorRhiInvalidParam = 0x0001'0002; // 参数越界（通用段镜像）
 inline constexpr ErrorCode kErrorRhiNotSupported = 0x0001'0007; // 不支持（required 缺失具名上报）

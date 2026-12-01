@@ -19,18 +19,13 @@
 //   bash tools/run_test.sh ./test_swapchain --order decl   # 整进程限时 60s
 //   bash tools/run_test.sh ./test_swapchain --per-case     # 逐用例隔离限时 30s/用例
 //
-// 闸门注记（2026-11-30 口径）：
-//   DEF-RAHI-1（高，阻断级，登记见 test_device.cpp 文件头）在场：Null 后端
-//   ImagesGet 空列表透传（null_backend.cpp:200-202，NB-3 镜像契约行为）×
-//   swapchain.cpp:59-63 RegisterImages 非空校验 → 本叶 Swapchain_Init 必败
-//   kErrorRhiInternalUnexpected。本文件可测面 = 失败路径错误码具名性 + 失败后
-//   无泄漏（核心账本零残留）+ PresentRaw 消费面守卫；装配成功路径用例按契约
-//   断言并以 SKIP 占位（DEF-RAHI-1），返修后自动激活。
-//   DEF-RAHI-5（低，新登记）：Swapchain_Init 失败回滚路径 acquireSems 未销毁
-//   （swapchain.cpp:160-172：3 枚 acquire 配对信号量创建后 RegisterImages 失败
-//   仅 SwapchainDestroy + State 释放）——违 §5「无半装配状态外泄」逆序回滚完整
-//   性；Null 后端实例随弃无实际内存泄漏（后端记账槽随对象销毁），vk 后端为真实
-//   semaphore 泄漏。返修建议：失败路径补 `for (i<3) SemaphoreDestroy(acquireSems[i])`。
+// 闸门注记（2026-12-01 更新）：
+//   DEF-RAHI-1 已决议（方案 B，2026-12-01，归档 M6-ARB-20261201）：Null 后端
+//   ImagesGet 返回 1 枚稳定伪实体，Swapchain_Init 全装配成功——原「失败路径
+//   错误码具名性」用例按翻转义务改写为成功路径回归；SKIP 占位用例全部自动激活。
+//   DEF-RAHI-5（低）已修复（swapchain.cpp 失败回滚路径补 acquireSems 销毁，
+//   2026-11-30 联测收敛批）；其修复路径经 Swapchain_Init RegisterImages 失败
+//   注入面不可达（后端恒成功），保留实现侧修复登记。
 //
 // static_assert ABI 锚点（对照 include/rahi/rahi_abi.h，编译期定稿）
 // =============================================================================
@@ -82,7 +77,7 @@ struct LeafRig {
     RhiDevice* device = nullptr;
     IBackend* backend = nullptr;
     bool resourceUp = false;
-    bool swapchainUp = false;   // DEF-RAHI-1 在场时恒 false
+    bool swapchainUp = false;   // DEF-RAHI-1 返修后恒 true（方案 B 伪实体）
     core::ErrorCode bootErr = core::kErrorOk; // Swapchain_Init 原始返回（失败路径具名性消费）
 
     bool Boot(u32 inFlight = 2) {
@@ -108,7 +103,7 @@ struct LeafRig {
         ctx.maxInFlightFrames = inFlight;
         REQUIRE(Resource_Init(device, ctx) == core::kErrorOk); // images 登记协作面（RAHI-2）
         resourceUp = true;
-        bootErr = Swapchain_Init(device, ctx); // DEF-RAHI-1 在场时必败（错误码由用例断言）
+        bootErr = Swapchain_Init(device, ctx); // DEF-RAHI-1 返修后恒成功（错误码由用例断言）
         swapchainUp = (bootErr == core::kErrorOk);
         return true;
     }
@@ -138,35 +133,35 @@ struct LeafRig {
 } // namespace
 
 // =============================================================================
-// 异常场景：DEF-RAHI-1 缺陷在场 = Swapchain 装配段失败（本叶可测面）
+// 装配回归（DEF-RAHI-1 返修后翻转：失败路径用例 → 成功路径回归）
 // =============================================================================
 
-TEST_CASE("swapchain/异常：Images 登记段失败错误码具名 kErrorRhiInternalUnexpected（DEF-RAHI-1 缺陷回归，当前预期绿）",
+TEST_CASE("swapchain/装配回归：全装配成功（DEF-RAHI-1 方案 B 返修翻转，原失败具名性用例）",
           "[rahi][swapchain]") {
     LeafRig rig;
     REQUIRE(rig.Boot());
-    // 契约：swapchain.cpp:59-63 Images_Get 空列表 = 后端违 VKS-1 协作 → 结构性错误
-    // 具名上报（不静默吞错）。当前 Null 后端空列表透传（NB-3 镜像）→ 本用例绿；
-    // DEF-RAHI-1 返修（ImagesGet 返回非空伪实体）后本用例转红，须同步改断言成功
-    // 路径（翻转义务登记于文件头）。
-    INFO("DEF-RAHI-1：失败于 RegisterImages（swapchain.cpp:59-63 × null_backend.cpp:200-202）");
-    REQUIRE(rig.bootErr == kErrorRhiInternalUnexpected); // 0x0003'000F 具名性
-    REQUIRE_FALSE(rig.swapchainUp);                      // 无半装配外泄：State 槽未置备
-    REQUIRE(Resource_LiveHandleCount(rig.device) == 0);  // backbuffer 注册未发生
+    // 翻转义务履行（文件头注记）：DEF-RAHI-1 方案 B 返修后 Swapchain_Init 于
+    // Images 登记段成功——原 kErrorRhiInternalUnexpected 失败断言改为成功路径
+    // 契约锚定。防御面保留：若后端 images 登记再失败仍须具名上报（结构性 000F）。
+    INFO("DEF-RAHI-1 已决议（方案 B）：Null ImagesGet 单伪实体，RegisterImages 校验通过");
+    REQUIRE(rig.bootErr == core::kErrorOk);          // 全装配成功
+    REQUIRE(rig.swapchainUp);                        // State 槽置备
+    REQUIRE(Resource_LiveHandleCount(rig.device) == 1); // backbuffer 注册 1 枚（伪实体）
     const VramPerClass occ = Resource_Occupancy_Snapshot(rig.device);
-    REQUIRE(occ.bytes[static_cast<u32>(MemoryClass::DeviceLocal)] == 0);
+    REQUIRE(occ.bytes[static_cast<u32>(MemoryClass::DeviceLocal)] == 1280ull * 720ull * 4ull);
     REQUIRE(occ.bytes[static_cast<u32>(MemoryClass::UploadHostVisible)] == 0);
     rig.Down();
 }
 
-TEST_CASE("swapchain/异常：装配失败后无泄漏（RAHI 段核心账本零残留）", "[rahi][swapchain]") {
-    // 失败路径收口口径：SwapchainState 释放 + swapchain 后端实体销毁 + 账本零残留
-    // （MEM-R01 收口；DEF-RAHI-5 acquireSems 记账槽泄漏不占 RAHI 段内存，登记另案）
+TEST_CASE("swapchain/装配回归：全周期无泄漏（RAHI 段核心账本零残留，原失败路径收口用例）", "[rahi][swapchain]") {
+    // 收口口径：Teardown 全量注销（backbuffer + acquireSems + 链实体）+ 账本零残留
+    // （MEM-R01；装配成功/收口对称性 = 原「装配失败零残留」用例的返修后等价面）
     const core::MemStats before = core::MemQueryStats(core::MemTag::RAHI);
     {
         LeafRig rig;
         REQUIRE(rig.Boot());
-        REQUIRE(rig.bootErr == kErrorRhiInternalUnexpected);
+        REQUIRE(rig.bootErr == core::kErrorOk);
+        REQUIRE(Resource_LiveHandleCount(rig.device) == 1);
         rig.Down(); // State/链/后端实例全量收口
     }
     const core::MemStats after = core::MemQueryStats(core::MemTag::RAHI);
@@ -220,12 +215,19 @@ TEST_CASE("swapchain/正常：PresentRaw 消费状态机（Outdated/SurfaceLost 
     REQUIRE_FALSE(Swapchain_RebuildFlag_Get(device)); // Idle 基线
     Swapchain_PresentRaw_Consume(device, PresentRaw::OutOfDate);
     REQUIRE(Swapchain_RebuildFlag_Get(device)); // Outdated → RebuildPending（GPU-R06）
+    // RebuildPending 由执行侧（AcquireBackbuffer/RecreateSwapchain）消费，
+    // PresentRaw_Consume 零越权清位（清位 = 静默丢重建，详设 §3 状态机口径；
+    // 2026-12-01 激活后语义裁定：本用例原「Ok 清位」断言为测试侧错误）
+    REQUIRE(RecreateSwapchain(device)); // RebuildPending 消费 → 重建 → Idle
+    REQUIRE_FALSE(Swapchain_RebuildFlag_Get(device));
     Swapchain_PresentRaw_Consume(device, PresentRaw::Ok);
-    REQUIRE_FALSE(Swapchain_RebuildFlag_Get(device)); // Ok 零处置
+    REQUIRE_FALSE(Swapchain_RebuildFlag_Get(device)); // Ok 零处置（Idle 保持）
     Swapchain_PresentRaw_Consume(device, PresentRaw::DeviceLost);
     REQUIRE_FALSE(Swapchain_RebuildFlag_Get(device)); // DeviceLost 由 RAHI-4 帧标记失败路径处置
     Swapchain_PresentRaw_Consume(device, PresentRaw::SurfaceLost);
     REQUIRE(Swapchain_RebuildFlag_Get(device)); // SurfaceLost → RetryWait
+    REQUIRE(RecreateSwapchain(device)); // RetryWait 收敛回 Idle（出用例零状态残留）
+    REQUIRE_FALSE(Swapchain_RebuildFlag_Get(device));
     rig.Down();
 }
 
@@ -262,7 +264,6 @@ TEST_CASE("swapchain/并发：RebuildFlag [Any] 读面与 [Render] 处置写并�
     }
     RhiDevice* device = rig.device;
 
-    std::atomic<bool> stop{false};
     std::atomic<bool> ran{false};
     auto reader = [&](std::chrono::steady_clock::time_point until) { // [Any] 观测镜像
         while (std::chrono::steady_clock::now() < until) {

@@ -86,6 +86,11 @@ public:
   [[nodiscard]] virtual BackendCmdBufferRef CmdAcquire(u32 frameSlot, QueueType queue) = 0;
   virtual void CmdBegin(BackendCmdBufferRef cb) = 0;
   virtual void CmdEnd(BackendCmdBufferRef cb) = 0;
+  // M6-EVO-20261201（值序只增演进，用户决议）：弃用路径记账归还原语——Abort 等
+  // 不经 Submit 的 CB 生命周期终点须归还后端记账槽（v1 冻结接口无归还面，null
+  // 记账槽沿 Abort 流单调泄漏，联测实测耗尽）。实现须幂等容错：悬亡/重复归还
+  // no-op，不落断言。
+  virtual void CmdRelease(BackendCmdBufferRef cb) = 0;
   virtual void RecordBindPipeline(BackendCmdBufferRef cb, BackendPipelineHandle pipeline) = 0;
   virtual void RecordBindVertexBuffers(BackendCmdBufferRef cb, std::span<const BackendEntityRef>) = 0;
   virtual void RecordBindIndexBuffer(BackendCmdBufferRef cb, BackendEntityRef, u32 indexFormat) = 0;

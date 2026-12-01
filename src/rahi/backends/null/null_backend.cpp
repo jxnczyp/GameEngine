@@ -93,12 +93,9 @@ public:
   }
 
   // ---- 命令面（全 no-op；CB 记账槽独立 id 空间）-------------------------------
-  // 叶内口径登记（rahi 联测暴露）：rahi_backend.h v1 冻结接口无 CmdRelease——
-  // 后端记账槽仅 Submit 注销（Submit 内 cbUsed_ 注销保留），TransferFace_Abort
-  // 等弃用路径无法归还得后端记账槽（真 vk 后端经其内部池自管不受影响）。取
-  // 「首空槽优先 + 全占轮转覆盖兜底」：正常 Submit 往返保持首槽原位复用语义；
-  // Abort 密集流（帧循环哨兵用例实测）全占时覆盖最旧槽——no-op 镜像语义下 id
-  // 仅诊断记账，覆盖安全；旧「耗尽 KASSERT」对合法 Abort 流不可达修复。
+  // 记账口径（M6-EVO-20261201 接口演进后）：弃用路径经 CmdRelease 归还（Abort
+  // 链路闭环）；取「首空槽优先 + 全占轮转覆盖兜底」——兜底为防御纵深（正常
+  // 往返永不触达），no-op 镜像下 id 仅诊断记账，覆盖安全。
   [[nodiscard]] BackendCmdBufferRef CmdAcquire(u32 frameSlot, QueueType queue) override {
     (void)frameSlot;
     (void)queue;
@@ -111,6 +108,11 @@ public:
     const u32 idx = cbCursor_++ % kHandleSlots; // 全占兜底：轮转覆盖最旧槽
     cbUsed_[idx] = true;
     return BackendCmdBufferRef{idx + 1ull};
+  }
+  void CmdRelease(BackendCmdBufferRef cb) override {
+    if (cb.id != 0 && cb.id <= kHandleSlots) { // 幂等容错（悬亡/重复归还 no-op）
+      cbUsed_[cb.id - 1] = false; // 弃用路径归还（M6-EVO-20261201 记账闭环）
+    }
   }
   void CmdBegin(BackendCmdBufferRef) override {}
   void CmdEnd(BackendCmdBufferRef) override {}
@@ -190,7 +192,10 @@ public:
   }
   [[nodiscard]] u64 TimestampRawRead() override { return 0; } // Timestamps=false 一致
 
-  // ---- 交换链面（VKS-1 定稿形态镜像：Images_Get 空列表透传，Null 下零 image）
+  // ---- 交换链面（DEF-RAHI-1 决议方案 B，2026-12-01：ImagesGet 返回 1 枚稳定
+  // 伪实体——同时满足 swapchain RegisterImages 非空校验与 AcquireBackbuffer 索引
+  // 面（AcquireImage 恒 0 槽位 = 本实体）；NB-3「空列表透传」口径废止留档，
+  // 两冻结详设契约冲突经叶内收口，归档 M6-ARB-20261201）----------------------
   [[nodiscard]] core::Result<BackendSwapchainRef> SwapchainCreate(core::OpaqueHandle, u32, u32) override {
     return core::MakeOk<BackendSwapchainRef>(BackendSwapchainRef{NextEntityId()});
   }
@@ -199,13 +204,13 @@ public:
   }
   void SwapchainDestroy(BackendSwapchainRef) override {}
   [[nodiscard]] core::Result<u32> AcquireImage(BackendSwapchainRef, BackendSemaphoreRef) override {
-    return core::MakeOk<u32>(0u);
+    return core::MakeOk<u32>(0u); // 恒 0 槽位（= ImagesGet 唯一伪实体）
   }
   [[nodiscard]] PresentRaw PresentExecute(BackendSwapchainRef, u32, BackendSemaphoreRef) override {
     return PresentRaw::Ok; // 恒成功（原始结果零处置透传口径的基线）
   }
   [[nodiscard]] std::span<const BackendEntityRef> ImagesGet(BackendSwapchainRef) override {
-    return std::span<const BackendEntityRef>{}; // 空列表透传（NB-3 镜像条目）
+    return std::span<const BackendEntityRef>(&pseudoImage_, 1);
   }
 
   // ---- 上传面（staging 记账透传；Null 无载荷语义：写指针 = 静态哑缓冲）--------
@@ -252,6 +257,11 @@ private:
   }
 
   u64 nextEntityId_ = 1;
+  // DEF-RAHI-1 方案 B（M6-ARB-20261201 附修正裁决）：交换链伪实体——构造期从
+  // 统一记账计数器取号（NSDMI 声明序保证先于一切 Create 调用），入单调 id 账；
+  // 禁固定值（曾用 1，与首笔 Create* 必撞号——BackendEntityRef 五类共用记账
+  // id 空间，撞号污染 RAHI-2 配平）。生命周期随后端实例，无独立注销面。
+  BackendEntityRef pseudoImage_ = BackendEntityRef{nextEntityId_++};
   std::array<bool, kFenceSlots> signaled_{};
   std::array<bool, kFenceSlots> fenceUsed_{};
   std::array<bool, kHandleSlots> semUsed_{};

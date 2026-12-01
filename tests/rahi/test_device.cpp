@@ -32,20 +32,13 @@
 //   bash tools/run_test.sh ./test_device_asserts "trap: Backend_Select 非法分支"
 //
 // 缺陷/覆盖缺口登记（比对详设契约 vs 实现，逐条回传 module-implementer）：
-//   DEF-RAHI-1（高，阻断级）Null 后端 ImagesGet 空列表 × Swapchain RegisterImages
-//          非空校验冲突 → Null 下 CreateDevice 必败：null_backend.cpp:200-202
-//          「ImagesGet 返回空 span（其详设 §2 明文登记：空列表透传，Null 下零
-//          image，VKS-1 定稿形态镜像）」vs swapchain.cpp:57-63「images.empty() →
-//          kErrorRhiInternalUnexpected（结构性错误）」。后果：Swapchain_Init 于
-//          装配序第 5 段必败 → CreateDevice 返回 kErrorRhiInternalUnexpected
-//          （0x0003'000F）→ DEP-R05「无 GPU 环境全 API 空跑联测」战略目标整体
-//          不可达（resource/framesync/command/upload/stats 公共面端到端联测全被
-//          阻断）。返修建议：方案 B——Null 后端 ImagesGet 返回 1 枚递增伪实体
-//          （同时满足 RegisterImages 非空校验与 AcquireBackbuffer 索引面；若仅
-//          放宽 RegisterImages 允许空列表，AcquireBackbuffer 将走 imageIndex 越界
-//          断言，Null 下仍不可用）。本文件用例「DEF-RAHI-1 缺陷回归」按契约断言
-//          成功路径，返修前预期红；其余全装配用例经 SKIP（DEF-RAHI-1）占位，
-//          返修后自动激活。
+//   DEF-RAHI-1（高，阻断级）✅ 已决议（方案 B，2026-12-01，归档 M6-ARB-20261201）：
+//          Null 后端 ImagesGet 改返回 1 枚稳定伪实体（null_backend.cpp），与
+//          swapchain.cpp RegisterImages 非空校验及 AcquireBackbuffer 索引面同时
+//          兼容；NB-3「空列表透传」口径废止留档。原冲突：null_backend.cpp 空列表
+//          透传（其详设 §2 明文）× swapchain.cpp:57-63 空列表 → 结构性错误 →
+//          CreateDevice 必败 0x0003'000F，DEP-R05 无 GPU 空跑联测整体不可达。
+//          本文件全装配用例已自动激活（SKIP/预期红占位解除）。
 //   GAP-1  装配钩子缺注册 → InvalidParam / 钩子中途失败逆序回滚（详设 §8 异常行）：
 //          LeafHook_Register 仅注册不注销（device.cpp:86-101 无 unregister 面），
 //          六真实叶 TU 静态注册先于任何用例执行，测试无法构造缺注册/失败注入；
@@ -99,14 +92,14 @@ void ResetBusForCycle() {
     inited = true;
 }
 
-// 全路径 CreateDevice（DEF-RAHI-1 在场时 SKIP；返修后全部用例自动激活）。
+// 全路径 CreateDevice（DEF-RAHI-1 返修后恒成功；SKIP 分支保留为防御占位）。
 RhiDevice* MakeFullDeviceOrNull(u32 inFlight) {
     ResetBusForCycle();
     DeviceDesc desc{};
     desc.maxInFlightFrames = inFlight;
     auto result = CreateDevice(desc);
     if (result.IsErr()) {
-        SKIP("DEF-RAHI-1：Null 下 CreateDevice 于 Swapchain 装配段失败（ImagesGet 空列表 × RegisterImages 非空校验冲突）——待返修后本用例自动激活");
+        SKIP("DEF-RAHI-1 已决议（方案 B）：此处不应到达——CreateDevice 失败请核查装配链");
     }
     return result.value;
 }
@@ -117,12 +110,12 @@ RhiDevice* MakeFullDeviceOrNull(u32 inFlight) {
 // 正常场景
 // =============================================================================
 
-TEST_CASE("device/正常：Null 后端 CreateDevice 全装配成功 + 周期可重复（DEF-RAHI-1 缺陷回归，当前预期红）", "[rahi][device]") {
+TEST_CASE("device/正常：Null 后端 CreateDevice 全装配成功 + 周期可重复（DEF-RAHI-1 回归，方案 B 返修后转绿）", "[rahi][device]") {
     ResetBusForCycle();
     DeviceDesc desc{};
     desc.maxInFlightFrames = 2;
     auto result = CreateDevice(desc);
-    INFO("DEF-RAHI-1：契约 = Null 后端全 API 空跑联测入口（DEP-R05）；当前实现在 Swapchain 装配段必败（swapchain.cpp RegisterImages 空列表校验 × null_backend.cpp ImagesGet 空列表透传）；返修后本用例转绿");
+    INFO("DEF-RAHI-1：契约 = Null 后端全 API 空跑联测入口（DEP-R05）；方案 B（ImagesGet 单伪实体）返修后本用例绿");
     REQUIRE(result.IsOk());
     RhiDevice* device = result.value;
     REQUIRE(device != nullptr);

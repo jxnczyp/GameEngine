@@ -405,6 +405,7 @@ public:
   }
   void CmdBegin(BackendCmdBufferRef cb) override { VkCmd_Begin(g_state.view, cb); }
   void CmdEnd(BackendCmdBufferRef cb) override { VkCmd_End(g_state.view, cb); }
+  void CmdRelease(BackendCmdBufferRef cb) override { VkCmd_Release(g_state.view, cb); }
   void RecordBindPipeline(BackendCmdBufferRef cb, BackendPipelineHandle p) override {
     VkCmd_RecordBindPipeline(g_state.view, cb, p);
   }

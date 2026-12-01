@@ -451,7 +451,7 @@ TEST_CASE("upload/异常：dst 校验三态（双空 InvalidParam / 失效句柄
     rig.Down();
 }
 
-TEST_CASE("upload/异常：排队满 128 → UnsupportedFeature 拒绝；取消排空后可复用（不触碰 fence 面）",
+TEST_CASE("upload/异常：排队满 128 → UploadQueueFull 具名拒绝；取消排空后可复用（不触碰 fence 面）",
           "[rahi][upload][stress]") {
     LeafRig rig;
     REQUIRE(rig.Boot());
@@ -476,7 +476,8 @@ TEST_CASE("upload/异常：排队满 128 → UnsupportedFeature 拒绝；取消�
     desc.srcData = std::span<const core::u8>(payload);
     auto overflow = EnqueueUpload(device, desc); // 第 129 个 → 排队拒绝
     REQUIRE(overflow.IsErr());
-    REQUIRE(overflow.error == kErrorRhiUnsupportedFeature);
+    REQUIRE(overflow.error == kErrorRhiUploadQueueFull); // M6-ARB-20261201 方案 A：
+    // backpressure 具名上报（0x0003'0010），不再借用 UnsupportedFeature
     REQUIRE(Upload_QueueDepth(device) == 128);
 
     // 不经 SubmitPoint（规避 DEF-RAHI-3 fence 预算冲突）：逐批取消排空
@@ -500,9 +501,10 @@ TEST_CASE("upload/异常：staging 槽耗尽 → StagingExhausted + 失败批次
 
     // 注记-2（主会话闸门返修，实现侧参数事实）：批次表 kMaxPendingBatches=128 <
     // Null staging 记账槽 kHandleSlots ——纯小载荷连发先耗尽批次表（upload.cpp
-    // AllocBatch 路径，暂以 kErrorRhiUnsupportedFeature 承载排队满，语义偏差已
-    // 登记 guardian 复核），Named 码 StagingExhausted 不可达。本用例改为后端面
-    // 预占 staging 槽至 -1，使 EnqueueUpload 取块路径确定性命中 StagingExhausted
+    // AllocBatch 路径，现按 M6-ARB-20261201 方案 A 返回具名码
+    // kErrorRhiUploadQueueFull 0x0003'0010，语义偏差已决议收口），Named 码
+    // StagingExhausted 在该路径不可达。本用例改为后端面预占 staging 槽至 -1，
+    // 使 EnqueueUpload 取块路径确定性命中 StagingExhausted
     //（具名码契约：rahi_abi.h 0x0003'000B）+ 失败回滚路径（无半占批残留）。
     u32 occupied = 0;
     std::vector<u64> held;

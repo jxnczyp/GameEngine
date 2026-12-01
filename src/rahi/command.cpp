@@ -423,6 +423,10 @@ void Command_TransferFace_Abort(RhiDevice* device, CmdBuffer* cb) {
   auto* impl = static_cast<CommandBufferImpl*>(cb);
   KASSERT(impl != nullptr && impl->Queue() == QueueType::Transfer, "Abort 非 Transfer CB");
   CommandState* st = State(device);
+  // 弃用路径记账归还（M6-EVO-20261201 CmdRelease 接口演进）：Abort 不经
+  // Submit，v1 冻结接口下后端记账槽沿 Abort 流单调泄漏（null 侧帧循环哨兵
+  // 用例实测耗尽）——归还原语闭合记账环。
+  device->backend->CmdRelease(impl->BackendCb());
   const u32 tq = static_cast<u32>(QueueType::Transfer);
   for (u32 i = 0; i < kMaxCmdBuffersPerSlot; ++i) {
     if (PoolAt(st, impl->FrameSlot(), tq, i) == impl) {

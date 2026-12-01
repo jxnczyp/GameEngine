@@ -28,8 +28,11 @@
 // 缺陷/覆盖缺口登记（回传 module-implementer）：
 //   GAP-1  QueryGpuStats(nullptr) 空指针 DEBUG 断言（stats_obs.cpp:118）：trap 级
 //          范畴（触发即 abort），归文件末 trap 独立编译段，默认二进制不编译。
-//   GAP-2  分桶表预分配（详设 §4.1 装配钩子注记）：实现侧 Stats_Init 仅双缓冲
-//          预分配（stats_obs.cpp:55-64），无分桶表落点——契约/实现对账回传。
+//   GAP-2  ✅ 已闭环（M6-ARB-20261201 方案 A，2026-12-01）：StatsState 内置
+//          固定容量分桶表（16 name 桶 + OTHER 溢出合并桶），随 StatsState 块
+//          Init 期一次预分配（Tag=RAHI，稳态 0 堆分配），置备路径接入帧聚合桶
+//          累计；name 级细分待 VK-3 RecordTimestamp nameHash 供给接缝开通后
+//          接入（v1-evolving 注记）。name 级满载/溢出用例待该接缝开通后补。
 //   注记-1 上报通道为进程级全局单槽（HookSlot）：跨用例残留由 Stats_Teardown
 //          注销收口（stats_obs.cpp:71），本文件「Profiler 上报」用例含注销验证。
 // =============================================================================

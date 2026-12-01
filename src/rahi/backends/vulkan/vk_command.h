@@ -21,6 +21,7 @@ void Vk_Command_Shutdown(const VkCtxView& ctx);
 [[nodiscard]] BackendCmdBufferRef VkCmd_Acquire(const VkCtxView&, u32 frameSlot, QueueType);
 void VkCmd_Begin(const VkCtxView&, BackendCmdBufferRef);
 void VkCmd_End(const VkCtxView&, BackendCmdBufferRef);
+void VkCmd_Release(const VkCtxView&, BackendCmdBufferRef); // M6-EVO-20261201 弃用归还原语
 void VkCmd_RecordBindPipeline(const VkCtxView&, BackendCmdBufferRef, BackendPipelineHandle);
 void VkCmd_RecordBindVertexBuffers(const VkCtxView&, BackendCmdBufferRef,
                                    std::span<const BackendEntityRef>);

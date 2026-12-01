@@ -1,7 +1,8 @@
 # RAHI-B2 Null 后端（backends/null）叶子详细设计
 
-> 文档版本：v1.1（2026-11-28）　评审状态：**待 guardian 评审**
+> 文档版本：v1.2（2026-12-01）　评审状态：**已冻结落卷（v1.2 修订经 guardian 闸门，M6-ARB-20261201 附修正裁决）**
 > 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
+> 【v1.2 修订 2026-12-01 · M6-ARB-20261201】DEF-RAHI-1 决议方案 B（附修正）落卷：§2 `Swapchain_Images_Get` 条目由「空列表透传」改写为「1 枚稳定伪实体」（NB-3 字面口径废止，见 §9 追注）；伪实体 id=构造期从统一记账计数器取号（禁固定值，撞号缺陷修正裁决）；伪实体生命周期随后端实例，无独立注销面（teardown 经 `Resource_UnregisterBackbuffers` + `UnregisterImages` 全量注销覆盖；UE `FNullRHI` 占位对象后端自管口径同构对标）。
 > 父详设：[rahi_module_detailed_design.md](../rahi_module_detailed_design.md) v1.1 —— 映射小节：§1.3（DEP-R05）、§2.1（RhiBackend.Null）、§5（Null 全保守行）、§8（Null 全 API 空跑）
 > 拆分依据：[split_L1.md](split_L1.md) §3 RAHI-B2（后端实现叶子；后端边**仅经 `rahi_backend.h` 接缝单向进入，本叶对抽象面零出边**）
 > 行数预算：业务 C++ 预估 ~150 / 红线 500（余量大；无裁剪预案需求）
@@ -48,8 +49,11 @@ Backend_CreateBuffer/Texture/Pipeline/Sampler(Desc) -> Result<BackendEntityRef{u
 Backend_DestroyEntity(ref)                    // no-op；记账注销事件透传（RAHI-2 账本扣减触发）
 Backend_QueueMap() -> QueueFamilyMap          // 三族→单虚拟队列，QueueAccess=Shared（§5.4 退化）
 Backend_AcquireCmdBuffer / Submit / Present   // 全 no-op；Submit 立即完成；Present 恒成功
-Backend_Swapchain_Images_Get(ref) -> span<EntityRef>   // 空列表透传（VKS-1 定稿形态镜像：
-                                              //  Images_Get 列表经门面中转，Null 下零 image）
+Backend_Swapchain_Images_Get(ref) -> span<EntityRef>   // 1 枚稳定伪实体（v1.2 修订，M6-ARB-
+                                              //  20261201 方案 B：id=构造期统一记账计数器
+                                              //  取号；同时满足 RegisterImages 非空校验与
+                                              //  AcquireImage 恒 0 槽位索引面；原「空列表
+                                              //  透传」条目废止，§9 NB-3 追注）
 Backend_FrameBegin_Wait(slot)                 // 零阻塞立即通过（GPU-R01 退化，§9 NB-1）
 Backend_FenceSignal(slot) / Semaphore_*       // 立即信号语义（NB-1 定义）
 Backend_Timestamp_Read()                      // 恒 0（Timestamps=false 一致）
@@ -125,4 +129,4 @@ RAHI-1 编排：FlushIdle 立即返回 → 安全队列全量排空（no-op 销�
 |---|---|---|---|
 | NB-1 | Null 下 fence/semaphore/Drain 语义精确定义：A=立即信号（全槽位视为已信号，FrameBegin 零阻塞——本设计登记）vs B=虚拟延迟（模拟 in-flight 时序以测上层排队逻辑） | 跨叶联动：RAHI-3（GPU-R01 等待点零阻塞）、RAHI-2（Drain 全量触发） | A 利于 CI 吞吐、B 利于时序覆盖；TW-NB-1 权衡工单 |
 | NB-2 | 记账透传边界：A=Null 后端零账本（RAHI-2 账本唯一）vs B=镜像账本（供双账本对账测试） | 跨叶联动：RAHI-2（RES-4）、RAHI-7（STS-2 对账） | 不预设结论 |
-| NB-3 | IBackend 形态变更同步义务机制（单一权威=VK-1 精详/`rahi_backend.h`；Null 镜像漂移的 CI 检测）——**按定稿形态确认（工单包⑦，路线③，2026-11-28）**：定稿形态=细粒度多接口分发（VKD-1）+ images 经门面中转注册（VKS-1 方案 A）；本叶镜像面覆盖定稿全接口（§2 已落 Swapchain_Images_Get 空列表透传镜像条目）；形态变更时同步义务与镜像漂移 CI 检测维持登记为契约治理点 | 跨叶联动：VK-1（VKD-1 已落定）、RAHI-1（分发） | 登记为契约治理点（义务面已按定稿形态固化） |
+| NB-3 | IBackend 形态变更同步义务机制（单一权威=VK-1 精详/`rahi_backend.h`；Null 镜像漂移的 CI 检测）——**按定稿形态确认（工单包⑦，路线③，2026-11-28）**：定稿形态=细粒度多接口分发（VKD-1）+ images 经门面中转注册（VKS-1 方案 A）；本叶镜像面覆盖定稿全接口（§2 已落 Swapchain_Images_Get 空列表透传镜像条目）；形态变更时同步义务与镜像漂移 CI 检测维持登记为契约治理点。**【v1.2 追注 · M6-ARB-20261201 废止决议】§2 原「空列表透传」字面口径废止——改为「1 枚稳定伪实体」（DEF-RAHI-1 方案 B 附修正裁决：方案 A 放宽 swapchain 校验驳回（破坏防御面）、方案 C 加注入点驳回（接缝冻结面扩权），方案 B 经裁决采纳并落卷本修订）；镜像漂移 CI 扫描口径同步由「空列表镜像」改为「1 枚稳定伪实体镜像」，防误报。另同批次 M6-EVO-20261201：IBackend 值序只增追加 `CmdRelease` 弃用归还原语（Abort 链路记账闭环），本叶镜像实现同步落地。** | 跨叶联动：VK-1（VKD-1 已落定）、RAHI-1（分发） | 登记为契约治理点（义务面已按定稿形态固化） |

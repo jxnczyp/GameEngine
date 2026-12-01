@@ -188,7 +188,9 @@ Result<UploadTicket> EnqueueUpload(RhiDevice* device, const UploadDesc& desc) {
   if (batch == nullptr) {
     core::Log(core::LogLevel::Warn, "rahi.upload", "上传批次排队已满（{}）——入队拒绝",
               kMaxPendingBatches);
-    return core::MakeErr<UploadTicket>(kErrorRhiUnsupportedFeature, "上传队列深度超限（排队）");
+    // M6-ARB-20261201 方案 A：排队满 = backpressure 具名上报（0x0003'0010），
+    // 不再借用 UnsupportedFeature（语义偏差废止，归档 M6-ARB-20261201）
+    return core::MakeErr<UploadTicket>(kErrorRhiUploadQueueFull, "上传队列深度超限（排队满）");
   }
   batch->desc = desc;
   batch->ticket = UploadTicket{st->nextBatchId++};
@@ -407,5 +409,13 @@ u32 Upload_SubmitPoint(RhiDevice* device) {
 u32 Upload_QueueDepth(const RhiDevice* device) {
   return State(device)->depth;
 }
+
+// 装配钩子静态注册（TW-DEV-1 方案 A：子叶→本叶单向；与其余五叶同构）。
+// DEF-RAHI-6（高，新登记，2026-12-01 联测暴露）：本叶此前缺静态注册——
+// CreateDevice 全装配在 stage=Upload 以「装配钩子缺注册」InvalidParam 必败；
+// 被 DEF-RAHI-1（Swapchain 段必败，装配序更早触发）长期掩盖（测试侧经
+// internal 直组钩子亦未触达）。归档 M6-ARB-20261201。
+[[maybe_unused]] const bool kUploadHookRegistered =
+    LeafHook_Register(LeafStage::Upload, &Upload_Init, &Upload_Teardown);
 
 } // namespace engine::rahi
