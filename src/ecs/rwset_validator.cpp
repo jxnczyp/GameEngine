@@ -63,6 +63,10 @@ struct DeclView { // 单系统的声明展开视图（校验中间态，调用�
 
 void BuildDeclView(const SystemDecl& decl, DeclView& out) noexcept {
     out.id = decl.systemId;
+    // 分配器复用语义安全：views 数组经 MemAlloc 可能拿到脏块（前面用例复用），
+    // 位集必须先清零再置位——否则脏位导致 Intersects 恒真、组划分塌缩为单组。
+    out.read = DeclIdSet{};
+    out.write = DeclIdSet{};
     for (u64 i = 0; i < decl.read.count; ++i) {
         out.read.Set(ComponentKey(decl.read.data[i]));
     }

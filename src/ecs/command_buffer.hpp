@@ -78,6 +78,12 @@ void CmdBufferInstallUndoRecorder(CommandBufferState& state, ArchetypeTable& arc
 
 // ---- 入队（O(1)，<100ns 级池化追加；[Game]）------------------------------------
 [[nodiscard]] Entity CmdBufferEnqueueCreate(CommandBufferState& state);
+// World::Create 直建口径（ECS-1 §2.2 → ECS-2）的 flush 记账登记：实体已由门面
+// 即时创建激活，本条仅登记 Create 记录，使同步点 flush 的结构变更落账覆盖
+// Create（ECS-10 §8「structuralChangesThisFrame 与 flush 命令数一致」+ W5 口径：
+// 计数唯一来源 = flush 落账，无旁路计数面）；flush 执行经 ApplyOne Create 幂等
+// 路径（已激活 → Ok，零副作用；失败保留命令重试口径同父 §5）
+void CmdBufferEnqueueCreateActivated(CommandBufferState& state, Entity entity);
 void CmdBufferEnqueueAdd(CommandBufferState& state, Entity entity, ComponentId component,
                          const void* value, u32 size);
 void CmdBufferEnqueueRemove(CommandBufferState& state, Entity entity, ComponentId component);

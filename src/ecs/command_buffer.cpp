@@ -118,6 +118,11 @@ Entity CmdBufferEnqueueCreate(CommandBufferState& state) {
     return placeholder;
 }
 
+void CmdBufferEnqueueCreateActivated(CommandBufferState& state, Entity entity) {
+    // 仅登记记账记录：实体已激活，flush 时走 ApplyOne Create 幂等路径（已激活 → Ok）
+    Enqueue(state, CommandRecord::Kind::Create, entity, 0, nullptr, 0);
+}
+
 void CmdBufferEnqueueAdd(CommandBufferState& state, Entity entity, ComponentId component,
                          const void* value, u32 size) {
 #ifndef NDEBUG

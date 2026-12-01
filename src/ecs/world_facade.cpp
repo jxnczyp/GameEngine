@@ -120,6 +120,11 @@ Entity World::Create() {
     Entity e = state->directory.Create(); // → ECS-2
     if (e.IsValid()) {
         BindEmptyArchetype(*state, e); // DEF-4：创建期绑定空组件集 archetype（第三路）
+        // Create 计入结构变更：登记 Create 记录，使同步点 flush 落账覆盖 Create
+        // （ECS-10 §8「structuralChangesThisFrame 与 flush 命令数一致」+ W5 口径：
+        // 计数唯一来源 = ECS-7 flush 落账，无旁路计数面）。flush 执行经 ApplyOne
+        // Create 幂等路径（已激活 → Ok，零副作用）——实体即时可用语义不变。
+        CmdBufferEnqueueCreateActivated(state->commands, e);
     }
     return e;
 }
