@@ -155,6 +155,14 @@ symbol_bans:
     allowed_dirs_by_lib:
       stb: [src/asset/loaders/, tools/]
       tinygltf: [src/asset/importers/, tools/]
+  # DEP-R12（宪法 v1.8，2026-12-01，人工直接指令）：include/ 公共头禁止引用 src/ 下任何
+  # 头（含 ../src/... 相对路径，同模块契约头也不例外）；被公共头消费的契约头必须落 include/
+  - rule_id: DEP-R12
+    check_type: include_graph
+    what: public_header_no_src_include
+    patterns: ['#include "\\.\\./src/', '#include "src/']
+    scan_dirs: ["include/"]
+    note: 扫描 include/ 全域 #include 落点，解析至 src/ 下即违规（契约头归属 include/，实现细节头归 src/）
   - rule_id: DEP-R03
     check_type: pattern
     what: platform_ifdef_leak

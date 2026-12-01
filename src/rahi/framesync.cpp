@@ -6,7 +6,7 @@
 //       Shared 退化 no-op 标记 / 背压探测（>4ms×3 帧告警，FSY-1 硬编码口径）。
 // =============================================================================
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_backend.h"
 #include "rahi_device_internal.h"
 #include "rahi_framesync_internal.h"

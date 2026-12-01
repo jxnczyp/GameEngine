@@ -7,7 +7,7 @@
 // 裁剪预案（§1.4 分派表数据化）未触发：录制方法经 vtable 直通后端 Record_*。
 // =============================================================================
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_backend.h"
 #include "rahi_command_internal.h"
 #include "rahi_device_internal.h"

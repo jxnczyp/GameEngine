@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "ecs_public_types.h"
+#include "ecs/ecs_public_types.h"
 
 #include "core/base_types.hpp"
 

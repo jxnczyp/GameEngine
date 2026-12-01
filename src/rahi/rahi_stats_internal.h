@@ -12,7 +12,7 @@
 
 #pragma once
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_device_internal.h"
 #include "rahi_framesync_internal.h"
 #include "rahi_resource_internal.h"

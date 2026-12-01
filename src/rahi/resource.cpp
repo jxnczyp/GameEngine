@@ -11,7 +11,7 @@
 // 自实现槽位表（Handle 值语义 8B/{index,gen}/代际失效仍锚定 Core 冻结面）。
 // =============================================================================
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_backend.h"
 #include "rahi_device_internal.h"
 #include "rahi_resource_internal.h"

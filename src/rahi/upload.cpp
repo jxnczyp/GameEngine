@@ -8,7 +8,7 @@
 // 线程：[Game] 入队/取消/提交点；TransferFace 提交经 RAHI-4（[Render] 适配段）。
 // =============================================================================
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_backend.h"
 #include "rahi_command_internal.h" // TransferFace + GPU-R02 转发面（5→4→3 合法链）
 #include "rahi_device_internal.h"

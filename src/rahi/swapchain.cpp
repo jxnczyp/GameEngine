@@ -9,7 +9,7 @@
 // 单交换链假设（R-ARB-4 预留扩展点，SWP-1：多实例化改造点 = SwapchainState）。
 // =============================================================================
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_backend.h"
 #include "rahi_device_internal.h"
 #include "rahi_resource_internal.h"

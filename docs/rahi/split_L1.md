@@ -47,7 +47,7 @@
 抽象面 7 叶 + Null 后端合计 ≈ 2320 行，全部 ≤500；Vulkan 后端超限进入 L2。
 
 **模块级契约头（非叶子，不计行数）**：
-- `src/rahi/rahi_abi.h`——**公共 ABI 唯一定义点**：Handle/句柄类型、全部 v1-frozen 枚举（RhiBackend/QueueType/QueueAccess/memoryClass/GpuFeature）、Desc 结构、录制签名（绑定类组 v1-evolving，R-ARB-3）、GpuCaps/GpuStats、错误码段 0x0003_xxxx。任何叶子/后端禁止重复定义公共 ABI 类型。
+- `include/rahi/rahi_abi.h`——**公共 ABI 唯一定义点**（v1.8 注记：由 src/rahi/ 迁入，DEP-R12 契约头必须落 include/）：Handle/句柄类型、全部 v1-frozen 枚举（RhiBackend/QueueType/QueueAccess/memoryClass/GpuFeature）、Desc 结构、录制签名（绑定类组 v1-evolving，R-ARB-3）、GpuCaps/GpuStats、错误码段 0x0003_xxxx。任何叶子/后端禁止重复定义公共 ABI 类型。
 - `src/rahi/rahi_backend.h`——**internal 接缝契约头**：抽象面与后端实现之间的唯一内部后端接口（IBackend 形态细节归叶子精细设计，本层不设计 API）。后端实现叶子（RAHI-B1/B2）**只允许实现此接口**；抽象面叶子**只允许经此接缝触达后端**。档位 internal（详设 §2.8）。
 - **接缝冻结形态定稿注记（工单包⑦ · TW-VKD-1/TW-VKS-1 已决议·路线③，2026-11-28）**：`rahi_backend.h` 冻结形态定稿——**IBackend = 细粒度多接口分发**（VK-1 门面逐接口分派，权威定义见 vk_device 详设 §2/§4.2；粗粒度上下文透传方案关闭）+ **images→backbuffer 登记经门面中转**（Images_Get 列表供给，RAHI-2 注册 backbuffer TexHandle，权威定义见 vk_swapchain 详设 §2；IBackend 层登记回调方案关闭）。**接缝冻结挂起解除**，`rahi_backend.h` 形态即冻结（后续变更走 API-R03 签名 diff / ARB-D06）。
 

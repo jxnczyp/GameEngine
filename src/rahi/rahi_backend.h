@@ -12,7 +12,7 @@
 
 #pragma once
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 
 #include <span>
 

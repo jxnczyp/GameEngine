@@ -13,7 +13,7 @@
 #include "core/base_types.hpp"
 #include "core/runtime.hpp"
 
-#include "../src/ecs/ecs_public_types.h"
+#include "ecs/ecs_public_types.h" // 契约头物理落 include/（DEP-R12，唯一定义点语义不变）
 
 #include <type_traits>
 #include <utility>

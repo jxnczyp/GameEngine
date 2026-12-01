@@ -13,7 +13,7 @@
 #include "core/base_types.hpp"
 #include "core/platform.hpp" // OpaqueHandle（DeviceDesc 授权通道值类型）
 
-#include "../src/rahi/rahi_abi.h" // 公共 ABI 唯一定义点（split_L1 §2 契约头归属）
+#include "rahi/rahi_abi.h" // 公共 ABI 唯一定义点（split_L1 §2 契约头归属；DEP-R12：契约头落 include/）
 
 #include <span>
 

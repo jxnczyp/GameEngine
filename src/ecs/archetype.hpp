@@ -16,7 +16,7 @@
 
 #pragma once
 
-#include "ecs_public_types.h"
+#include "ecs/ecs_public_types.h"
 
 #include "chunk_store.hpp"
 #include "component_registry.hpp"

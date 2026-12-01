@@ -9,7 +9,7 @@
 //       （防反向边，详设 §1.3）；Profiler 禁触（TW-DEV-2 勘误）。
 // =============================================================================
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_backend.h"
 #include "rahi_device_internal.h"
 

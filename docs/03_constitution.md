@@ -1,4 +1,4 @@
-# 03 · 架构规约宪法（Constitution v1.7）
+# 03 · 架构规约宪法（Constitution v1.8）
 
 > **本文档是全部规则的唯一权威源**。其他文档引用规则条目，不得复制修改后的版本。
 > 机读同步清单：`../rules/engine_rules.yaml`（校验 Agent 消费，编号与本文一一对应）。
@@ -23,6 +23,7 @@
 | **DEP-R09** | 事件总线只允许单向发布/订阅；禁止用事件实现"回调后修改发布者状态"的隐式循环 | [ARB] | 评审 |
 | **DEP-R10** | Network 不允许直接依赖 ecs、scene；网络到实体的映射必须通过上层 App/Scene 的适配层转发，引擎不做内置网络快照/自动复制 | [AUTO] | include 图扫描（banned_edges） |
 | **DEP-R11** | audio/navigation/localization 不能反向依赖 scene/renderer；profiler 不依赖任何业务模块（Profiler 对 Core/Math 等基座/L1 数据模块的引用不触禁；业务→Profiler 方向为显式允许边，逐条登记于 01 §3.1） | [AUTO] | include 图扫描（banned_edges） |
+| **DEP-R12** | `include/` 下公共头文件禁止以任何方式引用 `src/` 下头文件（含 `../src/...` 相对路径引用，同模块契约头也不例外）；凡被公共头消费的契约/公共类型头必须物理落于 `include/`（实现细节头仍归 `src/`，且 src 侧经 `-Iinclude` 以 `模块/头名` 形式引用公共头） | [AUTO] | include 图扫描（include/ 全域 `#include` 落点解析检查） |
 
 ## 第 2 章 接口兼容规则（API）
 
@@ -131,3 +132,4 @@
 | v1.5 | 2026-11-29 | 合并登记工单包 ⑪~⑲（ARB-D06 同批一次性决议，2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）：① MemTag 枚举 v1.1→v1.2 九 Tag 增补（Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming，11→20 值，u8 位段不变；工单 AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2；⑥ 决议「维持 11 值紧凑」结论保留，UE LLM tag 独立注册口径沿用）；② THR-R06 allowed_dirs 三增补（src/audio/ AU-ARB-1 路线①专用混音线程、src/network/ NW-ARB-1 路线①专用收发线程、src/profiler/ PF-ARB-2 路线B专属采样线程；模块自建线程白名单性质 = C-ARB-6 资源模块先例扩展，C-ARB-6 先例不外溢 Network 的登记已含 NW-1 决议）；③ 04 §2.1 三线程角色增补（AudioMixerThread/NetworkIOThread/ProfilerSamplerThread，创建权=模块自建 v1.5 登记白名单，关停序归 lifecycle 模块关停段联动）；④ Core 详设 §1.2 线程创建权封闭面修订（扩展为 ARB-D06 登记白名单：资源模块 C-ARB-6 + Audio 混音 + Network 收发 + Profiler 采样，工单 AU-1①/NW-1①/PF-2B）。同步修订 engine_rules.yaml（mem_tag_enum v1.2 九值、THR-R06 allowed_dirs 三行） |
 | v1.6 | 2026-11-29 | 架构收口修订批（用户直接授权修订批，**待 guardian 事后复核**——不属 ARB-D06 通道既有批处理，生效口径以本行登记为准）：① **GPU-R06 重建执行点与失效语义细化**：重建执行点=帧边界安全点（Pass 边界仅发现与推迟）、录制中止收口语义（未提交命令 Reset/已获取图像作废/同步状态废弃，fg_execute §4.1）、重建后禁止沿用旧附件命令与旧编译计划（fg_compile §4 全量失效边界）、兼容池项复用三条件（同设备+设备有效+GPU 完成零在飞）、DeviceLost=终止路径不做运行中热重建；既有 v1.4 池化细则不取代、叠加生效。② **ECS-R05 校验边界修订**：启动期校验范围收窄至声明层可判定项（取代 rwset_validator 既有"任意漏声明均在启动时捕获"表述与 M2 验收项同措辞——原因：条件分支中的未声明访问仅凭 SystemDecl 不可判定，原表述不可兑现）；访问级一致性由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言 + RELEASE 接口封闭承接（rwset_validator §2.6 权威细则）。③ 跨模块 GPU 关停统一时序（renderer/lifecycle §4.5 权威节）与 App 四段关停状态机 + 进程级终止兜底 ProcessTerminate(3)（App §4.5、THR-R09 v1.6 注记）登记。同步修订 engine_rules.yaml（GPU-R06/ECS-R05 evidence_hints、THR-R09 v1.6 注记、build_profiles 新增） |
 | v1.7 | 2026-11-29 | ARB-D06 同批裁决 1A / 2B / 3A / 4A。THR-R08 登记 Core 平台独立关停 watchdog，THR-R09 明确正常设备销毁前的 GPU 完成证明。Profiler 裁剪及导出完成条件见 09 裁决记录。 |
+| v1.8 | 2026-12-01 | DEP-R12 新增（人工直接指令，工程目录分层规则）：`include/` 公共头禁止引用 `src/` 下任何头文件（含同模块契约头）；被公共头消费的契约头必须物理落于 `include/`。同步修复既有违规两处：`rahi_abi.h` 由 `src/rahi/` 迁至 `include/rahi/`（src/rahi 14 处 include 改为 `rahi/rahi_abi.h`）、`ecs_public_types.h` 由 `src/ecs/` 迁至 `include/ecs/`（src/ecs 9 处 include 改为 `ecs/ecs_public_types.h`）；`docs/rahi/split_L1.md` §2 契约头归属路径同步。guardian 批次 2 意见记档「ecs_public_types.h/scene_errors.h 模块级头物理位置口径」由此落定。同步修订 engine_rules.yaml（symbol_bans 增 DEP-R12 条目） |

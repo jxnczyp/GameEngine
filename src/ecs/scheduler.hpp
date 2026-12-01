@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "ecs_public_types.h"
+#include "ecs/ecs_public_types.h"
 
 #include "rwset_validator.hpp" // ValidationReport / ValidateStartup（ECS-9→ECS-8 单向消费）
 

@@ -7,7 +7,7 @@
 // （置备-拉取-上报节拍，详设 §4.2；STS-1 触发方式 open——取内联拉取口径）。
 // =============================================================================
 
-#include "rahi_abi.h"
+#include "rahi/rahi_abi.h"
 #include "rahi_device_internal.h"
 #include "rahi_framesync_internal.h"
 #include "rahi_resource_internal.h"
