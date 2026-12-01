@@ -87,7 +87,7 @@ u32 AllocNode() noexcept {
 void ReleaseNode(u32 idx) noexcept {
   JobSystem& sys = Sys();
   Node& n = sys.nodes[idx];
-  const u32 st = n.state.load(std::memory_order_acquire);
+  u32 st = n.state.load(std::memory_order_acquire);
   if (IsFinalState(st)) {
     if (!n.state.compare_exchange_strong(st, StFree, std::memory_order_acq_rel,
                                          std::memory_order_acquire)) {
