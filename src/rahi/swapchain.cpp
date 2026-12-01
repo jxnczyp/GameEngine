@@ -166,6 +166,16 @@ core::ErrorCode Swapchain_Init(RhiDevice* device, const AssembleContext& ctx) {
     }
   }
   if (const core::ErrorCode err = RegisterImages(device, st); err != core::kErrorOk) {
+    // DEF-RAHI-5（rahi 联测暴露，swapchain 详设 §5「无半装配状态外泄」）：
+    // 失败回滚路径须销毁已创建的 acquire 配对信号量组（Swapchain_Teardown 有
+    // 清理而本路径此前遗漏——Null 后端实例随弃无实际泄漏，vk 后端 = 真实
+    // semaphore 泄漏）。
+    for (u32 i = 0; i < 3; ++i) {
+      if (st->acquireSems[i].IsValid()) {
+        device->backend->SemaphoreDestroy(st->acquireSems[i]);
+        st->acquireSems[i] = BackendSemaphoreRef{}; // 失效防双销
+      }
+    }
     device->backend->SwapchainDestroy(st->swapchain);
     st->~SwapchainState();
     core::MemFree(st);

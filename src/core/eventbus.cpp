@@ -396,6 +396,16 @@ void EventBusShutdown() {
   bus.slots.clear();
   bus.free_slots.clear();
   bus.pending_unsub_count = 0;
+  bus.queue.reset(); // 队列载体释放（chan Temp 缓冲归还 heap——运行时关停自检
+                     // 零残留；re-Init 由 EventBusInit 重建）。关停后全部访问
+                     // 路径（Publish/DispatchPending/Snapshot）均经上方 initialized
+                     // || shutdown 守卫，无队列空悬引用。
+  bus.initialized.store(false, std::memory_order_relaxed);
+  // initialized 复位：EventBusInit 的 DEBUG 断言契约「重复初始化须先
+  // EventBusShutdown（详设 §4）」要求本函数将状态复位至可再 Init——缺失曾致
+  // runtime 重 Init 路径（详设 §8 关停→重 Init→注册表重建用例）DEBUG 档
+  // KASSERT 必崩（core-F testing 首跑暴露，跨叶集成缺陷）。shutdown 保持 true
+  // （关停后 Publish 丢弃语义）；EventBusInit 复位为 false。
 }
 
 } // namespace engine::core

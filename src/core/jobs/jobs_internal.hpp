@@ -83,7 +83,9 @@ struct Node {
   // call/SEGV 0x0/free 非堆地址报告根因）。清扫判 ==0（acquire 配对收尾方 release
   // 减回 ⇒ fn 置空等收尾写全可见）。
   std::atomic<u32> run_lease{0};
-  // 句柄代际（MEM-R04；回池时递增）。atomic 必要：ReleaseNode 于 edge_mutex 外
+  // 句柄代际（MEM-R04；回池时递增——仅并发清扫回收路径 ReleaseNode 声明成功
+  // 后递增；SubmitInternal 回滚路径 ReleaseUnpublishedNode 不递增：无在飞句柄
+  // 可失效，论证见 jobs_core.cpp）。atomic 必要：ReleaseNode 于 edge_mutex 外
   // 递增（空闲链声明独占），而 WaitUntilHandle/SubmitInternal 发布复核在无锁
   // 路径读代际——裸 u32 构成数据竞争（UB），原子化消竞争（internal 布局，详设
   // §2 ABI 档位 internal 允许；初始值 1 不变，句柄失效语义不变）。
@@ -153,7 +155,12 @@ void TeardownThreadArena() noexcept;
 
 // ---- 跨 TU 内部原语声明（定义于 jobs_core.cpp / jobs_sched.cpp / jobs_api.cpp）--
 [[nodiscard]] u32 AllocNode() noexcept;
+// 并发清扫回收（声明制：CAS 终态→StFree 唯一胜者入链；败方/非终态入参直接
+// 返回——双推缺陷收敛，见 jobs_core.cpp 注记）。
 void ReleaseNode(u32 idx) noexcept;
+// 独占回滚（SubmitInternal 依赖边溢出专用：节点未发布、本线程独占，无条件
+// 入链；代际不递增论证见 jobs_core.cpp）。与 ReleaseNode 语义分立，禁止混用。
+void ReleaseUnpublishedNode(u32 idx) noexcept;
 void SweepCompleted() noexcept;
 void FinalizeNode(u32 idx, u32 final_state) noexcept;
 void ScheduleReady(u32 idx) noexcept;

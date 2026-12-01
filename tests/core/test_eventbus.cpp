@@ -113,8 +113,9 @@ static_assert(std::is_trivially_copyable_v<Event>,
               "Event ABI v1-frozen：无 payloadSize 字段（EB-1，span 长度即唯一"
               "长度真值源）、trivially copyable（MPSCQueue 载体适配，详设 §3）");
 static_assert(kInvalidEventId == 0, "EventId 0 保留，合法 id 自 1 起顺序分配（hpp:35）");
-static_assert(kEventQueueCapacityDefault == 1000u,
-              "EB-5 暂定默认 1000（登记 EB-DEF-1：与 chan 容量 2 的幂约束冲突）");
+static_assert(kEventQueueCapacityDefault == 1024u,
+              "EB-5 暂定默认 1024（EB-DEF-1 缺陷修正收口：原 1000 违反 chan 容量"
+              " 2 的幂约束，默认值须满足 pow2——chan §3 KASSERT 口径）");
 static_assert(std::is_trivially_copyable_v<SubToken>,
               "SubToken 值语义票据（详设 §2.1/§3，MEM-R04 同构）");
 

@@ -97,8 +97,11 @@ std::vector<Event> EventQueueSnapshot();
 
 // 【internal，非公开契约面，runtime 编排调用（详设 §4 初始化时序）】主线程绑定
 // + 全状态复位（注册表清空）+ 队列容量上界构造期配置（THR-R03 禁无界；EB-5 待
-// 权衡，暂取与告警阈值一致的默认 1000）。须在主线程、任何公共 API 之前调用。
-inline constexpr u32 kEventQueueCapacityDefault = 1000;
+// 权衡，暂取与告警阈值同量级的默认 1024——chan MPSCQueue 游标回绕约束容量须为
+// 2 的幂（chan §3 KASSERT pow2），默认值必须满足该约束，1000 为跨叶集成缺陷
+// 修正（core-E 收官 smoke 首次真实 Core::Init 暴露；叶内测试显式传 1024 曾掩盖））。
+// 须在主线程、任何公共 API 之前调用。
+inline constexpr u32 kEventQueueCapacityDefault = 1024;
 void EventBusInit(u32 queue_capacity = kEventQueueCapacityDefault);
 
 // 【internal，非公开契约面，runtime 编排调用（详设 §4 销毁时序）】拒绝新订阅 →

@@ -320,7 +320,8 @@ JobHandle SubmitInternal(const JobDesc& desc, u32 depth) noexcept {
     RollbackDepEdges(sys, idx, desc);
     Log(LogLevel::Warn, "core.jobs",
         "Submit: 依赖反向边溢出（上限 {}），返回 Null 句柄", kMaxDependents);
-    ReleaseNode(idx); // 未发布节点，独占回池
+    ReleaseUnpublishedNode(idx); // 未发布节点，本线程独占回池（代际不递增，
+                                 // 论证见 jobs_core.cpp——声明制清扫路径分立）
     return JobHandle::Null();
   }
 

@@ -70,6 +70,7 @@ struct ZoneBuffer {
   u64 lastFlipEpoch;
   u32 depth;                   // 嵌套栈深度（≤ kZoneMaxDepth）
   u32 threadIndex;
+  u32 registryGen = 0;         // 创建期装配代际快照（TLS 失效协议，见 g_registryGen）
   bool disabled;               // 分配失败禁用（详设 §5：Zone 变 no-op）
   OpenZone opens[kZoneMaxDepth];
   ZoneBuffer* next;            // 全局注册链（append-only，关停期统一回收）
@@ -94,6 +95,7 @@ struct NameChunk {
 
 struct TlsSlot {
   ZoneBuffer* buffer = nullptr;
+  u32 cacheGen = 0;  // 名称缓存所属装配代际（≠ g_registryGen 即整表失效）
   struct {
     const char* data = nullptr;
     u32 length = 0;
@@ -104,6 +106,13 @@ thread_local TlsSlot t_tls;
 
 // ---- 全局状态 ------------------------------------------------------------------
 std::atomic<ZoneBuffer*> g_registryHead{nullptr};
+std::atomic<u32> g_registryGen{0}; // 装配代际（关停 +1）：thread_local buffer/名称
+                                   // 缓存悬挂失效判据——关停释放全部 ZoneBuffer
+                                   // 与名称池，但 t_tls（属主线程私有）无法被他线程
+                                   // 复位；重装配周期属主线程凭代际失配自检丢弃
+                                   // （core-F testing 首跑 core/runtime 重 Init 用例
+                                   // EXC_BAD_ACCESS 根因：EnsureBuffer 见非空悬挂
+                                   // 指针直接返回已释放缓冲）
 std::atomic<u32> g_threadIndexNext{0};
 std::atomic<u64> g_flipEpoch{1};
 std::atomic<u64> g_readerDepth{0};  // 快照读侧深度（页裁剪护栏）
@@ -133,6 +142,14 @@ u64 g_snapPoolBytes = 0;
 NameRef InternName(std::string_view name) noexcept {
   // 热路径缓存（契约假设：同名打点传入同一静态字面量地址——ZoneScoped/字面量口径）
   auto& cache = t_tls.names;
+  if (t_tls.cacheGen != g_registryGen.load(std::memory_order_acquire)) {
+    // 装配代际失配 = 旧周期缓存（offset 指向已释放名称池，重装配后错位）
+    // ——整表作废（TLS 失效协议，见 g_registryGen 注记）
+    for (u32 i = 0; i < kNameCacheSlots; ++i) {
+      cache[i] = {};
+    }
+    t_tls.cacheGen = g_registryGen.load(std::memory_order_acquire);
+  }
   for (u32 i = 0; i < kNameCacheSlots; ++i) {
     if (cache[i].length == name.size() && cache[i].data == name.data()) {
       return NameRef{cache[i].offset, cache[i].length};
@@ -217,7 +234,13 @@ ZonePage* AllocPage() noexcept {
 ZoneBuffer* EnsureBuffer() noexcept {
   ZoneBuffer* buf = t_tls.buffer;
   if (buf != nullptr) {
-    return buf;
+    if (buf->registryGen == g_registryGen.load(std::memory_order_acquire)) {
+      return buf;
+    }
+    // 代际失配 = 旧装配周期悬挂缓冲（关停已回收）——自检丢弃后按新建走
+    //（TLS 失效协议，见 g_registryGen 注记；core-F 重 Init 用例崩溃根因修复）
+    t_tls.buffer = nullptr;
+    buf = nullptr;
   }
   if (!g_zonesAlive.load(std::memory_order_acquire)) {
     return nullptr;  // 关停后 no-op（诊断降级）
@@ -229,6 +252,7 @@ ZoneBuffer* EnsureBuffer() noexcept {
   buf = static_cast<ZoneBuffer*>(mem);
   std::memset(buf, 0, sizeof(ZoneBuffer));  // 裸内存逐字段零初始化（opens/depth 等）
   buf->threadIndex = g_threadIndexNext.fetch_add(1, std::memory_order_relaxed);
+  buf->registryGen = g_registryGen.load(std::memory_order_acquire);
   buf->threadKey = static_cast<u64>(reinterpret_cast<uintptr_t>(pthread_self()));
   pthread_getname_np(pthread_self(), buf->threadName, sizeof(buf->threadName));
   buf->next = g_registryHead.load(std::memory_order_relaxed);
@@ -595,6 +619,11 @@ void BeginZone(std::string_view name) noexcept {
 
 void EndZone() noexcept {
   ZoneBuffer* buf = t_tls.buffer;
+  if (buf != nullptr &&
+      buf->registryGen != g_registryGen.load(std::memory_order_acquire)) {
+    t_tls.buffer = nullptr; // 旧装配周期悬挂缓冲（TLS 失效协议）——no-op 降级
+    buf = nullptr;
+  }
   if (buf == nullptr || buf->disabled || buf->depth == 0) {
     return;  // 未配对 no-op
   }
@@ -774,6 +803,9 @@ void CrashReporterShutdown() noexcept {
   g_reserveRegistered.store(false, std::memory_order_release);
   g_overflowLastCount = 0;  // DEF-2：关停复位增量游标（重装配周期首轮不漏计）
   g_overflowLastBytes = 0;
+  g_registryGen.fetch_add(1, std::memory_order_release); // 装配代际 +1：全部
+  // thread_local buffer/名称缓存于属主线程下次触达时凭失配自检丢弃（TLS 失效
+  // 协议；释放侧无法触碰他线程 TLS）
 }
 
 void ZonesEndFramePageFlip() noexcept {

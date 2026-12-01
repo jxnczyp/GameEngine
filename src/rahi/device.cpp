@@ -156,7 +156,10 @@ Result<RhiDevice*> CreateDevice(const DeviceDesc& desc) {
   const QueueFamilyMap queueMap = backend->QueueMap();
 
   // ---- 6. RhiDevice 本体（Tag=RAHI，R-ARB-6；本叶唯一分配点）
-  void* deviceMem = core::MemAlloc(sizeof(RhiDevice), alignof(RhiDevice), MemTag::RAHI);
+  // 对齐取 MemAlloc 契约下限 16（memory §3 kMinAlign=16：align 参数须 2 的幂且
+  // 16..65536——alignof(RhiDevice)=8 曾触发 KASSERT，rahi 联测暴露）
+  constexpr u32 kDeviceAlign = (alignof(RhiDevice) < 16) ? 16 : alignof(RhiDevice);
+  void* deviceMem = core::MemAlloc(sizeof(RhiDevice), kDeviceAlign, MemTag::RAHI);
   if (deviceMem == nullptr) {
     backend->Shutdown();
     Backend_Release(backend);

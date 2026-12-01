@@ -93,6 +93,12 @@ public:
   }
 
   // ---- 命令面（全 no-op；CB 记账槽独立 id 空间）-------------------------------
+  // 叶内口径登记（rahi 联测暴露）：rahi_backend.h v1 冻结接口无 CmdRelease——
+  // 后端记账槽仅 Submit 注销（Submit 内 cbUsed_ 注销保留），TransferFace_Abort
+  // 等弃用路径无法归还得后端记账槽（真 vk 后端经其内部池自管不受影响）。取
+  // 「首空槽优先 + 全占轮转覆盖兜底」：正常 Submit 往返保持首槽原位复用语义；
+  // Abort 密集流（帧循环哨兵用例实测）全占时覆盖最旧槽——no-op 镜像语义下 id
+  // 仅诊断记账，覆盖安全；旧「耗尽 KASSERT」对合法 Abort 流不可达修复。
   [[nodiscard]] BackendCmdBufferRef CmdAcquire(u32 frameSlot, QueueType queue) override {
     (void)frameSlot;
     (void)queue;
@@ -102,8 +108,9 @@ public:
         return BackendCmdBufferRef{i + 1ull};
       }
     }
-    KASSERT(false, "Null CB 记账槽耗尽");
-    return BackendCmdBufferRef{};
+    const u32 idx = cbCursor_++ % kHandleSlots; // 全占兜底：轮转覆盖最旧槽
+    cbUsed_[idx] = true;
+    return BackendCmdBufferRef{idx + 1ull};
   }
   void CmdBegin(BackendCmdBufferRef) override {}
   void CmdEnd(BackendCmdBufferRef) override {}
@@ -249,6 +256,7 @@ private:
   std::array<bool, kFenceSlots> fenceUsed_{};
   std::array<bool, kHandleSlots> semUsed_{};
   std::array<bool, kHandleSlots> cbUsed_{};
+  u32 cbCursor_ = 0; // CB 记账轮转游标（CmdAcquire 叶内口径，见命令面注记）
   std::array<bool, kHandleSlots> stagingUsed_{};
   static constexpr u64 kDummyStagingBytes = 16ull << 20; // 全覆盖单块 16MB 上限
   unsigned char* dummyStaging_ = nullptr; // Init 期分配 / Shutdown 释放（Tag=RAHI）
@@ -260,7 +268,10 @@ private:
 // 工厂（Backend_Select 消费；Tag=RAHI placement new，MEM-R01 合规）
 // =============================================================================
 IBackend* NullBackend_Create() {
-  void* mem = core::MemAlloc(sizeof(NullBackend), alignof(NullBackend), core::MemTag::RAHI);
+  // 对齐取 MemAlloc 契约下限 16（memory §3 kMinAlign=16：align 参数须 2 的幂且
+  // 16..65536——alignof(NullBackend)=8 曾触发 KASSERT，core-F 期 rahi 联测暴露）
+  constexpr u32 kBackendAlign = (alignof(NullBackend) < 16) ? 16 : alignof(NullBackend);
+  void* mem = core::MemAlloc(sizeof(NullBackend), kBackendAlign, core::MemTag::RAHI);
   if (mem == nullptr) {
     return nullptr; // OOM → Backend_Select NotSupported 路径
   }

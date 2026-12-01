@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-30T16:27:38",
+  "updated_at": "2026-12-01T03:39:09",
   "arbitration": {
     "blocked": {}
   },
@@ -63,15 +63,15 @@
     },
     {
       "id": "core/diag",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "core/jobs",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "core/runtime",
-      "status": "frozen"
+      "status": "tested"
     }
   ],
   "clusters": [
@@ -161,7 +161,7 @@
         "core-C",
         "core-D"
       ],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "core-F",
@@ -176,7 +176,7 @@
         "core-D",
         "core-E"
       ],
-      "phase": "pending"
+      "phase": "tested"
     }
   ]
 }

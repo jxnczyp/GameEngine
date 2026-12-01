@@ -519,7 +519,9 @@ public:
 const VkCtxView* Vk_CtxView() { return &g_state.view; }
 
 IBackend* VkBackend_Create() {
-  void* mem = core::MemAlloc(sizeof(VkBackend), alignof(VkBackend), core::MemTag::RAHI);
+  // 对齐取 MemAlloc 契约下限 16（memory §3 kMinAlign=16；同 null_backend 修正口径）
+  constexpr u32 kBackendAlign = (alignof(VkBackend) < 16) ? 16 : alignof(VkBackend);
+  void* mem = core::MemAlloc(sizeof(VkBackend), kBackendAlign, core::MemTag::RAHI);
   if (mem == nullptr) {
     return nullptr;
   }

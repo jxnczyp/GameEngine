@@ -263,7 +263,12 @@ core::ErrorCode Command_Init(RhiDevice* device, const AssembleContext& ctx) {
     return 0x0001'0001;
   }
   for (u64 i = 0; i < poolCount; ++i) {
-    st->pool[i] = CommandBufferImpl{};
+    // DEF-RAHI-4（rahi 联测暴露）：CommandBufferImpl 为多态接口对象（API-R01
+    // opaque 虚分发面）——MemAlloc 裸内存上多态赋值不写入 vptr（仅构造函数
+    // 写入），池对象虚表指针 = 裸内存残留（新页清零档 = nullptr），Acquire 后
+    // Begin/End 虚分发 SIGSEGV。placement-new 构造 vptr；销毁统一 Teardown
+    // 显式析构（池整块 MemFree，无逐对象 delete）。
+    new (st->pool + i) CommandBufferImpl();
     st->inUse[i] = false;
   }
   LeafState_Set(device, LeafStage::Command, st);
@@ -283,6 +288,10 @@ void Command_Teardown(RhiDevice* device) {
   const u64 poolCount = static_cast<u64>(st->slotCount) * 3 * kMaxCmdBuffersPerSlot;
   for (u64 i = 0; i < poolCount; ++i) {
     KASSERT(!st->inUse[i], "Command_Teardown：CmdBuffer 未回收（悬出池外，§3.3 禁令）");
+  }
+  for (u64 i = 0; i < poolCount; ++i) {
+    st->pool[i].~CommandBufferImpl(); // placement-new 配对显式析构（DEF-RAHI-4：
+                                      // fn 持捕获须释放，后随整块 MemFree）
   }
   core::MemFree(st->inUse);
   core::MemFree(st->pool);
