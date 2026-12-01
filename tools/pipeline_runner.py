@@ -25,6 +25,14 @@ v1.8 单提示词自足（2026-11-30 派发提速）：
   （error_segments/thread_rules/memory_rules）——每份附派发时 sha256 前16位完整性哈希；
 - 派发时实时读盘抽取，文档不在/章节缺失即拒绝派发（缺『对外公开API契约』标题视为文档结构缺陷）；
 - 提示词新增落盘纪律：每产物文件一次性完整 write，禁渐进 Edit。
+
+v1.9 test-writer 单提示词自足（2026-11-30 派发提速）：
+- 与 v1.8 同口径落到 test-writer：派发提示词内联四份**逐字原文**（附 sha256 前16位哈希守卫）——
+  ①本叶详设 §单元测试清单 整节；②本叶详设 §对外公开API契约 整节（比对基准）；③已实现源码全文
+  （公共头+非 header-only 的 .cpp，layout 机读契约推导路径）；④engine_rules.yaml 全局规则小节；
+- 测试落位/编译命令契约注入（tests/{module}/test_{leaf}.cpp、catch_amalgamated、clang++ 命令行），
+  杜绝 test-writer 冷启动自探索（旧口径单叶实测 40 分钟级）；
+- 派发时实时读盘：详设章节缺失或已实现产物缺失即拒绝派发。
 """
 
 import argparse
@@ -165,7 +173,8 @@ def _layout_line(lid, graph):
     if conf.get("header_only"):
         parts.append(f"【header-only】{conf.get('note') or '禁止任何 .cpp/编译单元'}")
     else:
-        parts.append(f"实现落位：{conf.get('impl_dir') or f'src/{module}'}/（.cpp）")
+        impl_dir = (conf.get("impl_dir") or f"src/{module}").replace("{module}", module)
+        parts.append(f"实现落位：{impl_dir}/（.cpp）")
     return "\n".join(parts)
 
 
@@ -175,6 +184,12 @@ def _doc_text(rel_path):
     if not os.path.exists(full):
         sys.exit(f"[错误] 设计文档不存在：{rel_path}——禁止派发（先补文档）")
     return open(full, encoding="utf-8").read()
+
+
+def _pitfalls_digest():
+    """v1.10：已知陷阱清单（rules/known_pitfalls.md）全文逐字注入，返修类别前置消解。"""
+    text = _doc_text("rules/known_pitfalls.md")
+    return text, _sha16(text)
 
 
 def _sha16(text):
@@ -409,12 +424,13 @@ def _implementer_leaf_prompt(lid, cluster, graph):
             f"----- 上游契约摘录（逐字 · sha256:{h} · {ud['design_doc']} §对外公开API契约 · 唯一对齐依据：{d}）-----\n{sec}"
         )
 
-    # ③ 全局规则小节（逐字）
+    # ③ 全局规则小节（逐字）+ v1.10 已知陷阱清单（逐字）
     rules_digest, rules_hash = _yaml_top_sections(
         "rules/engine_rules.yaml", ["error_segments", "thread_rules", "memory_rules"])
+    pitfalls, pitfalls_hash = _pitfalls_digest()
 
     head = (
-        f"【派发：module-implementer 逐叶并行 · {lid}（簇 {cluster['id']}，v1.8 单提示词自足口径）】\n"
+        f"【派发：module-implementer 逐叶并行 · {lid}（簇 {cluster['id']}，v1.8 单提示词自足口径+v1.10 已知陷阱注入）】\n"
         f"唯一真值：{lf['design_doc']}（本叶冻结详设）。下方内联副本为派发时逐字原文+哈希校验，"
         f"如怀疑与磁盘文件漂移，以磁盘文件为准并回报主会话，禁止按猜测的旧版编码。\n"
         f"上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），"
@@ -430,24 +446,111 @@ def _implementer_leaf_prompt(lid, cluster, graph):
         f"===== 本叶冻结详设（逐字全文 · sha256:{own_hash} · {lf['design_doc']}）=====\n{own_text.strip()}"
     ] + up_blocks + [
         f"===== 全局规则摘录（逐字 · sha256:{rules_hash} · rules/engine_rules.yaml "
-        f"error_segments/thread_rules/memory_rules；完整规则仍以该文件与 docs/03_constitution.md 为准）=====\n{rules_digest}"
+        f"error_segments/thread_rules/memory_rules；完整规则仍以该文件与 docs/03_constitution.md 为准）=====\n{rules_digest}",
+        f"===== 已知陷阱清单（逐字 · sha256:{pitfalls_hash} · rules/known_pitfalls.md；"
+        f"历史返修类别前置消解，编码前通读，命中即按正确做法写）=====\n{pitfalls.strip()}"
     ]
     return head + "\n".join(blocks) + "\n"
 
 
+def _impl_files(lid, graph):
+    """layout 机读契约 → 该叶已落盘产物文件相对路径列表（公共头 + 实现文件）。
+
+    实现落位兼容两种既有形态：单文件 src/{module}/{leaf}.cpp，或子目录
+    src/{module}/{leaf}/（目录内全部 .cpp/.hpp 逐个内联，如 core/jobs/）。
+    公共头或实现产物均缺失时拒绝派发（testing 相位代码必须已落盘）。
+    """
+    layout = graph.get("layout") or {}
+    conf = dict(layout.get("default") or {})
+    conf.update((layout.get("overrides") or {}).get(lid.split("/")[0], {}) or {})
+    module, short = lid.split("/")[0], lid.split("/")[-1]
+    ext = conf.get("public_header_ext") or "hpp"
+    hdr = f"include/{module}/{short}.{ext}"
+    if not os.path.exists(os.path.join(ROOT, hdr)):
+        sys.exit(f"[错误] 公共头缺失：{hdr}——testing 相位禁止派发 test-writer（先完成实现与编译验证）")
+    paths = [hdr]
+    if not conf.get("header_only"):
+        impl_dir = (conf.get("impl_dir") or f"src/{module}").replace("{module}", module)
+        single = f"{impl_dir}/{short}.cpp"
+        subdir = os.path.join(ROOT, impl_dir, short)
+        if os.path.exists(os.path.join(ROOT, single)):
+            paths.append(single)
+        elif os.path.isdir(subdir):
+            paths += [f"{impl_dir}/{short}/{n}" for n in sorted(os.listdir(subdir))
+                      if n.endswith((".cpp", ".hpp"))]
+        else:
+            sys.exit(f"[错误] 实现产物缺失：{single} 或 {impl_dir}/{short}/——testing 相位禁止派发 test-writer（先完成实现与编译验证）")
+    return paths
+
+
 def _test_writer_prompt(lid, graph):
-    lf = {x["id"]: x for x in graph["leaves"]}[lid]
-    return (
-        f"【派发：test-writer 叶 {lid}】\n"
-        f"唯一真值：{lf['design_doc']} §单元测试清单 + 已实现代码。\n"
-        f"产出：仅创建该叶独立测试文件（Catch2，覆盖正常/边界/异常/并发 case），不碰任何共享测试设施、"
-        f"不改源码/设计文档/CMakeLists。\n"
+    """v1.9（2026-11-30 派发提速）：单提示词自足——test-writer 零探索即写测试。
+
+    内联逐字原文（不经 LLM 改写，每份附派发时 sha256 前16位完整性哈希）：
+      ①本叶详设 §单元测试清单 整节；②本叶详设 §对外公开API契约 整节（比对基准）；
+      ③已实现源码全文（公共头 + 非 header-only 的 .cpp）；
+      ④engine_rules.yaml 全局规则小节（error_segments/thread_rules/memory_rules）。
+    派发时实时读盘抽取；详设章节缺失或已实现产物缺失即拒绝派发（testing 相位代码必须已落盘）。
+    """
+    leaves = {lf["id"]: lf for lf in graph["leaves"]}
+    lf = leaves[lid]
+    module, short = lid.split("/")[0], lid.split("/")[-1]
+
+    # ① §单元测试清单（逐字+哈希守卫）
+    tests_sec, tests_hash = _markdown_section(lf["design_doc"], ("单元测试", "清单"))
+    # ② §对外公开API契约（测试比对基准，逐字+哈希守卫）
+    api_sec, api_hash = _markdown_section(lf["design_doc"], ("对外公开", "契约"))
+
+    # ③ 已实现源码全文（逐字+哈希；_impl_files 缺失即拒绝派发）
+    src_blocks = []
+    for rel in _impl_files(lid, graph):
+        text = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+        src_blocks.append(
+            f"----- 已实现源码（逐字 · sha256:{_sha16(text)} · {rel} · 被测对象，只读禁改）-----\n{text.strip()}"
+        )
+
+    # ④ 全局规则小节（逐字）+ v1.10 已知陷阱清单（逐字）
+    rules_digest, rules_hash = _yaml_top_sections(
+        "rules/engine_rules.yaml", ["error_segments", "thread_rules", "memory_rules"])
+    pitfalls, pitfalls_hash = _pitfalls_digest()
+
+    head = (
+        f"【派发：test-writer 逐叶并行 · {lid}（v1.9 单提示词自足口径+v1.10 已知陷阱/压力分档注入）】\n"
+        f"唯一真值：{lf['design_doc']} §单元测试清单 + 已实现源码。下方内联副本为派发时逐字原文+哈希校验，"
+        f"如怀疑与磁盘文件漂移，以磁盘文件为准并回报主会话，禁止按猜测写测试。\n"
+        f"测试落位契约（禁自创）：tests/{module}/test_{short}.cpp（该叶独立测试文件）；"
+        f"被测头 include 一律写 \"{module}/{short}.hpp\" 形式（-Iinclude 从项目根起算）；"
+        f"Catch2 v3 amalgamated 位于 tests/third_party/（自带 main，禁 CATCH_CONFIG_MAIN）；"
+        f"禁改 catch amalgamated/共享测试设施/任何源码/设计文档/CMakeLists。\n"
+        f"编译预期（主会话执行，须写进测试文件头注释）：\n"
+        f"  clang++ -std=c++20 -Iinclude -Itests/third_party tests/third_party/catch_amalgamated.cpp "
+        f"tests/{module}/test_{short}.cpp -o test_{short}\n"
         f"时间限制（强制）：所有用例必须在限定时间内完成——多线程/轮询循环一律带 steady_clock 截止时间"
         f"（超时置失败标志后退出），禁止无限阻塞等待；执行一律经 tools/run_test.sh（整进程 TIMEOUT "
         f"默认 60s；--per-case 逐用例隔离限时，PER_CASE_TIMEOUT 默认 30s/用例），卡死报 TIMEOUT 即失败。\n"
+        f"压力分档（强制，v1.10）：压力/压测类用例加 [stress] 标签，迭代规模做成文件内常量 STRESS_SCALE"
+        f"（调试档默认千级，并发缺陷千次级迭代即可复现），并支持 -DSTRESS_FULL 切全量档；"
+        f"主会话快闸门跑调试档，终局全闸门 -DSTRESS_FULL 跑全量。\n"
+        f"主会话闸门命令（写进测试文件头注释）：\n"
+        f"  python3 tools/gate.py fast {lid}   # 快闸门：DEBUG 单态（返修循环）\n"
+        f"  python3 tools/gate.py full {lid}   # 全闸门：DEBUG+RELEASE+trap 三态并行（收官）\n"
+        f"落盘纪律：测试文件**一次性完整 write 落盘**（每文件恰好一次写入，禁止渐进 Edit/多次补写），"
+        f"落盘后自查行数与完整性再返回。\n"
         f"{_layout_line(lid, graph)}\n"
-        f"比对实现行为与设计契约，不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。"
+        f"预估 {lf['est_lines']} 行" + ("【拆分豁免叶】" if lf["exempt"] else "") + "\n"
+        f"比对实现行为与设计契约：不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。\n"
     )
+
+    blocks = [
+        f"===== 本叶详设 §单元测试清单（逐字 · sha256:{tests_hash} · {lf['design_doc']} §8）=====\n{tests_sec}",
+        f"===== 本叶详设 §对外公开API契约（比对基准 · 逐字 · sha256:{api_hash} · {lf['design_doc']} §2）=====\n{api_sec}",
+    ] + src_blocks + [
+        f"===== 全局规则摘录（逐字 · sha256:{rules_hash} · rules/engine_rules.yaml "
+        f"error_segments/thread_rules/memory_rules；完整规则仍以该文件与 docs/03_constitution.md 为准）=====\n{rules_digest}",
+        f"===== 已知陷阱清单（逐字 · sha256:{pitfalls_hash} · rules/known_pitfalls.md；"
+        f"测试侧陷阱（10~14 条）编码前通读，命中即按正确做法写）=====\n{pitfalls.strip()}"
+    ]
+    return head + "\n".join(blocks) + "\n"
 
 
 def _print_prompt_head(p, head_lines=12):
@@ -487,7 +590,8 @@ def cmd_next(args):
             prompts = {lid: _test_writer_prompt(lid, graph) for lid in c["leaves"]}
             actions.append({"cluster": cid, "phase": phase, "action": "dispatch_test_writers_parallel",
                             "prompts": prompts,
-                            "note": f"按叶并行派发 test-writer ×{len(prompts)}；全部返回后主会话跑测试，通过置 tested"})
+                            "note": f"按叶并行派发 test-writer ×{len(prompts)}（v1.9 单提示词自足，零探索即写测试）；"
+                                    f"全部返回后主会话跑测试，通过置 tested"})
         elif phase == "tested":
             actions.append({"cluster": cid, "phase": phase, "action": "done",
                             "note": "下游簇已解锁；integration-checker 批次审计时点由 orchestrator 口径决定"})

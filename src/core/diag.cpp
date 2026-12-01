@@ -108,6 +108,8 @@ std::atomic<u32> g_threadIndexNext{0};
 std::atomic<u64> g_flipEpoch{1};
 std::atomic<u64> g_readerDepth{0};  // 快照读侧深度（页裁剪护栏）
 std::atomic<bool> g_zonesAlive{false};
+u64 g_overflowLastCount = 0;  // DiagPollOverflowStats 增量游标（关停复位，DEF-2）
+u64 g_overflowLastBytes = 0;
 std::atomic<bool> g_reserveRegistered{false};
 std::atomic<bool> g_installed{false};
 std::atomic<bool> g_inCrashHandler{false};
@@ -566,6 +568,7 @@ u32 GatherPagesChrono(ZoneBuffer& buf, ZonePage** out, u32 cap) noexcept {
 // ---- §2.1 CPU 打点（v1-frozen）------------------------------------------------
 
 void BeginZone(std::string_view name) noexcept {
+  g_zonesAlive.store(true, std::memory_order_release); // 惰性使能：首次打点置活（DEF-1）
   ZoneBuffer* buf = EnsureBuffer();
   if (buf == nullptr || buf->disabled) {
     return;  // 诊断降级：Zone 变 no-op（详设 §5）
@@ -601,6 +604,7 @@ void EndZone() noexcept {
 }
 
 void ZoneCounter(std::string_view name, u64 delta) noexcept {
+  g_zonesAlive.store(true, std::memory_order_release); // 惰性使能：首次打点置活（DEF-1）
   ZoneBuffer* buf = EnsureBuffer();
   if (buf == nullptr || buf->disabled) {
     return;
@@ -768,6 +772,8 @@ void CrashReporterShutdown() noexcept {
   g_readerDepth.store(0, std::memory_order_relaxed);
   g_threadIndexNext.store(0, std::memory_order_relaxed);
   g_reserveRegistered.store(false, std::memory_order_release);
+  g_overflowLastCount = 0;  // DEF-2：关停复位增量游标（重装配周期首轮不漏计）
+  g_overflowLastBytes = 0;
 }
 
 void ZonesEndFramePageFlip() noexcept {
@@ -780,13 +786,11 @@ void DiagPollOverflowStats() noexcept {
   // [Game]（详设 §4 异步段）；memory::QueryArenaOverflowStats 累计值 → 增量并入
   // ZoneCounter 流（供性能面板，消费方在下游模块，经 ReadZones 只读面输出）。
   // 注：GeneralHeapInit 重置统计后 runtime 编排在 Init 后调用本原语即口径一致。
-  static u64 lastCount = 0;
-  static u64 lastBytes = 0;
   const ArenaOverflowStats stats = QueryArenaOverflowStats();
-  ZoneCounter("Memory/ArenaOverflowCount", stats.overflowAllocCount - lastCount);
-  ZoneCounter("Memory/ArenaOverflowBytes", stats.overflowTotalBytes - lastBytes);
-  lastCount = stats.overflowAllocCount;
-  lastBytes = stats.overflowTotalBytes;
+  ZoneCounter("Memory/ArenaOverflowCount", stats.overflowAllocCount - g_overflowLastCount);
+  ZoneCounter("Memory/ArenaOverflowBytes", stats.overflowTotalBytes - g_overflowLastBytes);
+  g_overflowLastCount = stats.overflowAllocCount;
+  g_overflowLastBytes = stats.overflowTotalBytes;
 }
 
 } // namespace engine::core
