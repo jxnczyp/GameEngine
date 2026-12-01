@@ -36,6 +36,17 @@ target_link_libraries(kengine_core
     Threads::Threads   # std::thread/atomic 运行时支持
 )
 
+# ---- ecs：静态库（src/ecs/*.cpp 递归收集；公共头 include/ecs + 契约头 src/ecs）----
+file(GLOB_RECURSE KENGINE_ECS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ecs/*.cpp)
+add_library(kengine_ecs STATIC ${KENGINE_ECS_SOURCES})
+target_include_directories(kengine_ecs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(kengine_ecs PUBLIC cxx_std_20)
+target_link_libraries(kengine_ecs
+  PUBLIC
+    kengine_core       # ECS → Core（dag_edges 合法边；分配器/Result/日志/容器/FrameTime）
+    Threads::Threads
+)
+
 # ---- 测试（每个 test_*.cpp 一个可执行目标，Catch2 amalgamated 公共对象库）----
 enable_testing()
 add_subdirectory(tests)
