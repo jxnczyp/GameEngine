@@ -12,5 +12,7 @@ build/
 # IDE / 编辑器
 .idea/
 .vscode/
+__pycache__/
 *.swp
 .DS_Store
+*.pyc
