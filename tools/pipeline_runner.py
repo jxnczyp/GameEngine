@@ -33,6 +33,18 @@ v1.9 test-writer 单提示词自足（2026-11-30 派发提速）：
 - 测试落位/编译命令契约注入（tests/{module}/test_{leaf}.cpp、catch_amalgamated、clang++ 命令行），
   杜绝 test-writer 冷启动自探索（旧口径单叶实测 40 分钟级）；
 - 派发时实时读盘：详设章节缺失或已实现产物缺失即拒绝派发。
+
+v1.11 规则全量自足（2026-12-01 派发提速，消除 implementer/test-writer 自行搜文档）：
+- 根因：v1.8/v1.9 只内联 engine_rules.yaml 三个小节，且提示词写"完整规则仍以该文件与
+  docs/03_constitution.md 为准"——等于引导子 agent 自行 Read/Grep 全文（实测仍大量搜文档）。
+- 修法：编码相关小节全量内联（symbol_bans/api_rules/mem_tag_enum/gpu_rules/ecs_rules/
+  asset_rules/perf_budgets + 原有 error_segments/thread_rules/memory_rules），
+  并新增 docs/03_constitution.md 全文内联（逐字+sha256 前16位哈希守卫）；
+- 提示词措辞改为零再读纪律：已内联编码所需全部规则，禁止再 Read/Grep 这些文档；
+  implementer 唯一允许的磁盘读取=上游公共头文件（核对 include 路径/签名，可选）；
+  test-writer 已实现源码已内联，原则上零读盘。
+- 不内联的小节（meta/dag_edges/build_*/banned_edges/authorization_lists/arb_*/exemptions/
+  arbitration_*/module_work_orders/abi_pending_freeze）为构建/路由/仲裁元数据，与叶编码无关。
 """
 
 import argparse
@@ -424,15 +436,22 @@ def _implementer_leaf_prompt(lid, cluster, graph):
             f"----- 上游契约摘录（逐字 · sha256:{h} · {ud['design_doc']} §对外公开API契约 · 唯一对齐依据：{d}）-----\n{sec}"
         )
 
-    # ③ 全局规则小节（逐字）+ v1.10 已知陷阱清单（逐字）
+    # ③ 全局规则编码相关小节全量（逐字）+ 宪法全文（逐字）+ v1.10 已知陷阱清单（逐字）
     rules_digest, rules_hash = _yaml_top_sections(
-        "rules/engine_rules.yaml", ["error_segments", "thread_rules", "memory_rules"])
+        "rules/engine_rules.yaml",
+        ["error_segments", "symbol_bans", "api_rules", "mem_tag_enum", "memory_rules",
+         "thread_rules", "gpu_rules", "ecs_rules", "asset_rules", "perf_budgets"])
+    const_text = _doc_text("docs/03_constitution.md")
+    const_hash = _sha16(const_text)
     pitfalls, pitfalls_hash = _pitfalls_digest()
 
     head = (
-        f"【派发：module-implementer 逐叶并行 · {lid}（簇 {cluster['id']}，v1.8 单提示词自足口径+v1.10 已知陷阱注入）】\n"
+        f"【派发：module-implementer 逐叶并行 · {lid}（簇 {cluster['id']}，v1.8 单提示词自足+v1.10 陷阱注入+v1.11 规则全量自足）】\n"
         f"唯一真值：{lf['design_doc']}（本叶冻结详设）。下方内联副本为派发时逐字原文+哈希校验，"
         f"如怀疑与磁盘文件漂移，以磁盘文件为准并回报主会话，禁止按猜测的旧版编码。\n"
+        f"零再读纪律（v1.11，强制）：下方已内联编码所需的**全部**规则原文（本叶详设/上游契约/"
+        f"engine_rules 编码相关小节/宪法/已知陷阱清单），禁止再 Read/Grep 这些文档。"
+        f"唯一允许的磁盘读取：上游公共头文件（src/ 下 .hpp，仅核对 include 路径与签名，可选）。\n"
         f"上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），"
         f"禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。\n"
         f"产出：仅按详设契约实现，禁新增对外接口。\n"
@@ -445,8 +464,10 @@ def _implementer_leaf_prompt(lid, cluster, graph):
     blocks = [
         f"===== 本叶冻结详设（逐字全文 · sha256:{own_hash} · {lf['design_doc']}）=====\n{own_text.strip()}"
     ] + up_blocks + [
-        f"===== 全局规则摘录（逐字 · sha256:{rules_hash} · rules/engine_rules.yaml "
-        f"error_segments/thread_rules/memory_rules；完整规则仍以该文件与 docs/03_constitution.md 为准）=====\n{rules_digest}",
+        f"===== 全局规则摘录（逐字 · sha256:{rules_hash} · rules/engine_rules.yaml 编码相关小节全量："
+        f"error_segments/symbol_bans/api_rules/mem_tag_enum/memory_rules/thread_rules/gpu_rules/"
+        f"ecs_rules/asset_rules/perf_budgets；其余小节为构建/路由/仲裁元数据，与本叶编码无关，禁止再读）=====\n{rules_digest}",
+        f"===== 架构宪法全文（逐字 · sha256:{const_hash} · docs/03_constitution.md）=====\n{const_text.strip()}",
         f"===== 已知陷阱清单（逐字 · sha256:{pitfalls_hash} · rules/known_pitfalls.md；"
         f"历史返修类别前置消解，编码前通读，命中即按正确做法写）=====\n{pitfalls.strip()}"
     ]
@@ -509,15 +530,21 @@ def _test_writer_prompt(lid, graph):
             f"----- 已实现源码（逐字 · sha256:{_sha16(text)} · {rel} · 被测对象，只读禁改）-----\n{text.strip()}"
         )
 
-    # ④ 全局规则小节（逐字）+ v1.10 已知陷阱清单（逐字）
+    # ④ 全局规则编码相关小节全量（逐字）+ 宪法全文（逐字）+ v1.10 已知陷阱清单（逐字）
     rules_digest, rules_hash = _yaml_top_sections(
-        "rules/engine_rules.yaml", ["error_segments", "thread_rules", "memory_rules"])
+        "rules/engine_rules.yaml",
+        ["error_segments", "symbol_bans", "api_rules", "mem_tag_enum", "memory_rules",
+         "thread_rules", "gpu_rules", "ecs_rules", "asset_rules", "perf_budgets"])
+    const_text = _doc_text("docs/03_constitution.md")
+    const_hash = _sha16(const_text)
     pitfalls, pitfalls_hash = _pitfalls_digest()
 
     head = (
-        f"【派发：test-writer 逐叶并行 · {lid}（v1.9 单提示词自足口径+v1.10 已知陷阱/压力分档注入）】\n"
+        f"【派发：test-writer 逐叶并行 · {lid}（v1.9 单提示词自足+v1.10 陷阱/压力分档+v1.11 规则全量自足）】\n"
         f"唯一真值：{lf['design_doc']} §单元测试清单 + 已实现源码。下方内联副本为派发时逐字原文+哈希校验，"
         f"如怀疑与磁盘文件漂移，以磁盘文件为准并回报主会话，禁止按猜测写测试。\n"
+        f"零再读纪律（v1.11，强制）：下方已内联写测试所需的**全部**原文（测试清单/API 契约/被测源码全文/"
+        f"engine_rules 编码相关小节/宪法/已知陷阱清单），禁止再 Read/Grep 这些文档，原则上零读盘编码。\n"
         f"测试落位契约（禁自创）：tests/{module}/test_{short}.cpp（该叶独立测试文件）；"
         f"被测头 include 一律写 \"{module}/{short}.hpp\" 形式（-Iinclude 从项目根起算）；"
         f"Catch2 v3 amalgamated 位于 tests/third_party/（自带 main，禁 CATCH_CONFIG_MAIN）；"
@@ -545,8 +572,10 @@ def _test_writer_prompt(lid, graph):
         f"===== 本叶详设 §单元测试清单（逐字 · sha256:{tests_hash} · {lf['design_doc']} §8）=====\n{tests_sec}",
         f"===== 本叶详设 §对外公开API契约（比对基准 · 逐字 · sha256:{api_hash} · {lf['design_doc']} §2）=====\n{api_sec}",
     ] + src_blocks + [
-        f"===== 全局规则摘录（逐字 · sha256:{rules_hash} · rules/engine_rules.yaml "
-        f"error_segments/thread_rules/memory_rules；完整规则仍以该文件与 docs/03_constitution.md 为准）=====\n{rules_digest}",
+        f"===== 全局规则摘录（逐字 · sha256:{rules_hash} · rules/engine_rules.yaml 编码相关小节全量："
+        f"error_segments/symbol_bans/api_rules/mem_tag_enum/memory_rules/thread_rules/gpu_rules/"
+        f"ecs_rules/asset_rules/perf_budgets；其余小节为构建/路由/仲裁元数据，与本叶测试无关，禁止再读）=====\n{rules_digest}",
+        f"===== 架构宪法全文（逐字 · sha256:{const_hash} · docs/03_constitution.md）=====\n{const_text.strip()}",
         f"===== 已知陷阱清单（逐字 · sha256:{pitfalls_hash} · rules/known_pitfalls.md；"
         f"测试侧陷阱（10~14 条）编码前通读，命中即按正确做法写）=====\n{pitfalls.strip()}"
     ]
