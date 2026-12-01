@@ -17,6 +17,8 @@
 
 #include "ecs_public_types.h"
 
+#include "rwset_validator.hpp" // ValidationReport / ValidateStartup（ECS-9→ECS-8 单向消费）
+
 #include "core/base_types.hpp"
 #include "core/containers.hpp"
 #include "core/runtime.hpp" // FrameTime
@@ -26,11 +28,24 @@ namespace engine::ecs {
 class World;
 class QueryRegistry;
 
+// 权威声明副本自有存储（W2 口径：注册链持有 SystemDecl 权威副本——span 内容
+// 深拷贝入注册链，调用方缓冲注册期后即失效安全）
+inline constexpr u32 kMaxSystemDeclIds = 64;
+inline constexpr u32 kMaxSingletonDeclIds = 16;
+
 struct SystemEntry {
-    SystemDesc desc;  // 权威声明副本宿主（W2 口径：注册链持有 SystemDecl 权威副本）
+    SystemDesc desc;  // decl 内 span 重定向至下方自有存储（权威声明源宿主）
     SystemId id;
     u32 serialGroup = 0;
     u32 registerIndex = 0;
+    u32 readCount = 0;
+    u32 writeCount = 0;
+    u32 singletonReadCount = 0;
+    u32 singletonWriteCount = 0;
+    ComponentId read[kMaxSystemDeclIds];
+    ComponentId write[kMaxSystemDeclIds];
+    WorldSingletonId singletonRead[kMaxSingletonDeclIds];
+    WorldSingletonId singletonWrite[kMaxSingletonDeclIds];
 };
 
 class Scheduler {
@@ -52,6 +67,7 @@ public:
     [[nodiscard]] u32 Count() const noexcept { return count_; }
     [[nodiscard]] const SystemEntry* Entries() const noexcept { return entries_; }
 
+    Scheduler() noexcept = default;
     Scheduler(const Scheduler&) = delete;
     Scheduler& operator=(const Scheduler&) = delete;
 

@@ -71,6 +71,7 @@ public:
     [[nodiscard]] const std::atomic<u64>& QueryTimeNsRef() const noexcept { return queryTimeNs_; }
     [[nodiscard]] u32 Count() const noexcept { return count_; }
 
+    QueryRegistry() noexcept = default;
     QueryRegistry(const QueryRegistry&) = delete;
     QueryRegistry& operator=(const QueryRegistry&) = delete;
 

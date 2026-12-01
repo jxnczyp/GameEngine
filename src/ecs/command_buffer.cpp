@@ -150,6 +150,9 @@ core::Result<void> ApplyOne(CommandBufferState& state, const CommandRecord& cmd)
     const CommandWorldContext& world = *state.context;
     switch (cmd.kind) {
     case CommandRecord::Kind::Create:
+        if (world.directory.IsAlive(cmd.entity)) {
+            return core::MakeOk(); // 重试幂等：已激活（失败保留命令重试口径，父 §5）
+        }
         if (!world.directory.CommitReserved(cmd.entity)) {
             return core::MakeErr<void>(kErrorEcsInvalidState, "占位实体激活失败");
         }
@@ -321,7 +324,10 @@ void CmdBufferResetFrameCounter(CommandBufferState& state) noexcept { state.stru
 
 bool CmdBufferIsPending(const CommandBufferState& state, Entity entity) noexcept {
     for (u64 i = 0; i < state.cmds.Size(); ++i) {
-        if (state.cmds[i].kind == CommandRecord::Kind::Create && state.cmds[i].entity == entity) {
+        // const 只读下标：core::Vector 无 const operator[]（containers.hpp v1.1
+        // 冻结面）——const_cast 仅消解 const 性，值语义不变（[Any] 只读路径）
+        const CommandRecord& cmd = const_cast<core::Vector<CommandRecord>&>(state.cmds)[i];
+        if (cmd.kind == CommandRecord::Kind::Create && cmd.entity == entity) {
             return true; // 占位实体（flush 前 IsAlive=false 口径）
         }
     }
@@ -333,46 +339,60 @@ bool CmdBufferIsPending(const CommandBufferState& state, Entity entity) noexcept
 // =============================================================================
 namespace detail {
 
-CommandBufferState& RequireState(CommandBuffer& buffer, const char* api) {
+CommandBufferState* RequireState(CommandBuffer& buffer, const char* api) noexcept {
     auto* state = static_cast<CommandBufferState*>(CommandBufferAccess::State(buffer));
-    KASSERT(state != nullptr, "{} 经由未装配的 CommandBuffer 调用（World::Commands() 获取）", api);
-    return *state;
+    if (state == nullptr) {
+        KASSERT(false, "{} 经由未装配的 CommandBuffer 调用（经 World::Commands() 获取）", api);
+        core::Log(core::LogLevel::Error, "ecs.cmdbuffer", "{} 于未装配 CommandBuffer——拒绝（空操作）", api);
+    }
+    return state;
 }
 
 void CmdBufferAddImpl(CommandBuffer& buffer, Entity entity, ComponentId component,
                       const void* value, u32 size) {
-    CmdBufferEnqueueAdd(RequireState(buffer, "CommandBuffer::Add"), entity, component, value, size);
+    if (CommandBufferState* state = RequireState(buffer, "CommandBuffer::Add")) {
+        CmdBufferEnqueueAdd(*state, entity, component, value, size);
+    }
 }
 
 Entity CmdBufferCreateImpl(CommandBuffer& buffer) {
-    return CmdBufferEnqueueCreate(RequireState(buffer, "CommandBuffer::CreateEntity"));
+    if (CommandBufferState* state = RequireState(buffer, "CommandBuffer::CreateEntity")) {
+        return CmdBufferEnqueueCreate(*state);
+    }
+    return Entity::Null();
 }
 
 void CmdBufferRemoveImpl(CommandBuffer& buffer, Entity entity, ComponentId component) {
-    CmdBufferEnqueueRemove(RequireState(buffer, "CommandBuffer::Remove"), entity, component);
+    if (CommandBufferState* state = RequireState(buffer, "CommandBuffer::Remove")) {
+        CmdBufferEnqueueRemove(*state, entity, component);
+    }
 }
 
 void CmdBufferDestroyImpl(CommandBuffer& buffer, Entity entity) {
-    CmdBufferEnqueueDestroyRow(RequireState(buffer, "CommandBuffer::Destroy"), entity);
+    if (CommandBufferState* state = RequireState(buffer, "CommandBuffer::Destroy")) {
+        CmdBufferEnqueueDestroyRow(*state, entity);
+    }
 }
 
 void CmdBufferSingletonAddImpl(CommandBuffer& buffer, ComponentId component, const void* value,
                                u32 size) {
-    CmdBufferEnqueueSingletonAdd(RequireState(buffer, "CommandBuffer::SingletonAdd"), component,
-                                 value, size);
+    if (CommandBufferState* state = RequireState(buffer, "CommandBuffer::SingletonAdd")) {
+        CmdBufferEnqueueSingletonAdd(*state, component, value, size);
+    }
 }
 
 void CmdBufferSingletonRemoveImpl(CommandBuffer& buffer, ComponentId component) {
-    CmdBufferEnqueueSingletonRemove(RequireState(buffer, "CommandBuffer::SingletonRemove"),
-                                    component);
+    if (CommandBufferState* state = RequireState(buffer, "CommandBuffer::SingletonRemove")) {
+        CmdBufferEnqueueSingletonRemove(*state, component);
+    }
 }
 
 core::Result<void> CmdBufferExecuteImpl(CommandBuffer& buffer, World& world) {
-    CommandBufferState& state = RequireState(buffer, "CommandBuffer::Execute");
-    if (state.context == nullptr || WorldAccess::State(world) == nullptr) {
+    CommandBufferState* state = RequireState(buffer, "CommandBuffer::Execute");
+    if (state == nullptr || state->context == nullptr || WorldAccess::State(world) == nullptr) {
         return core::MakeErr<void>(kErrorEcsInvalidState, "CommandBuffer/World 未装配");
     }
-    return CmdBufferExecute(state);
+    return CmdBufferExecute(*state);
 }
 
 void CommandBufferAccess::AttachState(CommandBuffer& buffer, void* state) noexcept {

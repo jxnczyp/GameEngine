@@ -57,7 +57,7 @@ struct Entity {
 
     [[nodiscard]] bool IsValid() const noexcept { return index != 0xFFFFFFFFu && gen != 0; }
     static constexpr Entity Null() noexcept { return Entity{}; }
-    friend constexpr bool operator==(Entity, Entity) noexcept = default;
+    friend constexpr bool operator==(Entity, Entity) = default;
 };
 static_assert(sizeof(Entity) == 8 && alignof(Entity) == 4 &&
                   std::is_trivially_copyable_v<Entity>,
@@ -70,12 +70,12 @@ using WorldSingletonId = u16;  // 单例注册制语义唯一归属 ECS-3（类�
 struct QueryId {
     u32 value = 0;
     [[nodiscard]] bool IsValid() const noexcept { return value != 0; }
-    friend constexpr bool operator==(QueryId, QueryId) noexcept = default;
+    friend constexpr bool operator==(QueryId, QueryId) = default;
 };
 struct SystemId {
     u32 value = 0;
     [[nodiscard]] bool IsValid() const noexcept { return value != 0; }
-    friend constexpr bool operator==(SystemId, SystemId) noexcept = default;
+    friend constexpr bool operator==(SystemId, SystemId) = default;
 };
 
 // ---- StructureEpoch（结构变更纪元计数器类型；读侧 ECS-6 / 写侧唯一 ECS-7）------
@@ -202,6 +202,14 @@ struct ComponentTraits {
 // =============================================================================
 // detail：契约头内联模板的后端实现前置声明（定义于各叶子 .cpp；非对外契约面）
 // =============================================================================
+// ---- 后端视图唯一权威类型前置声明（外层 engine::ecs 命名空间；2026-11-30 编译
+// 第二轮修正：detail 内禁止重复前向声明同名类——未限定名曾解析出 detail::ChunkView/
+// detail::QueryView 第二条类型轨，与外层 v1-frozen 权威类型不符，全量引用统一
+// 限定为 engine::ecs::ChunkView / QueryView / WorldView）----
+class ChunkView;
+class QueryView;
+class WorldView;
+
 namespace detail {
 
 // ---- 纪元读侧（写侧唯一 = ECS-7 flush；源经 SetEpochSourceImpl 装配注入）--------
@@ -216,26 +224,38 @@ void SetEpochSourceImpl(const std::atomic<StructureEpoch>* src) noexcept;
 // 返回值 nullptr = 列不存在；countOut = 行数（SOA 列连续，stride = 组件 size）。
 [[nodiscard]] void* ChunkFieldImpl(u64 chunkToken, ComponentId component, u64* countOut) noexcept;
 
-struct ChunkViewAccess { // 定义于 query.cpp
-    static ChunkView Make(u64 chunkToken, u32 rowCount, const SystemDecl* observeDecl) noexcept;
+struct ChunkViewAccess { // 方法定义于 query.cpp（ECS-6）
+    // out 参数口径：契约头内联调用点（QueryView::ForEachChunk）对 ChunkView 的使用
+    // 经 out 参数解耦；参数类型一律限定 engine::ecs::ChunkView（唯一权威类型轨）
+    static void Make(u64 chunkToken, u32 rowCount, const SystemDecl* observeDecl,
+                     engine::ecs::ChunkView* out) noexcept;
 };
-struct QueryViewAccess { // 定义于 query.cpp
-    static void SetSnapshot(QueryView& view, u64 snapshotToken, StructureEpoch epoch,
+struct QueryViewAccess { // 方法定义于 query.cpp（ECS-6）
+    static void SetSnapshot(engine::ecs::QueryView& view, u64 snapshotToken, StructureEpoch epoch,
                             const SystemDecl* observeDecl) noexcept;
-    static void SetObserveDecl(QueryView& view, const SystemDecl* observeDecl) noexcept;
+    static void SetObserveDecl(engine::ecs::QueryView& view,
+                               const SystemDecl* observeDecl) noexcept;
 };
 
-// ---- DEBUG 运行期读写观测（ECS-8 ObserveRwsetAccess 转发；定义于 query.cpp）------
+// ---- DEBUG 运行期读写观测（ECS-8 ObserveRwsetAccess 转发；定义于 rwset_validator.
+// cpp——契约头内联调用方（ChunkView::FieldImpl）不产生 ECS-6→ECS-8 include 边）------
 void ObserveRwsetAccessImpl(const SystemDecl& decl, ComponentId component, bool isWrite) noexcept;
 
-// ---- WorldView 后端（定义于 world_facade.cpp，ECS-1 门面）-----------------------
-struct WorldViewAccess; // 定义于 world_facade.cpp
+// ---- WorldView 后端（方法定义于 world_facade.cpp，ECS-1 门面）-------------------
+// 访问器结构本处完整声明（方法定义仍在 world_facade.cpp）——ECS-9 调度执行面
+// 经契约头消费本结构，须见完整类型方可调用 Make/Token（同 detail::WorldAccess/
+// CommandBufferAccess 于公共门面的先例）；WorldView 为前置声明的权威外层类型，
+// 按值返回/引用参数声明点不要求类型完备（定义点位于 world_facade.cpp）。
+struct WorldViewAccess {
+    [[nodiscard]] static WorldView Make(u64 worldToken) noexcept;   // 定义于 world_facade.cpp
+    [[nodiscard]] static u64 Token(const WorldView& view) noexcept; // 定义于 world_facade.cpp
+};
 [[nodiscard]] Entity WorldViewCreateImpl(u64 worldToken);
 void WorldViewAddImpl(u64 worldToken, Entity entity, ComponentId component, const void* value,
                       u32 size);
 void WorldViewRemoveImpl(u64 worldToken, Entity entity, ComponentId component);
 void WorldViewDestroyImpl(u64 worldToken, Entity entity);
-void WorldViewQueryImpl(u64 worldToken, QueryId query, QueryView* out);
+void WorldViewQueryImpl(u64 worldToken, QueryId query, engine::ecs::QueryView* out);
 
 } // namespace detail
 
@@ -267,7 +287,7 @@ private:
         u64 n = 0;
         void* p = detail::ChunkFieldImpl(chunkToken_, id, &n);
         if (p == nullptr) {
-            engine::core::KASSERT(false, "ChunkView::Field 请求未含组件（column key={}）", id);
+            KASSERT(false, "ChunkView::Field 请求未含组件（column key={}）", id);
             return {};
         }
 #ifndef NDEBUG
@@ -292,7 +312,7 @@ class QueryView {
 public:
     [[nodiscard]] u32 ChunkCount() const noexcept {
 #ifndef NDEBUG
-        engine::core::KASSERT(!IsExpired(), "QueryView 过期使用（结构变更 flush 后未重建）");
+        KASSERT(!IsExpired(), "QueryView 过期使用（结构变更 flush 后未重建）");
 #else
         if (IsExpired()) {
             return 0; // RELEASE：空视图口径（ECS-6 §5）
@@ -313,7 +333,9 @@ public:
             if (!detail::QueryViewChunkAtImpl(snapshotToken_, i, &chunkToken, &rowCount)) {
                 break;
             }
-            fn(detail::ChunkViewAccess::Make(chunkToken, rowCount, observeDecl_));
+            ChunkView chunk; // 完整定义见上文；out 参数就地构造（完备性不依赖声明点）
+            detail::ChunkViewAccess::Make(chunkToken, rowCount, observeDecl_, &chunk);
+            fn(chunk);
         }
     }
     // 逐实体便利形式（单组件；闭包 fn(Entity, T&)——RELEASE 内联验证口径 ECS-6 §6）。

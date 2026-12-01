@@ -52,7 +52,9 @@ struct CommandBufferState {
     u8* payload = nullptr; // 命令值字节池（Add 按值拷入）
     u32 payloadCap = 0;
     u32 payloadLen = 0;
-    core::Vector<UndoRecord> undoStack; // undo 日志逆序栈（ECS-5 上报记录持有）
+    // Tag/容量 DMI 必填（core::Vector 无默认构造；与 cmds 同口径 256 初始容量）——
+    // 缺失将隐式删除 CommandBufferState 默认构造（WorldState 聚合成员初始化硬错误）
+    core::Vector<UndoRecord> undoStack{core::MemTag::ECS, 256}; // undo 日志逆序栈（ECS-5 上报记录持有）
     u8* undoPayload = nullptr;          // undo payload 池（快照/批对表）
     u32 undoCap = 0;
     u32 undoLen = 0;

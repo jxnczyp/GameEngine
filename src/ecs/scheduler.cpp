@@ -53,6 +53,11 @@ core::Result<SystemId> Scheduler::Register(const SystemDesc& desc) {
             return core::MakeErr<SystemId>(kErrorEcsDuplicateName, desc.name);
         }
     }
+    if (desc.decl.read.count > kMaxSystemDeclIds || desc.decl.write.count > kMaxSystemDeclIds ||
+        desc.decl.singletonRead.count > kMaxSingletonDeclIds ||
+        desc.decl.singletonWrite.count > kMaxSingletonDeclIds) {
+        return core::MakeErr<SystemId>(kErrorEcsInvalidComponentLayout, "SystemDecl 声明超容量上限");
+    }
     if (GrowIfNeeded().IsErr()) {
         return core::MakeErr<SystemId>(kErrorOutOfMemory, "scheduler 注册表扩容");
     }
@@ -60,6 +65,27 @@ core::Result<SystemId> Scheduler::Register(const SystemDesc& desc) {
     entry.desc = desc;
     entry.id = SystemId{count_ + 1}; // 0 保留无效
     entry.desc.decl.systemId = entry.id; // 权威声明源落位（W2：注册链持有权威副本）
+    // span 内容深拷贝入注册链自有存储（权威副本所有权口径，详设 §3）
+    entry.readCount = static_cast<u32>(desc.decl.read.count);
+    entry.writeCount = static_cast<u32>(desc.decl.write.count);
+    entry.singletonReadCount = static_cast<u32>(desc.decl.singletonRead.count);
+    entry.singletonWriteCount = static_cast<u32>(desc.decl.singletonWrite.count);
+    for (u32 i = 0; i < entry.readCount; ++i) {
+        entry.read[i] = desc.decl.read.data[i];
+    }
+    for (u32 i = 0; i < entry.writeCount; ++i) {
+        entry.write[i] = desc.decl.write.data[i];
+    }
+    for (u32 i = 0; i < entry.singletonReadCount; ++i) {
+        entry.singletonRead[i] = desc.decl.singletonRead.data[i];
+    }
+    for (u32 i = 0; i < entry.singletonWriteCount; ++i) {
+        entry.singletonWrite[i] = desc.decl.singletonWrite.data[i];
+    }
+    entry.desc.decl.read = Span<const ComponentId>{entry.read, entry.readCount};
+    entry.desc.decl.write = Span<const ComponentId>{entry.write, entry.writeCount};
+    entry.desc.decl.singletonRead = Span<const WorldSingletonId>{entry.singletonRead, entry.singletonReadCount};
+    entry.desc.decl.singletonWrite = Span<const WorldSingletonId>{entry.singletonWrite, entry.singletonWriteCount};
     entry.serialGroup = 0;
     entry.registerIndex = count_;
     ++count_;
@@ -84,11 +110,12 @@ core::Result<void> Scheduler::FinalizeValidation() {
     }
     ValidationReport report = ValidateStartup(Span<const SystemDecl>{decls, count_});
     core::MemFree(decls);
-    if (report.IsErr()) { // 0003 启动失败 = App 终止（不静默放行，详设 §5）
-        core::Log(core::LogLevel::Error, "ecs.scheduler", "ECS-8 启动期读写集校验失败（code={:#x}）",
-                  report.verdict.error);
+    if (!report.IsOk()) { // 0003 启动失败 = App 终止（不静默放行，详设 §5）
+                          // （ValidationReport 结论判据 = verdict.IsOk()，经 IsOk() 消费）
+        const core::ErrorCode code = report.verdict.error; // 先取码再释放报告
+        core::Log(core::LogLevel::Error, "ecs.scheduler", "ECS-8 启动期读写集校验失败（code={:#x}）", code);
         ValidatorFreeReport(report);
-        return core::MakeErr<void>(report.verdict.error, "ValidateStartup 失败");
+        return core::MakeErr<void>(code, "ValidateStartup 失败");
     }
     BuildExecutionOrder(report); // 消费 serialGroups + 组内 order 固化执行序（§2.3）
     ValidatorFreeReport(report); // 结论消费完毕，所有权结束（详设 §3）
@@ -178,7 +205,7 @@ void Scheduler::Run(World& world, SystemStage stage, const core::FrameTime& fram
     }
     // DEBUG 随机执行顺序（暴露读写集竞争，E-ARB-3 演进块；帧序 + 阶段播种）
 #ifndef NDEBUG
-    u32* order = stageOrder_[stageIndex];
+    u32* const order = stageOrder_[stageIndex];
     u32 seed = static_cast<u32>(frameTime.frameIndex * 2654435761u) ^ (stageIndex << 16) ^ 0x9E3779B9u;
     for (u32 i = n; i-- > 1;) {
         seed ^= seed << 13;

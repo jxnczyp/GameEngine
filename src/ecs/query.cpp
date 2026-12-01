@@ -61,7 +61,9 @@ Span<const Entity> ChunkEntitiesImpl(u64 chunkToken) noexcept {
         return {};
     }
     auto* chunk = reinterpret_cast<Chunk*>(chunkToken);
-    return ChunkEntities(*chunk);
+    const Span<Entity> entities = ChunkEntities(*chunk);
+    // Span<T> 为聚合（data/count 字段口径）：T* → const T* 无隐式转换，逐字段重建
+    return Span<const Entity>{entities.data, entities.count};
 }
 
 void* ChunkFieldImpl(u64 chunkToken, ComponentId component, u64* countOut) noexcept {
@@ -87,20 +89,20 @@ void* ChunkFieldImpl(u64 chunkToken, ComponentId component, u64* countOut) noexc
     return nullptr; // 未含组件（调用方 DEBUG 断言 + RELEASE 空 span）
 }
 
-void QueryViewAccess::SetObserveDecl(QueryView& view, const SystemDecl* observeDecl) noexcept {
+void QueryViewAccess::SetObserveDecl(engine::ecs::QueryView& view,
+                                     const SystemDecl* observeDecl) noexcept {
     view.observeDecl_ = observeDecl; // ECS-9 观测插桩（DEBUG 生效面在 ChunkView::FieldImpl）
 }
 
-ChunkView ChunkViewAccess::Make(u64 chunkToken, u32 rowCount, const SystemDecl* observeDecl) noexcept {
-    ChunkView view;
-    view.chunkToken_ = chunkToken;
-    view.rowCount_ = rowCount;
-    view.observeDecl_ = observeDecl;
-    return view;
+void ChunkViewAccess::Make(u64 chunkToken, u32 rowCount, const SystemDecl* observeDecl,
+                           engine::ecs::ChunkView* out) noexcept {
+    out->chunkToken_ = chunkToken;
+    out->rowCount_ = rowCount;
+    out->observeDecl_ = observeDecl;
 }
 
-void QueryViewAccess::SetSnapshot(QueryView& view, u64 snapshotToken, StructureEpoch epoch,
-                                  const SystemDecl* observeDecl) noexcept {
+void QueryViewAccess::SetSnapshot(engine::ecs::QueryView& view, u64 snapshotToken,
+                                  StructureEpoch epoch, const SystemDecl* observeDecl) noexcept {
     view.snapshotToken_ = snapshotToken;
     view.epoch_ = epoch;
     view.observeDecl_ = observeDecl;
@@ -208,7 +210,9 @@ QueryView QueryRegistry::Query(QueryId query) const noexcept {
     entry.snapshotCount = 0;
     table_->Match(withMask, withoutMask, [&](const Archetype& arch) {
         for (u64 c = 0; c < arch.chunks.Size(); ++c) {
-            Chunk* chunk = arch.chunks[c];
+            // const 只读下标：core::Vector 无 const operator[]（containers.hpp v1.1
+            // 冻结面）——const_cast 仅消解 const 性，值语义不变（[Any] 只读路径）
+            Chunk* chunk = const_cast<core::Vector<Chunk*>&>(arch.chunks)[c];
             if (chunk->usedRows > 0) { // 空 chunk 不进视图（迭代零成本）
                 entry.snapshot[entry.snapshotCount++] = chunk;
             }

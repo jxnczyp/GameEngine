@@ -17,22 +17,26 @@
 namespace engine::ecs {
 
 namespace {
-// ---- 组件 ID 统一映射：单例 ID 偏移至 32 位非冲突域（u16 空间 ×2 分段）----------
+// ---- 组件 ID 统一映射：单例与普通组件同池注册（F3-1 候选 A 口径）——WorldSingletonId
+// 与 ComponentId 同为 FNV-1a16 分配的 u16 值，键域同构，无需偏移 ------------------
 [[nodiscard]] inline u32 ComponentKey(ComponentId id) noexcept { return id; }
-[[nodiscard]] inline u32 SingletonKey(WorldSingletonId id) noexcept {
-    return 0x10000u + id; // F3-1 候选 A 口径（单例与普通组件同池注册，校验域分段）
-}
+[[nodiscard]] inline u32 SingletonKey(WorldSingletonId id) noexcept { return id; }
 
-// ---- 声明 ID 集合（栈上定长位集 + 计数；系统声明规模 ≪ 4096 口径）--------------
+// ---- 声明 ID 集合（定长位集；键域 = u16 ComponentId 全空间 65536 位）------------
 struct DeclIdSet {
-    u64 words[64] = {}; // 4096 位（组件 256 + 单例分段域）
+    static constexpr u32 kWords = 1024; // 65536 位 / 64
+    u64 words[kWords] = {};
 
-    void Set(u32 key) noexcept { words[key / 64] |= u64{1} << (key % 64); }
+    void Set(u32 key) noexcept {
+        if (key < kWords * 64) {
+            words[key / 64] |= u64{1} << (key % 64);
+        }
+    }
     [[nodiscard]] bool Test(u32 key) const noexcept {
-        return ((words[key / 64] >> (key % 64)) & 1u) != 0;
+        return key < kWords * 64 && ((words[key / 64] >> (key % 64)) & 1u) != 0;
     }
     [[nodiscard]] bool Intersects(const DeclIdSet& other) const noexcept {
-        for (u32 i = 0; i < 64; ++i) {
+        for (u32 i = 0; i < kWords; ++i) {
             if ((words[i] & other.words[i]) != 0) {
                 return true;
             }
@@ -72,7 +76,6 @@ void BuildDeclView(const SystemDecl& decl, DeclView& out) noexcept {
     for (u64 i = 0; i < decl.singletonWrite.count; ++i) {
         out.write.Set(SingletonKey(decl.singletonWrite.data[i]));
     }
-    return true;
 }
 
 // ---- 并查集（串行组划分 = 冲突图连通分量，F8-2 当前默认口径）--------------------
@@ -83,7 +86,12 @@ struct DisjointSet {
             rank[i] = 0;
         }
     }
-    [[nodiscard]] bool IsValid() const noexcept { return parent.Data() != nullptr && rank.Data() != nullptr; }
+    [[nodiscard]] bool IsValid() const noexcept {
+        // const 只读：core::Vector 无 const Data()（containers.hpp v1.1 冻结面）——
+        // const_cast 仅消解 const 性，本接口不改写（nullptr 探针语义不变）
+        return const_cast<core::Vector<u32>&>(parent).Data() != nullptr &&
+               const_cast<core::Vector<u8>&>(rank).Data() != nullptr;
+    }
     [[nodiscard]] u32 Find(u32 x) noexcept {
         while (parent[x] != x) {
             parent[x] = parent[parent[x]]; // 路径压缩

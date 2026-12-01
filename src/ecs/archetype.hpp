@@ -72,7 +72,7 @@ struct ComponentIdSet {
         }
         return n;
     }
-    friend bool operator==(const ComponentIdSet&, const ComponentIdSet&) noexcept = default;
+    friend bool operator==(const ComponentIdSet&, const ComponentIdSet&) = default;
 };
 
 // ---- 行号打包（internal）：(chunkIndex << 16) | chunkLocalRow —— 目录记录与
@@ -146,7 +146,9 @@ public:
         u32 chunkIndex = 0;
         u32 row = 0;
         UnpackRowLoc(packedRow, &chunkIndex, &row);
-        return ArchetypeLoc{arch.chunks[chunkIndex], row};
+        // const 只读下标：core::Vector 无 const operator[]（containers.hpp v1.1
+        // 冻结面）——const_cast 仅消解 const 性，值语义不变（[Any] 只读路径）
+        return ArchetypeLoc{const_cast<core::Vector<Chunk*>&>(arch.chunks)[chunkIndex], row};
     }
     // Get 热点第二跳：列指针（nullptr = 未含组件/悬垂；有效期 = 至下次结构变更 flush）
     [[nodiscard]] void* FieldPtr(const Archetype& arch, ComponentId component,
@@ -169,7 +171,9 @@ public:
     template <typename F>
     void Match(const ComponentIdSet& withMask, const ComponentIdSet& withoutMask, F&& fn) const {
         for (u64 i = 0; i < table_.Size(); ++i) {
-            const Archetype* arch = table_[i];
+            // const 只读下标：core::Vector 无 const operator[]（containers.hpp v1.1
+            // 冻结面）——const_cast 仅消解 const 性，值语义不变（[Any] 只读路径）
+            const Archetype* arch = const_cast<core::Vector<Archetype*>&>(table_)[i];
             if (withMask.Contains(arch->mask) == false) {
                 continue;
             }
@@ -183,6 +187,7 @@ public:
         }
     }
 
+    ArchetypeTable() noexcept = default;
     ArchetypeTable(const ArchetypeTable&) = delete;
     ArchetypeTable& operator=(const ArchetypeTable&) = delete;
 

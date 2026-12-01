@@ -28,6 +28,8 @@ namespace engine::ecs {
 // typeMask 256 位宽联动，合并 guardian 权衡工单）；超限注册 = 0002 非法布局失败面。
 inline constexpr u32 kMaxRegisteredComponents = 2048;
 inline constexpr u32 kRegistryNameBufferBytes = 64 * 1024;
+// 单例伪实体表槽位数 = u16 id 全空间（FNV-1a16 哈希分布，id 不连续；槽位即查表）
+inline constexpr u32 kSingletonEntitySlots = 65536;
 
 class ComponentRegistry {
 public:

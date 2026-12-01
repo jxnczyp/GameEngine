@@ -10,7 +10,7 @@
 #include "core/memory.hpp"
 
 #include <cstring>
-#include <new>
+#include <memory> // std::construct_at / std::destroy_at（MEM-R01：禁裸 new）
 
 namespace engine::ecs {
 
@@ -115,8 +115,11 @@ Archetype* ArchetypeTable::FindOrInsert(const ComponentIdSet& mask) {
 
 const Archetype* ArchetypeTable::Find(const ComponentIdSet& mask) const noexcept {
     for (u64 i = 0; i < table_.Size(); ++i) {
-        if (table_[i]->mask == mask) {
-            return table_[i];
+        // const 只读下标：core::Vector 无 const operator[]（containers.hpp v1.1
+        // 冻结面）——const_cast 仅消解 const 性，值语义不变（[Any] 只读路径）
+        const Archetype* arch = const_cast<core::Vector<Archetype*>&>(table_)[i];
+        if (arch->mask == mask) {
+            return arch;
         }
     }
     return nullptr;
@@ -423,6 +426,13 @@ core::Result<u32> ArchetypeTable::BatchAddColumn(Span<const Entity> entities, Co
         if (const DirectoryRecord* rec = directory_->Locate(entities[i])) {
             before = *rec; // 迁移前位置（逆滚素材）
         }
+        // 幂等 no-op 跳过：已含组件实体不入批（防批回滚误移除既有组件——
+        // ChunkBatchMoved 逆滚对全体对执行 RemoveColumn，口径自洽前提）
+        if (before.owner != nullptr &&
+            static_cast<const Archetype*>(before.owner)->columnIndexOf[component] !=
+                Archetype::kInvalidColumnIndex) {
+            continue;
+        }
         auto r = AddColumn(entities[i], component, payloadBytes + i * payloadStride);
         if (r.IsErr()) {
             // 批次原子性（详设 §5）：整批内部逆滚，不上报记录
@@ -438,8 +448,9 @@ core::Result<u32> ArchetypeTable::BatchAddColumn(Span<const Entity> entities, Co
         executed = i + 1;
     }
     suspendReporting_ = false;
-    Report(UndoRecord{UndoRecord::Kind::ChunkBatchMoved, Entity::Null(), component, {}, 0, need, n},
-           batchScratch_, need);
+    Report(UndoRecord{UndoRecord::Kind::ChunkBatchMoved, Entity::Null(), component, {}, 0,
+                      executed * pairSize, executed},
+           batchScratch_, executed * pairSize);
     return core::MakeOk(executed);
 }
 

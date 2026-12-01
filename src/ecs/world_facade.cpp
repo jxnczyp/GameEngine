@@ -15,7 +15,7 @@
 
 #include "core/memory.hpp"
 
-#include <new>
+#include <memory> // std::construct_at / std::destroy_at（MEM-R01：禁裸 new）
 #include <thread>
 
 namespace engine::ecs {
@@ -76,7 +76,7 @@ void WorldViewDestroyImpl(u64 worldToken, Entity entity) {
     auto* state = reinterpret_cast<WorldState*>(worldToken);
     CmdBufferEnqueueDestroyRow(state->commands, entity);
 }
-void WorldViewQueryImpl(u64 worldToken, QueryId query, QueryView* out) {
+void WorldViewQueryImpl(u64 worldToken, QueryId query, engine::ecs::QueryView* out) {
     auto* state = reinterpret_cast<WorldState*>(worldToken);
     if (out != nullptr) {
         *out = state->queries.Query(query);
@@ -175,7 +175,7 @@ void World::EndFrame() noexcept {
     if (state == nullptr) {
         return;
     }
-    state->stats.EndFrame(*state);        // → ECS-10 帧末统计快照
+    state->stats.EndFrame(state->archetypes, state->commands); // → ECS-10 帧末统计快照
     CmdBufferDebugAssertDrained(state->commands); // 帧末残留命令 DEBUG 断言（ECS-7 §4.2）
 }
 
@@ -202,7 +202,7 @@ void* WorldFieldRead(const World& world, Entity entity, ComponentId component, u
     KASSERT(info != nullptr && info->size == size, "Get 组件未注册或 size 不符（id={} size={}）",
             component, size);
 #endif
-    return arch->FieldPtr(*arch, component, rec->row); // Get 热点第二跳（ECS-5/ECS-4 路径）
+    return state->archetypes.FieldPtr(*arch, component, rec->row); // Get 热点第二跳（ECS-5/ECS-4 路径）
 }
 
 void* WorldFieldWrite(World& world, Entity entity, ComponentId component, u32 size) noexcept {
@@ -250,7 +250,7 @@ core::ErrorCode WorldGuardedRemove(World& world, Entity entity, ComponentId comp
 
 void* WorldSingletonField(World& world, WorldSingletonId singleton, u32 size) noexcept {
     WorldState* state = StateOf(world);
-    if (state == nullptr || singleton >= kMaxRegisteredComponents) {
+    if (state == nullptr || singleton >= kSingletonEntitySlots) {
         return nullptr;
     }
     DebugCheckGame(state, "World::GetSingleton");
@@ -264,7 +264,7 @@ void* WorldSingletonField(World& world, WorldSingletonId singleton, u32 size) no
 const void* WorldSingletonFieldRead(const World& world, WorldSingletonId singleton,
                                     u32 size) noexcept {
     const WorldState* state = StateOf(world);
-    if (state == nullptr || singleton >= kMaxRegisteredComponents) {
+    if (state == nullptr || singleton >= kSingletonEntitySlots) {
         return nullptr;
     }
     const Entity pseudo = state->singletonEntities[singleton];
@@ -358,13 +358,15 @@ core::Result<void> Init(const EcsConfig& config) {
     if (auto r = state->commands.Init(); r.IsErr()) {
         return fail("commands.Init", r.error);
     }
-    CmdBufferAttachWorld(state->commands, *state);
+    CmdBufferAttachWorld(state->commands, state->context); // ECS-7 事务上下文装配
     state->archetypes.AttachSyncFlag(&state->commands.executing); // 同步点守卫上下文
     CmdBufferInstallUndoRecorder(state->commands, state->archetypes); // 单向接口注入
     if (auto r = state->scheduler.Init(state->queries); r.IsErr()) {
         return fail("scheduler.Init", r.error);
     }
-    if (auto r = state->stats.Init(*state); r.IsErr()) {
+    if (auto r = state->stats.Init(state->directory, state->archetypes, state->commands,
+                                   state->queries);
+        r.IsErr()) {
         return fail("stats.Init（计数器句柄缺失，不静默）", r.error);
     }
     detail::SetEpochSourceImpl(&state->epoch); // 纪元读侧装配（写侧唯一 = ECS-7）

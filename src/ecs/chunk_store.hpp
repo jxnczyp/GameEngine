@@ -98,6 +98,7 @@ public:
     // 复用口径（详设 §2.2）：仅同型布局复用由调用方（ECS-5）保证，本叶复核 layout 非空。
     [[nodiscard]] u32 AliveCount() const noexcept { return alive_.load(std::memory_order_relaxed); }
 
+    ChunkPool() noexcept = default;
     ChunkPool(const ChunkPool&) = delete;
     ChunkPool& operator=(const ChunkPool&) = delete;
 

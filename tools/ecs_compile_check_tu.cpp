@@ -4,19 +4,19 @@
 // 逐叶 .cpp，验证 include DAG 闭合与公共/内部头一致性（参照 core 簇批先例）
 // =============================================================================
 
-#include "ecs/ecs.hpp" // 公共门面（含契约头）
+#include "ecs/ecs.hpp" // 公共门面（含契约头；-Iinclude）
 
-// internal 叶头（include DAG 扫描面：仅允许 ecs 内部 + core）
-#include "archetype.hpp"
-#include "chunk_store.hpp"
-#include "command_buffer.hpp"
-#include "component_registry.hpp"
-#include "entity_directory.hpp"
-#include "query.hpp"
-#include "rwset_validator.hpp"
-#include "scheduler.hpp"
-#include "stats.hpp"
-#include "world_state.hpp"
+// internal 叶头（include DAG 扫描面：仅允许 ecs 内部 + core；相对路径引用）
+#include "../src/ecs/archetype.hpp"
+#include "../src/ecs/chunk_store.hpp"
+#include "../src/ecs/command_buffer.hpp"
+#include "../src/ecs/component_registry.hpp"
+#include "../src/ecs/entity_directory.hpp"
+#include "../src/ecs/query.hpp"
+#include "../src/ecs/rwset_validator.hpp"
+#include "../src/ecs/scheduler.hpp"
+#include "../src/ecs/stats.hpp"
+#include "../src/ecs/world_state.hpp"
 
 namespace {
 
