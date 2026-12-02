@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "id": "msg-1796209881215-1lukbt",
+    "from": "team-lead",
+    "to": "tw-scene-transition",
+    "type": "message",
+    "content": "【tw-scene-transition 返修单 #1 · 替身 IR 结构修正（3 失败实证）】\n\ngate fast 取证：t02/t04/t06 三处同模式失败——`InstantiateLevel(hA)` 返回 3 实体 vs 断言 2（:724/:923/:1135 `REQUIRE(r.value == 2)` 展开 3==2）。\n\n根因（主会话已取证）：你的 `TwoEntitySpec`（test_transition.cpp:569-581）构造为 **1 个顶层 IrEntitySpec（hasXf=false）包 2 个 children**——S-2 InstantiateLevel 的 IR 语义 = **每个顶层 IrEntitySpec 均产出实体**（顶层 spec 不是纯容器，无\"隐形包裹壳\"概念——instantiate 详设 IR 规格逐 spec 建实体挂 RootSet），故实例化产出 = 1 空壳顶层实体 + 2 子 = 3 实体 1 根（空壳有 RootSet 登记故根对账面也偏移）。\n\n返修点：\n1. `TwoEntitySpec` 修正为**顶层双根直列**：返回形态改为双顶层 spec 列表（`std::vector<IrEntitySpec>{root1, root2}` 或改 MakeLevel 直传列表——ScopedLevelIr 构造签名本收 vector<IrEntitySpec>），删除包裹壳层；头注同步（\"两独立根\"语义本就如此，仅构造形态错位）；\n2. 三处断言随之自然对齐（2 实体 2 根在修正后应真实成立，勿改断言数值迁就）；\n3. 修正后自查：t02/t04/t06 全部起步段 `r.value == 2` + 根集对账 2 复核；D1 软观测面不受影响（D1 是行为面非此结构面）。\n4. lint + 一次性 write 落盘纪律照旧，禁自编译。\n\n若修正后 InstantiateLevel 仍返回非 2（即实现侧 IR 消费面与上述语义不符），停手回报取证，勿继续改断言。",
+    "timestamp": "2026-12-02T11:11:21.215Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210240794-3xfsw6",
+    "from": "team-lead",
+    "to": "tw-scene-transition",
+    "type": "message",
+    "content": "【tw-scene-transition 返修单 #2 · 起步段须经 S-4 时序建立旧集（4 失败实证，非 D1）】\n\ngate fast 复跑：起步段 r.value==2 ✓（#1 修正生效），但 t02/t04/t05/t06 四处切换段实体守恒败（:752 展开 5==3——旧集 2 未销残留）。\n\n根因（主会话取证）：你的起步段以**手工 scene::InstantiateLevel(hA)** 建立旧场景——但 S-4 上下文 activeLevel 仅经 StartTransition→Done 交接存续（实现注记 3 已声明：首事务 Null 跳过销旧；引导关卡登记点 = S-6 装配，且 S-6 活跃 Level 登记入口未交付）。手工会话不在 S-4 视野 → 切换时 DestroyLevel(activeLevel=Null) 无源，旧集 2 实体残留 World（rs.count==4 断言的「2 旧死根」也就无从成立）。这是**成功路径场景构造缺陷**，与 D1（失败路径补偿面）不同族。\n\n返修口径（与 S-4 §4 时序契约对齐）：起步段改为**经 S-4 首次切换建立旧集**——\n1. Idle 起始 StartTransition({outLevel=guidA}) → UpdateTransition → Done（首事务跳过销旧，A 集 2 实体落地，activeLevel=A）；\n2. 基线 = 此后 entityCount（ents0 = 基线，A 集即「旧场景」）；原手工 InstantiateLevel 段删除（stub 侧 RegisterGuid 登记仍需保留供 Load 替身签发）；\n3. 各用例切换验证段随之对齐：切换 B = 真销旧建新（旧 A 集 2 死根 + 新 B 集 2 活根，rs.count==4/aliveNew==2 语义真实成立）；\n4. 注意 (c) 段「2 销 + 2 建同帧守恒」断言在修正后语义真实成立；若首事务段还想验证「Null 跳过销旧」行为，可在某单测单独锚定（首切换零销毁、仅建新）——归 t02 或独立小用例；\n5. D1 软观测面（t04 失败重试路径）构造同步复核：失败注入路径中旧集 = 事务内上一次成功切换的集，时序一致。\n6. lint + 一次性 write 落盘，禁自编译。若修正后仍败（即实现侧首事务跳过销旧/交接存续行为与注记 3 不符），停手回报取证。",
+    "timestamp": "2026-12-02T11:17:20.794Z",
+    "read": true
+  }
+]

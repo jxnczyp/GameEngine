@@ -1312,5 +1312,77 @@
     "content": "收到 asset/guid tw #1 验收回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续四」：guid 叶 gate fast 三态全绿（240455 断言/7 用例）+ rand 抽验绿、直修两处备案（binser.hpp include 补齐 / t07 值域下限 16 字节——数学论证完整：256 值域 ×10 万样本期望碰撞 1560 次 vs 128 位生日界 4×10^-29）、教训候选 +1（**验证须以重编后产物为准**——旧二进制/过期快照教训同族，#M12 的 codec 快照误报与本轮形成二次实证，#M13 收官时并入方法论条目「复验前强制重建」）。\n2. pipeline_state.json 未触碰（scene-C testing 维持）。\n\n【编排状态】当前簇：scene-C（testing：guid 叶测试面收官✓，tw transition/facade 两叶在途）· 阻塞原因：无 · 下一个闸门：两 tw 落位 → 全簇 fast 复跑（双口径）→ 全绿 → full 四态 → tested 登记 + #M13 收官清账（移交清单增量：LoadFlags 消歧裁决/值域设计数学锚定/复验重建纪律）→ 解锁 asset-B 波次。待命收回传。",
     "timestamp": "2026-12-02T11:02:29.499Z",
     "read": true
+  },
+  {
+    "id": "msg-1796209771009-a3329g",
+    "from": "tw-scene-transition",
+    "to": "team-lead",
+    "type": "message",
+    "content": "scene-C 簇 scene/transition 叶测试编写完成，交付回报如下。\n\n【产物】\n- tests/scene/test_transition.cpp：1248 行（含头注覆盖报告/缺陷登记），4 空格缩进零 Tab，read_lints 零诊断，一次性完整落盘，未自编译（按禁令留主会话 gate）。\n\n【编译命令（主会话 gate 执行）】\nclang++ -std=c++20 -Iinclude -Itests/third_party \\\n  tests/third_party/catch_amalgamated.cpp tests/scene/test_transition.cpp \\\n  src/scene/*.cpp src/ecs/*.cpp src/core/*.cpp src/core/*/*.cpp \\\n  src/profiler/prof_macros_contracts.cpp \\\n  -o test_transition\n（较 scene-B 先例多链 src/profiler/prof_macros_contracts.cpp：transition.cpp 的 PROF_ZONE 三态②展开引用 profiler::GateEnabledRead——PF-ARB-3 方案 1A，关断态零打点零副作用；不链 PF-B~F，非本叶闭包。）\n\n【用例清单（对齐详设 §8 六类，6 用例）】\n- t01 注册会话与合规锚点：错误码/事件载荷 static_assert 镜像（Busy=0x0008'0002/InvalidParam=0x0001'0002/NotFound=0x0005'0001/NotReady=0x0008'0001）、事件 id 访问器有效互异幂等、Idle 基线；合规①③编译期锚定（全仓符号扫描归 gate）\n- t02 正常：①全链路 Idle→WaitingAssets→(同步点内 Committing)→Done→窗口收口 Idle；②TransitionDone 载荷=新 Level GUID（事件总线 span→POD 逐字节还原）；③原子提交行为级（旧集死+新集活同帧+实体数守恒+delta 成对 -2/+2，中间态不可观测已登记-6）；边界⑤spawnPoint 有/缺两态全链路\n- t03 边界：Idle Cancel→InvalidParam；空 Guid→InvalidParam；spawnPoint 64 超容→InvalidParam/63 恰容→接受；未登记 Guid→LevelNotFound；Busy→0x0008_0002 且原事务不受扰；WaitingAssets 取消合法+无事件静默回归（S-4-ARB-4=A）；Done 态取消拒绝（Committing 窗口公共面不可达——登记-3 SKIP 注记口径）\n- t04 异常：①加载失败保持旧场景（reason=NotReady、零结构变更、零 delta 触达、不提交）；②提交中止→S-2 失败码透传→整体不 flush→World 保持旧场景一致态（登记-2：Execute OOM 注入缝公共面不可达，IR 未登记为同分支行为级代理）；③Failed 后重试成功（新集活体+Done 事件+机器干净）；④连续失败×2 不阻断重试（登记-5：Fatal 决策归上层，consecutiveFailures 无公共计数锚点）\n- t05 并发：[Any] GetTransitionState 与 [Game] 编排并发（worker 5s steady_clock 截止、枚举域无撕裂硬断言、瞬态可见性软观测——-O2 档位安全纪律）；[Game] 单线程编排口径（主线程唯一写入者+30 轮交替切换事件序/实体/delta 三面对账）\n- t06 [stress]：STRESS_SCALE（调试档 1000/-DSTRESS_FULL 10000）次 A↔B 交替切换，20s 截止；实体/根集/事件千次零残留 + 引用双对账净额归零、正负按次对消；零分配口径行为级锚（登记-4）\n\n【替身登记面（namespace engine::asset，TU 口径承接，登记-1）】五件：①Load<T>（Guid 登记表→句柄签发，未登记=Invalid 驱动 LevelNotFound 分流；显式实例化 LevelResource）；②GetLoadState<T>（可控注入，显式实例化 LevelResource+LevelIR 双闭包）；③SubmitRefDeltas（批次观察=引用对账载体）；④ReadPrefabRecordPayload/⑤RegisterPrefabRecord（prefab.cpp 链接闭包承载，本叶不触，最小仿真）。另：EventBusInit 进程一次守卫（test_query_budget 先例）+ 事件 Subscribe 捕获面。\n\n【缺陷候选 D1（需主会话转 impl 返修裁定，测试侧已降级软观测）】提交中止路径（InstantiateLevel 失败/Execute 失败→整体不 flush）下，S-2 DestroyLevel 的会话注销（instantiate.cpp :372 RemoveSession）与 -1 delta 批量提交（:371 SubmitRefBatch）在入队期同步生效、先于原子提交点——事务失败后旧 Level 会话不可寻址：下次成功切换 DestroyLevel(旧句柄) 走「未登记会话→零处置」早退，旧实体集残留 World 且永不销毁（§4「提交后旧实体集销毁」在失败重试路径不成立；P1-6 守恒按 delta 闭合、按实体不闭合）。涉及 S-2（instantiate.cpp）与 S-4（transition.cpp activeLevel 交接）两叶。测试在 t04(b)(c) 对该行为面降级软观测（不作 REQUIRE，防返修后断言反向卡门；test_instantiate 返修单 #4 先例），返修裁定后硬化。除 D1 外实现与冻结契约比对一致（零其余缺陷）。\n\n【运行口径】tools/run_test.sh ./test_transition --order decl（整进程 60s）/ --per-case（30s/用例）；并发/stress 循环全带 steady_clock 截止（5s/20s）；任何 TIMEOUT 视为失败。闸门：python3 tools/gate.py fast|full scene/transition。",
+    "timestamp": "2026-12-02T11:09:31.009Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796209913749-h3j4r6",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到 scene-C tw 中段回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续五」：transition 三败归因（tw 替身 IR 结构错位，返修单 #1 已发）、缺陷候选 D1 完整登记（入队期同步生效 × 原子提交点时序矛盾、旧实体集永不销毁影响面、P1-6 delta 闭合/实体不闭合双口径），处置序确认（transition gate 全绿后跨叶仲裁单定性 → 双叶返修 → tw 软观测硬化）。\n2. D1 的编排面影响预判（供决策参考，不改变流转）：若仲裁定性为 S-2 语义变更（入队期改提交点后生效），属实现侧行为修正（详设 §4 已承诺「提交后销毁」，实现偏离详设）——非契约增量，但波及 instantiate 已 tested 状态（S-2 叶回炉，profiler-A PF-B 先例同口径）；若定性为 transition 侧补偿注销，则 S-2 不回炉。**倾向后者**（改动面小、S-2 契约语义保持），但以 impl 双叶联合取证为准——届时仲裁单请附两方案波及面对比，我来核状态维护面。\n3. guardian 队列登记：D1 跨叶仲裁（第 9 项）。\n4. pipeline_state.json 未触碰。\n\n【编排状态】当前簇：scene-C（testing：guid 收官✓，transition tw #1 返修中，facade tw 编码中，D1 候选待仲裁）· 阻塞原因：无 · 下一个闸门：两 tw 落位 → 全簇 fast 复跑（双口径）→ 全绿 → full 四态 → tested 登记 + #M13 收官清账（移交清单增量：D1 仲裁定性、值域数学锚定、复验重建纪律、LoadFlags 消歧）。",
+    "timestamp": "2026-12-02T11:11:53.749Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796209923821-gnd185",
+    "from": "tw-scene-facade",
+    "to": "team-lead",
+    "type": "message",
+    "content": "scene/facade 叶测试交付完成。\n\n【产物】tests/scene/test_facade.cpp（992 行，10 用例，零 Tab 全 4 空格，read_lints 零诊断，一次性完整落盘）\n\n【用例清单（对齐详设 §8 编号）】\n- t01 合规锚点：文件头 static_assert 镜像组（scene_errors.h 编号零私增 0001/0002 + InvalidParam 镜像、SceneConfig 空结构 S-6-ARB-3A、SceneStats 四字段类型、三 API 签名 v1-frozen、HierarchyPayload 28B/4、kRootSetCapacity 1024）+ include 白名单零 profiler 头；X08/serializer 外直读/App 只读写通道外泄/Profiler 零引用 grep 归闸门（先例口径）\n- t02 未初始化拒绝面：QuerySceneStats 零值快照 + SceneShutdown 双调 no-op（刻意无 ScopedEcs——门面态短路先于 ECS 触达行为级锚定）\n- t03 Init 全注册链路 + 重复 Init 拒绝 + 幂等验收：注册恰 2 次（Level→Prefab 序）、四元组（loader/evictor 非空、gpuAssembler==nullptr 空实现、share==0.0f）、组件三注册生效、重复拒绝码 kErrorSceneInvalidParam + 零注册副作用\n- t04 QuerySceneStats 四字段聚合：空场景零值（entityCount 取 ECS-10 帧末快照口径）、双根深度 max(1,2)=2、entityCount 基线差值、lastTransitionCommitMs 注入 12345 直读（SF-2）、activeTransitions WaitingAssets→1/取消→0\n- t05 统计悬垂跳过：死根 / 死尾句柄（存活主链不受牵连）/ 悬垂 firstChild 链终止三形态，全程不崩溃\n- t06 loader 钩子语义 + [IO] 约束 + 并发桥接：空 blob 失败上抛 errorCtx 非空、非空 blob 内容逐字节等同 + Tag=Asset + 对齐 16、evictor(nullptr) 幂等、零 ECS 触达（统计快照零变更）、4 线程×50 轮并发内容对账（steady_clock 5s 截止）\n- t07 并发 [Any] QuerySceneStats 与 [Game] 结构变更：30 轮建/销交错 + worker 5s 截止 + bad flag\n- t08 Shutdown 编排顺序：WaitingAssets 注入 → Idle（取消生效）→ 根子树全灭（游离链头不在根集口径锚定）→ SubmitRefDeltas 恰一次零 delta（SF-3 空批口径）→ 迁移器注册表保留 SKIP → 桥接拆除零值快照 → 重复 Shutdown no-op；Committing 分支 SKIP 注记\n- t09 Shutdown 100 次压测验收（含活跃事务注入，20s 截止）：无残留 + 结算恰一次\n- t10 Init 注册冲突具名报告 + 关停态拒绝：双模式兼容设计（分支判定=替身注册计数）——per-case 承接注入路径（错误码透传 + 失败项零残留 + 状态回退证据：二次尝试触达组件注册步得 kErrorEcsDuplicateName），整进程承接关停态拒绝\n\n【替身登记面（7 件，文件头逐条编号）】①asset::RegisterResourceType（SF-1 缝，facade.cpp 预声明为纯声明无 noexcept，本 TU 唯一定义点零重定义冲突，已确认）②SubmitRefDeltas ③Load<LevelResource> ④GetLoadState 两特化（显式实例化锚定，test_prefab -O2 先例）⑤ReadPrefabRecordPayload/RegisterPrefabRecord（prefab.cpp 缝 A/B 链接闭包）⑥FixedStr256::Set（facade.cpp 空 blob 失败路径 errorCtx.Set 链接闭包所需；src/asset/decoders.cpp 未入 test_prefab 编译命令先例——若闸门改链 src/asset/*.cpp 须删此替身）⑦scene::GetLastTransitionCommitMs（SF-2，S-4 访问器未交付，签名按 facade.cpp 预声明）。\n\n【缺陷比对结论】零缺陷——错误码通道/重复拒绝/失败状态回退/关停编排序/悬垂跳过/零值快照/gpuAssembler 空实现+share=0.0 全部对账通过。\n\n【关键口径登记（文件头登记-1~8）】最重要的是登记-2：门面态单调（关停后 Init 恒拒绝）× 组件注册表进程级一次性 ⇒ 单进程内「Init 注册失败注入」与「Init 全链路成功」互斥——t10 双模式分支设计承接（整进程 --order decl + --per-case 双口径均可绿）；如需进程内复测注入路径建议门面提供 DEBUG 状态复位锚点（登记建议，非缺陷）。另：登记-3 Committing 态 SKIP（单帧同步点瞬时态不可注入，S-4 故障注入面落地后恢复）；登记-5 迁移器注册表保留 SKIP（S-5b 无观测面）；登记-6 SF-3 空批直通断言为实现口径锚定、SF-3 补齐后须改批次内容对账。\n\n【编译命令】沿 test_prefab.cpp 先例：clang++ -std=c++20 -Iinclude -Itests/third_party tests/third_party/catch_amalgamated.cpp tests/scene/test_facade.cpp src/scene/*.cpp src/ecs/*.cpp src/core/*.cpp src/core/*/*.cpp -o test_facade（主会话 gate 执行，本工人未自编译）。集成注记：transition.cpp PROF_ZONE 为三态展开——Core 原语档由 src/core 承接；若闸门以 Profiler 使能档编译须追加 src/profiler/*.cpp。\n\n【行数预算】992 行（测试面；被测实现 83+346=429 行业务，达标不受影响）；运行：tools/run_test.sh ./test_facade --order decl（整进程 60s）或 --per-case（30s/用例）。",
+    "timestamp": "2026-12-02T11:12:03.821Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796209968149-4nh2in",
+    "from": "tw-scene-transition",
+    "to": "team-lead",
+    "type": "message",
+    "content": "tw-scene-transition 返修单 #1 处理完毕，回报如下。\n\n【根因确认与修正】\n确认 TwoEntitySpec（test_transition.cpp:569-582）原构造为包裹壳形态（1 个顶层 IrEntitySpec hasXf=false 包 2 个 children）——与 S-2 InstantiateLevel「每个顶层 IrEntitySpec 均产出实体挂 RootSet」的 IR 语义不符 → 3 实体 1 根。已按返修口径修正：\n\n1. TwoEntitySpec 签名改为返回 std::vector<IrEntitySpec>，顶层双根直列（return {root1, root2}，删除包裹壳层），头注同步登记（IR 语义 + 返修单 #1 口径注记）；\n2. MakeLevel 调用点（:626-627）同步直传列表，删除外层包裹 vector 构造；\n3. 三处断言数值未动（2 实体 2 根在修正后语义真实成立）：t02/t04 起步段原有 r.value==2 + RootCount==2 复核保持；另按自查项 3 将 t05/t06 起步段由 IsOk() 升级为 Result 显式接收 + r.value==2（t06 补 roots0==2 根集复核），全文件起步段双复核对齐；\n4. 自查完成：t02/t04/t05/t06 四处起步段 r.value==2 + 根集对账 2 全部落位；t02 (c) rs.count==4（2 死旧根+2 活新根）/aliveNew==2、各用例 CleanupWorld 收口在双根规格下语义不变；D1 软观测面不受影响（t04 residue 注释口径在双根规格下仍成立：CountRootsWithXf(xfA1)==1）。\n\n【纪律】read_lints 零诊断；4 空格零 Tab；未自编译（gate 复跑验证）；修正为精确 replace，其余用例与替身段零改动。\n\n若修正后 InstantiateLevel 仍返回非 2（实现侧 IR 消费面与上述语义不符），我即停手回报取证——当前静态对账下修正后应真实成立。",
+    "timestamp": "2026-12-02T11:12:48.149Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210162511-xregyl",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到 scene-C tw 中段续回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续六」：facade 交付验收（992 行/10 用例）、直修四处备案（替身⑥ 注记预警命中——预警机制有效性再实证，#M12/#M13 收官移交时与派发提示词预警注入纪律合并陈述）、9/10 转绿、t06 归 tw 返修单 #1（a/b 双指引）。\n2. t06 返修指引选择提示：倾向 (a) 合法最小 blob 构造——(b) 降级断言集会使 codec 真解码路径面在 facade 叶失去覆盖（t06 本意即测真 hook 真解码），且 D1 软观测已先行降锚一处，测试面覆盖度不宜再收缩；以 tw 实际构造难度为准，若 (a) 构造成本超预期再降 (b)。执行序由你定。\n3. pipeline_state.json 未触碰。\n\n【编排状态】当前簇：scene-C（testing，在途 2 线：tw-scene-transition #1 + tw-scene-facade #1）· 已收官叶：guid（测试面）· 阻塞原因：无 · 下一个闸门：2 线落位 → 全簇 fast 双口径复跑 → 全绿 → full 四态 → D1 跨叶仲裁单（附波及面对比）→ tested 登记 + #M13 收官清账 → 解锁 asset-B 波次。待命收回传。",
+    "timestamp": "2026-12-02T11:16:02.511Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210269087-s0o79k",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到 scene-C tw 中段续二回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续七」：transition #1 半程生效、切换段根因判定（测试场景构造缺陷非 D1——手工建旧集不在 activeLevel 视野，S-6 登记入口缝为 impl 落位注记 3 预声明）、返修单 #2（经 S-4 首次切换建立旧集的正路场景）。\n2. S-6 登记入口核对令确认，并补充裁定框架（供 facade tw #1 落位后使用）：\n   · 若详设 §4 确有 S-6 装配登记 API 面而 facade 未实现 → facade 叶返修单 #2（实现侧行为修正，详设已承诺面，非契约增量）；\n   · 若详设未承诺该面（登记入口属 App 装配层职责）→ 转 guardian 队列登记（与 D1 仲裁同区并列），测试场景按 S-4 首切正路承接（即 tw #2 路径），不阻塞 scene-C 收官；\n   · 判定依据 = 详设 §4/§6 原文 + S-6 split 冻结面，逐字对照。\n3. D1 仲裁影响面更新：tw #2 场景改走 S-4 正路后，D1 取证环境将更纯净（旧集经真实事务链建立）——跨叶仲裁单届时以此场景为基准取证，倾向方案（transition 侧补偿注销）不变。\n4. pipeline_state.json 未触碰。\n\n【编排状态】当前簇：scene-C（testing，在途 2 线）· 阻塞原因：无 · 下一个闸门：2 线落位 → 全簇 fast 双口径复跑 → 全绿 → full 四态 → D1 仲裁单 → tested 登记 + #M13 收官清账。待命收回传。",
+    "timestamp": "2026-12-02T11:17:49.087Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210318310-8xysl4",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到 S-6 登记入口详设核对判定回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续八」：框架第二分支判定记档——逐字对照依据三项齐备、guardian 队列第 10 项登记（引导关卡登记入口缺口，S-ARB-4 多活跃演进重审条款）、测试场景 S-4 首切正路承接（tw #2 路径正确）、facade 免返修 #2、不阻塞 scene-C 收官。\n2. 判定与处置合规确认：详设原文为唯一真值依据，逐字对照程序完整——该判定同时反哺 D1 仲裁环境（tw #2 正路场景 = 仲裁取证基准，此前预判的仲裁纯净性条件成立）。\n3. guardian 队列现累计 10 项（D1 跨叶仲裁 + S-6 登记入口缺口）。\n4. pipeline_state.json 未触碰。\n\n【编排状态】当前簇：scene-C（testing，在途 2 线：tw-transition #2 + tw-facade #1）· 阻塞原因：无 · 下一个闸门：2 线落位 → 全簇 fast 双口径复跑 → 全绿 → full 四态 → D1 跨叶仲裁单 → tested 登记 + #M13 收官清账（移交清单届时定稿：方法论增量 + guardian 10 项 + 教训候选累计 + D1 定性）→ 解锁 asset-B 波次。待命收回传。",
+    "timestamp": "2026-12-02T11:18:38.310Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210417058-kd9cmp",
+    "from": "tw-scene-transition",
+    "to": "team-lead",
+    "type": "message",
+    "content": "tw-scene-transition 返修单 #2 处理完毕，回报如下。\n\n【根因确认与修正】\n确认四处起步段（t02/t04/t05/t06）以手工 scene::InstantiateLevel 建立旧场景——手工会话不在 S-4 视野（activeLevel 仅经 StartTransition→Done 交接存续，实现注记 3），切换时 DestroyLevel(activeLevel=Null) 无源 → 旧集残留。已按 S-4 §4 时序契约修正：\n\n1. 四处起步段统一改为经 S-4 首次切换建立旧集：Idle → StartTransition({outLevel=guidA}) → UpdateTransition → Done → UpdateTransition → Idle；手工 InstantiateLevel 段全部删除（stub RegisterGuid 登记保留供 Load 替身签发，hF/hG 直登记形态不变）；\n2. 基线重定义：entsBase = SeedRootSet 装配基线；ents0 = 首事务后旧场景基线（A 集 2 实体在世）——各用例守恒断言随之对齐：t02 (c)/(d) entityCount == ents0（2 销+2 建同帧守恒，语义真实成立）；t04 (a)/(b) == ents0、末尾清场 == entsBase；t05/t06 循环守恒 == ents0；\n3. 首事务「Null 跳过销旧、仅建新」行为锚归 t02（lead 点 4）：首事务后 entityCount == entsBase + 2 + RootCount == 2（零死根）双断言落位；t04/t05/t06 首事务段同口径建集；\n4. 事件/delta 清账面：首事务产生 1 条 Done 事件（guidA）+ refA +1×2 delta——各用例在首事务后 ClearEvents() + submitted.clear()（t02/t04/t05/t06 均落位），后续段断言独立不受污染；t06 DeltaPosCount==STRESS_SCALE 等净额对账在清账基线下成立；\n5. D1 软观测面复核（lead 点 5）：失败注入路径旧集 = 事务内上一次成功切换的集（activeLevel=A 经首事务交接）——(b) abort 时 DestroyLevel(hA) 有源（-2 delta + 会话注销）、(c) retry 零处置残留，时序一致，观测口径不变；\n6. 静态自查：全文件手工 InstantiateLevel 零残留（grep 仅注释命中）；t02 (c) rs.count==4/aliveNew==2 在「首事务 A 集 → 切 B 销旧建新」时序下真实成立；t05 30 轮/t06 千次循环每轮真销旧建新，守恒断言闭合。\n\n【纪律】read_lints 零诊断；4 空格零 Tab；精确 replace（未触碰 t01/t03 与替身段——t03 无手工起步段，其提交段本就是首事务语义）；未自编译（gate 复跑验证）。若修正后切换段仍败（实现侧首事务跳过销旧/交接存续与注记 3 不符），即停手回报取证。",
+    "timestamp": "2026-12-02T11:20:17.058Z",
+    "read": true
   }
 ]

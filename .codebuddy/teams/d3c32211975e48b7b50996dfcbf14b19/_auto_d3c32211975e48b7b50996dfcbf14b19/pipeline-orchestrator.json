@@ -430,5 +430,41 @@
     "content": "【asset/guid tw #1 验收通过 · 两处主会话直修备案】\n\ngate fast 全绿（240455 断言 / 7 用例，DEBUG+RELEASE+NOEX 三态），rand 抽验绿。\n\n直修两处（实证驱动）：\n1. **include 缺失**（机械）：test_guid.cpp t01 镜像比对面用 kErrorCoreInvalidParam 但未 include——其唯一定义点 = core/binser.hpp:47（非 base_types）→ 补 include；\n2. **t07 值域设计缺陷**：MakeContent 长度 1-64 字节下 1 字节 content 值域仅 256 种，10 万样本期望碰撞 ≈1560 次——「完全重复碰撞=0」断言数学上不可成立（真碰撞取证实锤，非哈希缺陷——tw 同款序列独立探针 + 当前盘上 guid.cpp 复现 dup=0，且 128 位生日界 4×10^-29）→ 值域下限改 16 字节（注释登记：质量测试需 ≥2^128 值域，短串行为面归 t04 边界用例）。\n过程教训（供记档）：中途一次复验跑了未重编的旧测试二进制导致误判延续一轮——验证必须以重编后产物为准（旧二进制/过期快照教训同族）。\n\nguid 叶 = 收官（测试面）。tw transition/facade 两叶仍在途。",
     "timestamp": "2026-12-02T11:02:06.582Z",
     "read": true
+  },
+  {
+    "id": "msg-1796209893440-rs4kaq",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【scene-C tw 中段 · guid 收官 + transition 三失败归 tw 返修 + D1 缺陷候选登记】\n\n1. **guid 叶测试面收官**：gate 三态全绿（240455 断言/7 用例）+ rand 绿，已回传（两直修备案）。\n2. **transition tw #1 落位 → gate fast 6 用例 3 败**：根因取证完毕 = tw 替身 IR 结构错位（TwoEntitySpec 以 1 隐形顶层 spec 包 2 子——S-2 IR 语义顶层 spec 即产实体 → 3 实体 1 根 vs 断言 2 实体 2 根）→ **返修单 #1 已发**（替身双根直列修正，断言数值不动）。\n3. **缺陷候选 D1（跨叶真缺陷面，转 impl 裁定）**：tw-transition 报告——提交中止路径下 S-2 DestroyLevel 的会话注销与 -1 delta 在入队期同步生效（先于原子提交点），事务失败后旧 Level 会话不可寻址 → 失败重试成功后 DestroyLevel(旧句柄) 走未登记零处置 → **旧实体集残留 World 永不销毁**（详设 §4「提交后旧集销毁」失败重试路径不成立；P1-6 守恒按 delta 闭合但按实体不闭合）。涉 S-2 instantiate.cpp（:371-372 注销/delta 时序）与 S-4 transition.cpp（activeLevel 交接语义）。建议：待 transition gate 全绿后（否则变异面干扰取证），以跨叶仲裁单定性（S-2 入队期同步生效改为提交点后生效 or transition 侧失败路径补偿注销），归 impl-scene-instantiate + impl-scene-transition 双叶返修，guardian 队列登记。tw 已降级软观测（防返修后断言反向卡门），返修后硬化。\n4. 在途：tw-scene-transition #1 + tw-scene-facade（编码中）。",
+    "timestamp": "2026-12-02T11:11:33.440Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210143653-ct0xdu",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【scene-C tw 中段续 · facade 5/10 直修代行 + 余 t06 归 tw + transition #1 在途】\n\n1. **tw-facade 交付**（992 行/10 用例）→ gate fast 验收：编译 4 错（:301 Registration 未限定 / 3×裸 SceneShutdown 别名查找失效）+ 链接 1 重定义（替身⑥ FixedStr256::Set × gate 闭包真 decoders.cpp——tw 替身⑥ 注记预警命中）+ 运行 t06 SIGABRT。\n2. **主会话直修四处**（备案）：限定名 ×4 + 替身⑥ 移除（真值 TU 入链条件达成，tw 预警命中）→ **9/10 用例转绿**。\n3. **余 t06 归 tw 返修单 #1**：真 hook 走真解码路径，tw raw blob 非合法格式撞断言——返修指引 (a) 合法最小 blob 构造 或 (b) 降级为合法输入最小断言集（细节面归 codec tw）。\n4. **在途**：tw-scene-transition #1（替身 IR 双根直列修正）+ tw-scene-facade #1（t06 对齐）。齐 → 全簇 fast 双口径 → full 四态 → D1 跨叶仲裁单（附波及面对比，倾向 transition 侧补偿注销）→ tested + #M13 收官。",
+    "timestamp": "2026-12-02T11:15:43.653Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210249007-9ky9ww",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【scene-C tw 中段续二 · transition #2 + facade #1 双线在途】\n\n1. **tw-transition #1 修正生效半程**：起步段 r.value==2 ✓，但切换段 4 处败（:752 展开 5==3 旧集残留）——根因取证 = **测试场景构造缺陷（非 D1）**：手工 InstantiateLevel 建旧集不在 S-4 activeLevel 视野（首事务 Null 跳过销旧，S-6 活跃 Level 登记入口未交付——impl transition 落位注记 3 已声明该缝）→ **返修单 #2 已发**：起步段改经 S-4 首次切换建立旧集（Idle→Start(A)→Done→基线，再切 B 验证销旧建新），手工段删除。\n2. **编排注记**：S-6 活跃 Level 登记入口缺口与 D1 仲裁同区——若详设 §4 要求 S-6 装配登记引导关卡，facade 叶可能缺该 API 面——建议随 facade tw #1 落位后一并核对详设（若缺 → facade 叶 #2 或 ARB 登记）。\n3. 在途：tw-transition #2 + tw-facade #1。齐 → 全簇 fast 双口径 → full 四态 → D1 跨叶仲裁单（倾向 transition 侧补偿注销）→ tested + #M13 收官。",
+    "timestamp": "2026-12-02T11:17:29.007Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796210302469-8vs13e",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【S-6 登记入口详设核对判定 · 框架第二分支】\n\n逐字对照依据（docs/scene/transition_detailed_design.md §4 :80-85 + §2 :50-56 + facade_detailed_design.md 全文 + 模块详设）：\n1. transition 详设 §4 时序五段（初始化/启动/每帧/失败/关停）**无「S-6 装配登记活跃 Level」API 面**——StartTransition 为唯一事务入口，:80「初始化：无独立初始化（上下文槽位随 Init 预分配，Idle 态）」未含引导关卡登记语义；\n2. facade 详设三 API（SceneInit/SceneShutdown/QuerySceneStats）+ SceneConfig 空结构（S-6-ARB-3 方案 A）均无活跃 Level 登记参数；\n3. 实现侧首事务 activeLevel=Null 跳过销旧 = 详设 §4 时序的自然承载（无前置活跃态可销）；「引导关卡」用法 = App 装配层以 StartTransition 加载首关（首事务建新无销毁），无需登记 API。\n\n**判定：详设未承诺该面 → 框架第二分支**：\n- 转 guardian 队列登记（第 10 项，与 D1 仲裁同区并列）：「引导关卡登记入口缺口——v1 单活跃假设下 App 以首事务 StartTransition 承载，若 S-ARB-4 多活跃演进需重审登记面」；\n- 测试场景按 S-4 首切正路承接（tw #2 路径正确），不阻塞 scene-C 收官，facade 免返修 #2。",
+    "timestamp": "2026-12-02T11:18:22.469Z",
+    "read": true
   }
 ]
