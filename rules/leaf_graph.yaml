@@ -332,6 +332,128 @@ leaves:
     design_doc: docs/scene/facade_detailed_design.md
     exempt: false
     notes: S-6 门面；S-6-ARB-2 方案 B（零 Profiler 符号）；模块级另需 Asset（资源类型注册）——派发闸门 GATE-ASSET-MODULE-1；App 只读查询面冻结二项
+  # ============ asset 11 叶（split_L1 v1.0 guardian 通过（2026-11-29）；2026-12-01 补登记：批次 3 编码前置仲裁已解除，簇待建）============
+  - id: asset/guid
+    module: asset
+    deps: []
+    est_lines: 180
+    design_doc: docs/asset/guid_detailed_design.md
+    exempt: false
+    notes: AS-1 Guid 基元（哈希生成/文本往返/Null）；模块内零依赖最底层；模块级仅 Core
+  - id: asset/decoders
+    module: asset
+    deps: []
+    est_lines: 380
+    design_doc: docs/asset/decoders_detailed_design.md
+    exempt: false
+    impl_extra: [src/asset/loaders/ktex_stb_loader.cpp]
+    notes: AS-6 解码钩子（stb/.ktex + tinygltf/.kmesh）；纯被调用叶零模块内出边；DEP-R08 stb 限 src/asset/loaders/（ktex_stb_loader.cpp 为本叶额外 TU，stb_image.h 已投放该目录）；模块级 Core/Math
+  - id: asset/registry
+    module: asset
+    deps: [asset/guid]
+    est_lines: 450
+    design_doc: docs/asset/registry_detailed_design.md
+    exempt: false
+    notes: AS-2 共享数据轴唯一 Owner（Record 状态机/句柄代际/RefDelta/类型注册表存储）；asset_type_hooks.h 模块级契约头归属本叶；T-1 Scene S-6 表达位义务（0.0 份额合法）；模块级 Core
+  - id: asset/persistence
+    module: asset
+    deps: [asset/guid]
+    est_lines: 300
+    design_doc: docs/asset/persistence_detailed_design.md
+    exempt: false
+    notes: AS-9 磁盘形态唯一读写面（asset_formats.h schema 0x0002 唯一定义点/.guid 固化/包清单/块索引）；模块级 Core
+  - id: asset/migrator
+    module: asset
+    deps: [asset/persistence]
+    est_lines: 280
+    design_doc: docs/asset/migrator_detailed_design.md
+    exempt: false
+    notes: AS-7 迁移链执行引擎+内置迁移器（A-ARB-5 方案 B）；仅依赖 asset_formats.h 契约头；纯数据变换禁 GPU；模块级 Core
+  - id: asset/gpu_assembly
+    module: asset
+    deps: [asset/registry]
+    est_lines: 260
+    design_doc: docs/asset/gpu_assembly_detailed_design.md
+    exempt: false
+    notes: AS-5 [Game 提交点] GPU 装配（EnqueueUpload/Ready 翻转/AssetLoaded 唯一发布点/CPU-only 直通=T-1 表达位）；模块级 RAHI/Core
+  - id: asset/eviction
+    module: asset
+    deps: [asset/registry]
+    est_lines: 220
+    design_doc: docs/asset/eviction_detailed_design.md
+    exempt: false
+    notes: AS-4 LRU 驱逐与账本（85%/95% 阈值/时间轮/帧尾安全队列联动）；模块级 RAHI（仅 Destroy）/Core
+  - id: asset/load_pipeline
+    module: asset
+    deps: [asset/registry, asset/gpu_assembly, asset/decoders, asset/migrator, asset/persistence, asset/guid]
+    est_lines: 470
+    design_doc: docs/asset/load_pipeline_detailed_design.md
+    exempt: false
+    notes: AS-3 异步加载管线执行编排（IO 线程池/MPSC 1024/依赖 DFS 环检测/解码调度/迁移链调用位）；接近红线已预留优先级调度表数据化裁剪方向；模块级 Core/RAHI（仅回调接收）
+  - id: asset/hot_reload
+    module: asset
+    deps: [asset/registry, asset/load_pipeline]
+    est_lines: 200
+    design_doc: docs/asset/hot_reload_detailed_design.md
+    exempt: false
+    notes: AS-8 热重载（Watch 消费/重走管线/原子替换/AssetReloaded 唯一发布点）；模块级 Core
+  - id: asset/importers
+    module: asset
+    deps: [asset/guid, asset/persistence]
+    est_lines: 320
+    design_doc: docs/asset/importers_detailed_design.md
+    exempt: false
+    notes: AS-10 assetc 导入工具支撑库（离线/运行时分离，零运行时入边）；DEP-R08 tinygltf 限 src/asset/importers/；模块级 Core/Math
+  - id: asset/facade
+    module: asset
+    deps: [asset/registry, asset/load_pipeline, asset/eviction, asset/hot_reload, asset/persistence]
+    est_lines: 420
+    design_doc: docs/asset/facade_detailed_design.md
+    exempt: false
+    notes: AS-11 对外唯一声明点（v1-frozen 加载面逐字冻结 + ST-ARB-4 Erased 族分派/Init Shutdown 编排/错误码 0x0005_xxxx）；禁直调 AS-5/6/7/10；模块级 Core/Profiler（可选边）
+  # ============ profiler 6 叶（split_L1 v1.0 待 guardian 校验；2026-12-01 补登记：与 asset 部分并行，簇待建）============
+  - id: profiler/prof_macros_contracts
+    module: profiler
+    deps: []
+    est_lines: 230
+    design_doc: docs/profiler/prof_macros_contracts_detailed_design.md
+    exempt: false
+    notes: PF-A 打点宏与裁剪守卫契约；层内零出边纯契约底座；模块外观测边唯一 include 面；模块级仅 Core
+  - id: profiler/collection
+    module: profiler
+    deps: [profiler/prof_macros_contracts]
+    est_lines: 240
+    design_doc: docs/profiler/collection_detailed_design.md
+    exempt: false
+    notes: PF-B 收集层与线程槽（SPSC 环形/槽表 CAS/计数器累加表）；预分配 Tag=Profiler；模块级仅 Core
+  - id: profiler/aggregation_snapshot
+    module: profiler
+    deps: [profiler/collection, profiler/prof_macros_contracts]
+    est_lines: 330
+    design_doc: docs/profiler/aggregation_snapshot_detailed_design.md
+    exempt: false
+    notes: PF-C 聚合与快照（引用计数快照槽池/双缓冲 front 原子交换唯一落位/帧历史环形）；模块级仅 Core
+  - id: profiler/query_budget
+    module: profiler
+    deps: [profiler/aggregation_snapshot, profiler/prof_macros_contracts]
+    est_lines: 190
+    design_doc: docs/profiler/query_budget_detailed_design.md
+    exempt: false
+    notes: PF-D 查询门面与预算预警（四 Query/PerfBudgetBreach 发布）；模块级 Core（事件总线）
+  - id: profiler/export_chain
+    module: profiler
+    deps: [profiler/prof_macros_contracts, profiler/aggregation_snapshot]
+    est_lines: 240
+    design_doc: docs/profiler/export_chain_detailed_design.md
+    exempt: false
+    notes: PF-F 导出链（BinaryV1 组装/Core §2.9 IO 投递通道唯一接缝/终态事件）；全模块落盘调用零出现口径落位；模块级 Core
+  - id: profiler/sampling_thread_lifecycle
+    module: profiler
+    deps: [profiler/prof_macros_contracts, profiler/collection, profiler/aggregation_snapshot, profiler/export_chain]
+    est_lines: 270
+    design_doc: docs/profiler/sampling_thread_lifecycle_detailed_design.md
+    exempt: false
+    notes: PF-E 采样线程与模块生命周期（全模块唯一 std::thread 面/Init 预分配编排 ≤4MB/THR-R09 关停序）；模块级 Core
   # ============ app 4 叶（split_L1 v1.2；2026-12-01 补登记：全部 frozen；上游模块未实现，簇暂不入状态库）============
   - id: app/config_source
     module: app

@@ -9,14 +9,15 @@
 //       迁移器注册 [Game] 初始化期，DEBUG 单线程断言）。
 // 内存：解码/编码临时经瞬态 FrameArena（MEM-R02 用完即弃；溢出降级 GeneralHeap，
 //       C-ARB-2）；迁移器注册表进程级存续（详设 §4.4 关停后保留，Tag=Scene）。
+// IR 承载 = codec NodeTree v1.1（root 主指针 + arena 回指；构建面 = TreeNode 9 API
+//       arena 承载增量构建；解码产物 build_arena=null 只读——Set*/AddChild 拒绝）。
+//       叶内约定两侧自洽：实体="entity"、组件子节点="component"（kv 匿名块
+//       {"id"=十进制} + 字节块 {"data"=POD 原始内存}）、根="root"；未知节点透传
+//       跳过（codec §5）。版本头 = 双载体原语（文本/二进制对称，§4 组合口径）。
 // 禁边：无任何向下游出边（S-5b→S-2 反向出边禁令维持）；共享分发器唯一归属本叶
 //       （S-5b-ARB-4 方案 A，S-2 单向消费 DispatchLevelIr）。
-// 闸门注记：编译与测试由主会话执行（本叶不写测试，test-writer 按详设 §8 另派）。
-// =============================================================================
-// 编译命令（主会话闸门口径，scene-B 簇级联编）：
-// clang++ -std=c++20 -Iinclude src/scene/level_ops.cpp src/scene/*.cpp
-//         src/scene/codec*.cpp src/ecs/*.cpp src/core/*.cpp src/core/*/*.cpp
-// （codec 头/实现由并行叶交付——上游实现代码可能尚不存在，签名以其冻结详设 §2 为准）
+// 闸门注记：编译与测试由主会话执行（本叶不写测试，test-writer 按详设 §8 另派）；
+//       本版为簇 scene-B 返修第 2 轮（对齐 codec v1.1 构建面/双载体版本头契约）。
 // =============================================================================
 
 #include "scene/level_ops.hpp"
@@ -32,14 +33,16 @@ namespace {
 // 瞬态 IR arena 容量（溢出降级 GeneralHeap Tag=PerFrame，C-ARB-2；序列化为低频
 // 路径不受 MEM-R05 稳态零分配约束）。
 inline constexpr core::u64 kIrArenaBytes = 1u << 20;
-// 子树/IR 遍历深度护栏（超过 = 结构异常显式失败，不静默截断——codec §5 同口径）。
+// 子树/IR 遍历深度护栏（超过 = 结构异常显式失败，不静默截断——codec §5 同口径；
+// 解码侧 codec kMaxParseDepth=64 先行兜底，本护栏为构建/分发侧独立防线）。
 inline constexpr core::u32 kMaxIrDepth = 256;
 
-// ---- IR 节点命名约定（叶内两侧自洽；NodeTree 非实体语义，codec §2）-------------
-inline constexpr std::string_view kNodeEntity = "entity";       // 实体节点（嵌套 = 层级）
-inline constexpr std::string_view kNodeComponent = "component"; // 组件节点
-inline constexpr std::string_view kKeyComponentId = "id";       // 组件节点键值块：ComponentId
-inline constexpr std::string_view kKeyData = "data";            // 组件节点字节块：POD 原始内存
+// ---- IR 节点命名约定（叶内两侧自洽；NodeTree 非实体语义，codec §3）-------------
+inline constexpr std::string_view kNodeEntity = "entity";      // 实体节点（嵌套 = 层级）
+inline constexpr std::string_view kNodeComponent = "component"; // 组件子节点
+inline constexpr std::string_view kNodeRoot = "root";          // 树根节点名
+inline constexpr std::string_view kKeyComponentId = "id";      // 组件节点 kv 键（十进制 u64）
+inline constexpr std::string_view kKeyData = "data";           // 组件节点字节块名（POD 原始内存）
 
 // ---- 结构组件排外面（层级/根集 = 结构数据：经冻结布局重建，不消费字节块）--------
 // RootSet 为派生结构不参与序列化（scene_hierarchy.h §2 冻结面注记）。
@@ -107,30 +110,36 @@ core::u32 CollectRegistered(core::FrameArena& arena, RegEntry** outEntries) noex
     return n;
 }
 
-// ---- 序列化子树构建（rootScope 子树遍历经 S-1 层级结构只读访问；S-1 冻结布局）----
+// ---- 序列化子树构建（S-1 层级结构只读访问 → TreeNode 构建面，codec v1.1 §4）----
+// 构建面 = codec 唯一通道：AddChild 返回 arena 主节点指针（别名稳定）；SetU64/
+// SetBlock 失败 = arena 耗尽/非法宿主（透传调用方，§5 显式失败）。
 struct SerializeFilter {
     const RegEntry* entries = nullptr;
     core::u32 count = 0;
 };
 
-// 深度先序：实体节点嵌套 = 层级；组件节点 = 键值块 {id} + 字节块 {data}（组件
-// POD 原始内存，MEM-R08 trivially-copyable 块拷贝——经 ECS-R02 注册期门槛保证）。
-core::ErrorCode SerializeSubtree(ecs::World& world, ecs::Entity e, codec::NodeTree* parentNode,
-                                 core::FrameArena& arena, const SerializeFilter& filter,
-                                 core::u32 depth) {
+// 深度先序：实体节点 = AddChild("entity")；组件 = 子节点 "component"（kv 匿名块
+// {"id"=十进制} + 字节块 {"data"=POD 原始内存 arena 拷贝，MEM-R08——ECS-R02 注册期
+// 门槛保证 trivially-copyable}）；子实体经 S-1 HierarchyPayload 邻接链递归嵌套。
+core::ErrorCode SerializeEntitySubtree(ecs::World& world, ecs::Entity e, TreeNode* parentNode,
+                                       core::FrameArena& arena, const SerializeFilter& filter,
+                                       core::u32 depth) {
     if (depth > kMaxIrDepth) {
         core::Log(core::LogLevel::Error, "scene.level_ops",
                   "序列化子树深度超出护栏（{}）——结构异常显式失败", kMaxIrDepth);
         return kErrorSceneInvalidParam;
     }
-    codec::NodeTree* node = parentNode->AddChild(arena, kNodeEntity);
+    TreeNode* node = parentNode->AddChild(arena, kNodeEntity);
     if (node == nullptr) {
         return ecs::kErrorOutOfMemory;
     }
     for (core::u32 i = 0; i < filter.count; ++i) {
         const RegEntry& re = filter.entries[i];
-        if (IsStructuralComponent(re.id) || !ecs::WorldHasComponent(world, e, re.id)) {
-            continue; // 结构组件经层级 API/冻结布局重建；未持有组件跳过
+        if (IsStructuralComponent(re.id)) {
+            continue; // 结构组件经层级 API/冻结布局重建（根集亦为派生结构）
+        }
+        if (!ecs::WorldHasComponent(world, e, re.id)) {
+            continue;
         }
         if (!re.serializable) {
             UnserializedWarn(re.id, "serialize"); // 钩子缺失：字段跳过 + Warn（不失败）
@@ -140,10 +149,10 @@ core::ErrorCode SerializeSubtree(ecs::World& world, ecs::Entity e, codec::NodeTr
         if (p == nullptr) {
             continue; // 防御：Has/Read 窗口内不一致（理论不可达）
         }
-        codec::NodeTree* comp = node->AddChild(arena, kNodeComponent);
+        TreeNode* comp = node->AddChild(arena, kNodeComponent);
         if (comp == nullptr || !comp->SetU64(kKeyComponentId, re.id) ||
             (re.size > 0 && !comp->SetBlock(kKeyData, p, re.size))) {
-            return ecs::kErrorOutOfMemory; // 节点/块写入失败 = arena 分配失败（codec §5）
+            return ecs::kErrorOutOfMemory; // 构建面失败 = arena 耗尽/非法宿主（codec §5）
         }
     }
     const HierarchyPayload* h = world.Get<HierarchyPayload>(e);
@@ -152,7 +161,7 @@ core::ErrorCode SerializeSubtree(ecs::World& world, ecs::Entity e, codec::NodeTr
     }
     for (ecs::Entity c = h->firstChild; c.IsValid();) {
         const HierarchyPayload* hc = world.Get<HierarchyPayload>(c);
-        const core::ErrorCode ec = SerializeSubtree(world, c, node, arena, filter, depth + 1);
+        const core::ErrorCode ec = SerializeEntitySubtree(world, c, node, arena, filter, depth + 1);
         if (ec != core::kErrorOk) {
             return ec;
         }
@@ -161,58 +170,56 @@ core::ErrorCode SerializeSubtree(ecs::World& world, ecs::Entity e, codec::NodeTr
     return core::kErrorOk;
 }
 
-struct BuildOutcome {
-    codec::NodeTree* tree = nullptr;
-    core::ErrorCode error = core::kErrorOk;
-};
-
-BuildOutcome BuildLevelTree(ecs::World& world, const ecs::Entity* roots, core::u32 rootCount,
-                            core::FrameArena& arena, const SerializeFilter& filter) {
-    BuildOutcome out{};
-    for (core::u32 i = 0; i < rootCount && out.error == core::kErrorOk; ++i) {
-        if (!roots[i].IsValid() || !world.IsAlive(roots[i])) {
-            out.error = kErrorSceneInvalidParam; // 悬垂根：显式失败
-            break;
-        }
-        out.tree = (out.tree != nullptr) ? out.tree : codec::NodeTree::Create(arena);
-        if (out.tree == nullptr) {
-            out.error = ecs::kErrorOutOfMemory;
-            break;
-        }
-        out.error = SerializeSubtree(world, roots[i], out.tree, arena, filter, 0);
+// 树根：TreeNode::Create 主指针 + NodeTree{root, &arena} 取视图；children = 根实体
+// 子树序（构建完成后即可编码——codec §4 组合口径）。
+core::Result<NodeTree> BuildLevelTree(ecs::World& world, const ecs::Entity* roots,
+                                      core::u32 rootCount, core::FrameArena& arena,
+                                      const SerializeFilter& filter) {
+    TreeNode* rootNode = TreeNode::Create(arena, kNodeRoot);
+    if (rootNode == nullptr) {
+        return core::Result<NodeTree>{ecs::kErrorOutOfMemory};
     }
-    return out;
+    for (core::u32 i = 0; i < rootCount; ++i) {
+        if (!roots[i].IsValid() || !world.IsAlive(roots[i])) {
+            return core::Result<NodeTree>{kErrorSceneInvalidParam}; // 悬垂根：显式失败
+        }
+        const core::ErrorCode ec = SerializeEntitySubtree(world, roots[i], rootNode, arena, filter, 0);
+        if (ec != core::kErrorOk) {
+            return core::Result<NodeTree>{ec};
+        }
+    }
+    return core::MakeOk(NodeTree{rootNode, &arena});
 }
 
 // ---- IR 实体表收集（分发 Pass1：全树结构校验先于任何入队——不产出半截实体集）----
 // parent/next/firstChild = 实体表索引（-1 = 无；core 无符号别名不含 i32，直接
 // std::int32_t——交付报告登记）。arena 倍增承载（单遍收集，无计数预遍历）。
 struct IrEntity {
-    const codec::NodeTree* node = nullptr;
+    const TreeNode* node = nullptr;
     std::int32_t parent = -1;
     std::int32_t next = -1;
     std::int32_t firstChild = -1;
     core::u32 depth = 0;
 };
 
-// 组件节点单遍行走（分发两遍式共享同一走树逻辑）：enqueue=false 仅校验 + 告警计数
-//（未注册 → 跳过 + Warn，不失败；块长/结构非法 → InvalidParam 显式失败）；
-// enqueue=true 入队（须已通过 Pass1——异常项防御性跳过，不重复告警）。
-core::ErrorCode WalkComponents(const codec::NodeTree& entityNode, bool enqueue,
+// 组件子节点单遍行走（分发两遍式共享同一走树逻辑）：enqueue=false 仅校验 + 告警
+// 计数（未注册 → 跳过 + Warn，不失败；id 非法/块长不匹配/结构组件入文 →
+// InvalidParam 显式失败）；enqueue=true 入队（须已通过 Pass1——异常项防御性跳过）。
+core::ErrorCode WalkComponents(const TreeNode& entityNode, bool enqueue,
                                ecs::CommandBuffer* commands, ecs::Entity handle,
                                const char* where) {
-    for (core::u32 i = 0; i < entityNode.ChildCount(); ++i) {
-        const codec::NodeTree* comp = entityNode.Child(i);
-        if (comp == nullptr || comp->Name() != kNodeComponent) {
-            continue; // 未知节点保留透传（codec §5）
+    for (TreeNode* const compPtr : entityNode.children) {
+        const TreeNode& comp = *compPtr;
+        if (comp.Name() != kNodeComponent) {
+            continue; // 子实体节点/未知节点：本遍不消费（保留透传，codec §5）
         }
         core::u64 id = 0;
-        if (!comp->FindU64(kKeyComponentId, &id) || id > 0xFFFFu) {
-            return kErrorSceneInvalidParam; // 组件节点结构非法（损坏输入显式失败）
+        if (!comp.FindU64(kKeyComponentId, &id) || id > 0xFFFFu) {
+            return kErrorSceneInvalidParam; // 组件 id 非法/缺失（损坏输入显式失败）
         }
         const auto cid = static_cast<ecs::ComponentId>(id);
         if (IsStructuralComponent(cid)) {
-            continue; // 结构组件经冻结布局重建，不消费字节块
+            return kErrorSceneInvalidParam; // 结构组件禁入文件（序列化侧恒排除）
         }
         const ecs::ComponentInfo* info = ecs::IsRegistered(cid) ? ecs::Describe(cid) : nullptr;
         if (info == nullptr) {
@@ -222,9 +229,9 @@ core::ErrorCode WalkComponents(const codec::NodeTree& entityNode, bool enqueue,
             continue;
         }
         core::u64 blockSize = 0;
-        const void* block = comp->FindBlock(kKeyData, &blockSize);
+        const void* block = comp.FindBlock(kKeyData, &blockSize);
         const bool sizeOk = (info->size > 0) ? (block != nullptr && blockSize == info->size)
-                                             : (block == nullptr || blockSize == 0);
+                                             : (block == nullptr); // tag 禁携带字节块
         if (!sizeOk) {
             return kErrorSceneInvalidParam; // 数据块缺失/块长不匹配 = 结构非法
         }
@@ -236,7 +243,7 @@ core::ErrorCode WalkComponents(const codec::NodeTree& entityNode, bool enqueue,
     return core::kErrorOk;
 }
 
-core::ErrorCode CollectEntityNodes(const codec::NodeTree& parent, std::int32_t parentIdx,
+core::ErrorCode CollectEntityNodes(const TreeNode& parent, std::int32_t parentIdx,
                                    core::u32 depth, core::FrameArena& arena, IrEntity** list,
                                    core::u32* count, core::u32* cap, const char* where) {
     if (depth > kMaxIrDepth) {
@@ -245,15 +252,12 @@ core::ErrorCode CollectEntityNodes(const codec::NodeTree& parent, std::int32_t p
         return kErrorSceneInvalidParam;
     }
     std::int32_t prev = -1;
-    for (core::u32 i = 0; i < parent.ChildCount(); ++i) {
-        const codec::NodeTree* child = parent.Child(i);
-        if (child == nullptr) {
-            return kErrorSceneInvalidParam;
-        }
-        if (child->Name() != kNodeEntity) {
+    for (TreeNode* const childPtr : parent.children) {
+        const TreeNode& child = *childPtr;
+        if (child.Name() != kNodeEntity) {
             continue; // 未知节点保留透传
         }
-        const core::ErrorCode vc = WalkComponents(*child, false, nullptr, ecs::Entity::Null(), where);
+        const core::ErrorCode vc = WalkComponents(child, false, nullptr, ecs::Entity::Null(), where);
         if (vc != core::kErrorOk) {
             return vc;
         }
@@ -270,14 +274,14 @@ core::ErrorCode CollectEntityNodes(const codec::NodeTree& parent, std::int32_t p
             *cap = nextCap;
         }
         const core::u32 idx = (*count)++;
-        (*list)[idx] = IrEntity{child, parentIdx, -1, -1, depth};
+        (*list)[idx] = IrEntity{&child, parentIdx, -1, -1, depth};
         if (prev >= 0) {
             (*list)[static_cast<core::u32>(prev)].next = static_cast<std::int32_t>(idx);
         } else if (parentIdx >= 0) {
             (*list)[static_cast<core::u32>(parentIdx)].firstChild = static_cast<std::int32_t>(idx);
         }
         prev = static_cast<std::int32_t>(idx);
-        const core::ErrorCode cc = CollectEntityNodes(*child, static_cast<std::int32_t>(idx),
+        const core::ErrorCode cc = CollectEntityNodes(child, static_cast<std::int32_t>(idx),
                                                       depth + 1, arena, list, count, cap, where);
         if (cc != core::kErrorOk) {
             return cc;
@@ -303,7 +307,7 @@ core::Result<void> RegisterMigrator(core::u16 schemaId, core::u16 fromVer, core:
                 "迁移器注册须于初始化期单线程执行（详设 §8 并发行）");
     }
 #endif
-    if (fn == nullptr || schemaId != core::kSchemaIdScene || fromVer >= toVer ||
+    if (fn == nullptr || schemaId != kSceneSchemaId || fromVer >= toVer ||
         toVer != static_cast<core::u16>(fromVer + 1)) {
         // 逐级不跳步口径在注册面同约束（链式执行仅查询相邻级键——详设 §7）。
         return core::MakeErr<void>(kErrorSceneInvalidParam,
@@ -323,12 +327,12 @@ core::Result<void> RegisterMigrator(core::u16 schemaId, core::u16 fromVer, core:
 // =============================================================================
 // 共享钩子分发器实现单元（S-5b-ARB-4 方案 A；S-2 经既有单向边消费）
 // =============================================================================
-core::Result<u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& commands) {
-    if (ir.tree == nullptr || ir.arena == nullptr) {
-        return core::MakeErr<u32>(kErrorSceneInvalidParam, "LevelIR.tree/arena 为空");
+core::Result<core::u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& commands) {
+    if (ir.tree == nullptr || ir.tree->root == nullptr || ir.arena == nullptr) {
+        return core::MakeErr<core::u32>(kErrorSceneInvalidParam, "LevelIR.tree/root/arena 为空");
     }
-    if (ir.header.schemaId != core::kSchemaIdScene) {
-        return core::MakeErr<u32>(kErrorSceneInvalidParam, "LevelIR.schemaId 非 Scene 格式");
+    if (ir.header.schemaId != kSceneSchemaId) {
+        return core::MakeErr<core::u32>(kErrorSceneInvalidParam, "LevelIR.schemaId 非 Scene 格式");
     }
     ecs::World& world = ecs::ECS::GetWorld();
     core::FrameArena& arena = *ir.arena;
@@ -337,12 +341,13 @@ core::Result<u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& command
     IrEntity* list = nullptr;
     core::u32 count = 0;
     core::u32 cap = 0;
-    const core::ErrorCode ec = CollectEntityNodes(*ir.tree, -1, 0, arena, &list, &count, &cap, "dispatch");
+    const core::ErrorCode ec =
+        CollectEntityNodes(*ir.tree->root, -1, 0, arena, &list, &count, &cap, "dispatch");
     if (ec != core::kErrorOk) {
-        return core::Result<u32>{ec};
+        return core::Result<core::u32>{ec};
     }
     if (count == 0) {
-        return core::MakeOk<u32>(0); // 空树（边界用例）
+        return core::MakeOk<core::u32>(0); // 空树（边界用例）
     }
 
     // ---- RootSet 容量预检（先于入队——挂根容量耗尽 = 显式 OOM，S-1 同口径）----
@@ -355,13 +360,13 @@ core::Result<u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& command
         roots = *rs;
     }
     if (roots.count + newRoots > kRootSetCapacity) {
-        return core::MakeErr<u32>(ecs::kErrorOutOfMemory, "RootSet 容量耗尽（详设 §5 OOM 语义）");
+        return core::MakeErr<core::u32>(ecs::kErrorOutOfMemory, "RootSet 容量耗尽（详设 §5 OOM 语义）");
     }
 
     // ---- Pass2：占位实体 + 组件字节块 + 层级/根集结构重建（全部经 CB 入队，ECS-R04）----
     ecs::Entity* handles = static_cast<ecs::Entity*>(arena.Alloc(sizeof(ecs::Entity) * count, alignof(ecs::Entity)));
     if (handles == nullptr) {
-        return core::MakeErr<u32>(ecs::kErrorOutOfMemory, "实体句柄表 arena 分配失败");
+        return core::MakeErr<core::u32>(ecs::kErrorOutOfMemory, "实体句柄表 arena 分配失败");
     }
     for (core::u32 i = 0; i < count; ++i) {
         handles[i] = commands.CreateEntity(); // 占位句柄（flush 前不可用，ECS-7 §2.3）
@@ -382,9 +387,15 @@ core::Result<u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& command
             roots.roots[roots.count++] = handles[i]; // 挂根（容量已预检）
         }
     }
-    ecs::detail::CmdBufferSingletonAddImpl(commands, ecs::ComponentTraits<RootSetPayload>::kId,
-                                           &roots, sizeof(RootSetPayload));
-    return core::MakeOk<u32>(count);
+    if (RootSetPayload* dst = world.GetSingleton<RootSetPayload>(); dst != nullptr) {
+        *dst = roots; // 既有单例：值直写（S-1 WriteRoots 先例同口径——AddColumn 对已含列
+                      // 幂等 no-op，SingletonAdd 通道会静默吞掉更新；占位句柄值在
+                      // flush 后保持稳定，ECS-7 §2.3 值语义）
+    } else {
+        ecs::detail::CmdBufferSingletonAddImpl(commands, ecs::ComponentTraits<RootSetPayload>::kId,
+                                               &roots, sizeof(RootSetPayload));
+    }
+    return core::MakeOk<core::u32>(count);
 }
 
 // =============================================================================
@@ -392,10 +403,11 @@ core::Result<u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& command
 // =============================================================================
 namespace {
 
-// 公共主体：瞬态 arena 承载构建面；encode = 版本头写出 + S-5a 单遍编码。
+// 公共主体：瞬态 arena 承载构建面；encode = 版本头先行写出 + S-5a 单遍编码
+//（组合口径 §4：WriteSchemaVersionHeader → Encode*，双载体对称）。
 template <typename EncodeFn>
-core::Result<void> SerializeLevelCommon(ecs::Entity rootScope, codec::FormatKind expectFormat,
-                                        codec::FormatKind format, EncodeFn&& encode) {
+core::Result<void> SerializeLevelCommon(ecs::Entity rootScope, FormatKind expectFormat,
+                                        FormatKind format, EncodeFn&& encode) {
     if (format != expectFormat) {
         return core::MakeErr<void>(kErrorSceneInvalidParam, "Writer 形态与 FormatKind 不一致");
     }
@@ -413,37 +425,37 @@ core::Result<void> SerializeLevelCommon(ecs::Entity rootScope, codec::FormatKind
         arena.Shutdown();
         return core::MakeErr<void>(ecs::kErrorOutOfMemory, "注册组件面收集 arena 分配失败");
     }
-    const BuildOutcome built = BuildLevelTree(world, &rootScope, 1, arena, SerializeFilter{entries, regCount});
-    if (built.error != core::kErrorOk) {
+    const core::Result<NodeTree> built =
+        BuildLevelTree(world, &rootScope, 1, arena, SerializeFilter{entries, regCount});
+    if (built.IsErr()) {
         arena.Shutdown();
         return core::Result<void>{built.error};
     }
-    const core::Result<void> r = encode(*built.tree);
+    const core::Result<void> r = encode(built.value);
     arena.Shutdown();
     return r;
 }
 
 } // namespace
 
-core::Result<void> SerializeLevel(ecs::Entity rootScope, codec::TextWriter& writer,
-                                  codec::FormatKind format) {
+core::Result<void> SerializeLevel(ecs::Entity rootScope, TextWriter& writer, FormatKind format) {
     return SerializeLevelCommon(
-        rootScope, codec::FormatKind::TextDebug, format,
-        [&writer](codec::NodeTree& t) {
-            const core::Result<void> hw = codec::WriteSchemaVersionHeader(
-                writer, codec::SchemaVersionFields{core::kSchemaIdScene, kSceneFormatVersion});
-            return hw.IsErr() ? hw : codec::EncodeText(t, writer);
+        rootScope, FormatKind::TextDebug, format,
+        [&writer](const NodeTree& t) -> core::Result<void> {
+            const core::Result<void> hw =
+                WriteSchemaVersionHeader(writer, SchemaVersionFields{kSceneSchemaId, kSceneFormatVersion});
+            return hw.IsErr() ? hw : EncodeText(t, writer);
         });
 }
 
 core::Result<void> SerializeLevel(ecs::Entity rootScope, core::BinaryWriter& writer,
-                                  codec::FormatKind format) {
+                                  FormatKind format) {
     return SerializeLevelCommon(
-        rootScope, codec::FormatKind::BinaryRuntime, format,
-        [&writer](codec::NodeTree& t) {
-            const core::Result<void> hw = codec::WriteSchemaVersionHeader(
-                writer, codec::SchemaVersionFields{core::kSchemaIdScene, kSceneFormatVersion});
-            return hw.IsErr() ? hw : codec::EncodeBinary(t, writer);
+        rootScope, FormatKind::BinaryRuntime, format,
+        [&writer](const NodeTree& t) -> core::Result<void> {
+            const core::Result<void> hw =
+                WriteSchemaVersionHeader(writer, SchemaVersionFields{kSceneSchemaId, kSceneFormatVersion});
+            return hw.IsErr() ? hw : EncodeBinary(t, writer);
         });
 }
 
@@ -452,11 +464,11 @@ core::Result<void> SerializeLevel(ecs::Entity rootScope, core::BinaryWriter& wri
 // =============================================================================
 namespace {
 
-// 迁移链闭合预检（缺级 = MigratorMissing；先于解码——详设 §4 时序；CI 校验迁移链
-// 闭合使完整链下该路径对正常产物不可达，详设 §5）。
+// 迁移链闭合预检（缺级 = MigratorMissing；先于解码——详设 §4 时序，文本/二进制
+// 对称成立；CI 校验迁移链闭合使完整链下该路径对正常产物不可达，详设 §5）。
 core::ErrorCode CheckMigrationChain(core::u16 fromVer) noexcept {
     for (core::u16 v = fromVer; v < kSceneFormatVersion; ++v) {
-        const core::u64 key = MigratorKey(core::kSchemaIdScene, v, static_cast<core::u16>(v + 1));
+        const core::u64 key = MigratorKey(kSceneSchemaId, v, static_cast<core::u16>(v + 1));
         if (Registry().map.Find(key) == nullptr) {
             core::Log(core::LogLevel::Error, "scene.level_ops",
                       "迁移链缺失（v{}→v{}）——MigratorMissing 显式终态（不静默降级）", v, v + 1);
@@ -467,10 +479,9 @@ core::ErrorCode CheckMigrationChain(core::u16 fromVer) noexcept {
 }
 
 // 迁移链逐级应用（vN→vN+1 不跳步；失败码透传——原因链保留最深失败，详设 §5）。
-core::ErrorCode ApplyMigrationChain(codec::NodeTree& tree, core::FrameArena& arena,
-                                    core::u16 fromVer) {
+core::ErrorCode ApplyMigrationChain(NodeTree& tree, core::FrameArena& arena, core::u16 fromVer) {
     for (core::u16 v = fromVer; v < kSceneFormatVersion; ++v) {
-        const core::u64 key = MigratorKey(core::kSchemaIdScene, v, static_cast<core::u16>(v + 1));
+        const core::u64 key = MigratorKey(kSceneSchemaId, v, static_cast<core::u16>(v + 1));
         MigrateFn* fn = Registry().map.Find(key);
         if (fn == nullptr) {
             return kErrorSceneMigratorMissing; // 防御冗余（预检已覆盖）
@@ -485,61 +496,62 @@ core::ErrorCode ApplyMigrationChain(codec::NodeTree& tree, core::FrameArena& are
     return core::kErrorOk;
 }
 
-// 公共主体：版本头判定/迁移链在解码前完成（详设 §4 时序）；解码产物 + 分发经
-// 瞬态 arena（解码→迁移→钩子写入后即弃——IR 栈上中间产物语义，详设 §3）。
+// 公共主体（文本/二进制对称）：版本头判定/迁移链在解码前完成（组合口径 §4）；
+// 解码产物 + 分发经瞬态 arena（解码→迁移→钩子写入后即弃——IR 栈上中间产物语义，
+// 详设 §3）。
 template <typename DecodeFn>
-core::Result<u32> DeserializeLevelCommon(core::VersionedHeader header, DecodeFn&& decode,
-                                         ecs::CommandBuffer& commands) {
-    if (header.schemaId != core::kSchemaIdScene) {
-        return core::MakeErr<u32>(kErrorSceneInvalidParam, "schemaId 非 Scene 格式（0x0003）");
+core::Result<core::u32> DeserializeLevelCommon(SchemaVersionFields header, DecodeFn&& decode,
+                                               ecs::CommandBuffer& commands) {
+    if (header.schema_id != kSceneSchemaId) {
+        return core::MakeErr<core::u32>(kErrorSceneInvalidParam, "schemaId 非 Scene 格式（0x0003）");
     }
     if (header.version > kSceneFormatVersion) {
-        return core::MakeErr<u32>(kErrorSceneVersionMismatch,
-                                  "文件版本新于运行时（提示编辑器重存，详设 §5）");
+        return core::MakeErr<core::u32>(kErrorSceneVersionMismatch,
+                                        "文件版本新于运行时（提示编辑器重存，详设 §5）");
     }
     const core::ErrorCode chain = CheckMigrationChain(header.version);
     if (chain != core::kErrorOk) {
-        return core::Result<u32>{chain};
+        return core::Result<core::u32>{chain};
     }
     core::FrameArena arena;
     if (!arena.Init(kIrArenaBytes)) {
-        return core::MakeErr<u32>(ecs::kErrorOutOfMemory, "反序列化瞬态 arena 初始化失败");
+        return core::MakeErr<core::u32>(ecs::kErrorOutOfMemory, "反序列化瞬态 arena 初始化失败");
     }
-    const core::Result<codec::NodeTree> decoded = decode(arena);
+    core::Result<NodeTree> decoded = decode(arena);
     if (decoded.IsErr()) {
         arena.Shutdown();
-        return core::Result<u32>{decoded.error}; // 损坏输入显式失败透传（S-5a 口径）
+        return core::Result<core::u32>{decoded.error}; // 损坏输入显式失败透传（S-5a 口径）
     }
     const core::ErrorCode migrated = ApplyMigrationChain(decoded.value, arena, header.version);
     if (migrated != core::kErrorOk) {
         arena.Shutdown();
-        return core::Result<u32>{migrated};
+        return core::Result<core::u32>{migrated};
     }
-    const core::Result<u32> r = DispatchLevelIr(LevelIR{header, &decoded.value, &arena}, commands);
+    const core::Result<core::u32> r = DispatchLevelIr(
+        LevelIR{core::VersionedHeader{header.schema_id, header.version}, &decoded.value, &arena},
+        commands);
     arena.Shutdown();
     return r;
 }
 
 } // namespace
 
-core::Result<u32> DeserializeLevel(codec::TextReader& reader, ecs::CommandBuffer& commands) {
-    const core::Result<codec::SchemaVersionFields> h = codec::ReadSchemaVersionHeader(reader);
+core::Result<core::u32> DeserializeLevel(TextReader& reader, ecs::CommandBuffer& commands) {
+    const core::Result<SchemaVersionFields> h = ReadSchemaVersionHeader(reader);
     if (h.IsErr()) {
-        return core::Result<u32>{h.error}; // 版本头字段读取失败（Core 段透传）
+        return core::Result<core::u32>{h.error}; // 版本头字段读取失败（Core 段透传）
     }
     return DeserializeLevelCommon(
-        core::VersionedHeader{h.value.schemaId, h.value.version},
-        [&reader](core::FrameArena& a) { return codec::DecodeText(reader, a); }, commands);
+        h.value, [&reader](core::FrameArena& a) { return DecodeText(reader, a); }, commands);
 }
 
-core::Result<u32> DeserializeLevel(core::BinaryReader& reader, ecs::CommandBuffer& commands) {
-    const core::Result<codec::SchemaVersionFields> h = codec::ReadSchemaVersionHeader(reader);
+core::Result<core::u32> DeserializeLevel(core::BinaryReader& reader, ecs::CommandBuffer& commands) {
+    const core::Result<SchemaVersionFields> h = ReadSchemaVersionHeader(reader);
     if (h.IsErr()) {
-        return core::Result<u32>{h.error};
+        return core::Result<core::u32>{h.error};
     }
     return DeserializeLevelCommon(
-        core::VersionedHeader{h.value.schemaId, h.value.version},
-        [&reader](core::FrameArena& a) { return codec::DecodeBinary(reader, a); }, commands);
+        h.value, [&reader](core::FrameArena& a) { return DecodeBinary(reader, a); }, commands);
 }
 
 // =============================================================================
@@ -584,18 +596,16 @@ core::Result<void> SnapshotWorld(std::span<const ecs::ComponentId> serializableS
         entries = nullptr; // 空集 = 全跳过（清单仅告警，不参与过滤）
     }
     const ecs::Span<const ecs::Entity> rootSet = GetRootEntities(); // [Any] 根集快照（当帧有效）
-    const BuildOutcome built = BuildLevelTree(world, rootSet.data,
-                                              static_cast<core::u32>(rootSet.count), arena,
-                                              SerializeFilter{entries, n});
-    if (built.error != core::kErrorOk) {
+    const core::Result<NodeTree> built =
+        BuildLevelTree(world, rootSet.data, static_cast<core::u32>(rootSet.count), arena,
+                       SerializeFilter{entries, n});
+    if (built.IsErr()) {
         arena.Shutdown();
         return core::Result<void>{built.error};
     }
-    const codec::SchemaVersionFields header{core::kSchemaIdScene, kSceneFormatVersion};
-    core::Result<void> r = codec::WriteSchemaVersionHeader(writer, header);
-    if (r.IsOk()) {
-        r = codec::EncodeBinary(*built.tree, writer);
-    }
+    const core::Result<void> hw =
+        WriteSchemaVersionHeader(writer, SchemaVersionFields{kSceneSchemaId, kSceneFormatVersion});
+    core::Result<void> r = hw.IsErr() ? hw : EncodeBinary(built.value, writer);
     arena.Shutdown();
     return r;
 }
@@ -606,11 +616,11 @@ core::Result<void> SnapshotWorld(std::span<const ecs::ComponentId> serializableS
 core::Result<void> RestoreWorld(core::BinaryReader& reader) {
     // 快照为非持久化产物：版本必须逐字相等（不执行迁移链——禁跨版本承诺，
     // split_L1 特化禁令；不等 → VersionMismatch 复用声明）。
-    const core::Result<codec::SchemaVersionFields> h = codec::ReadSchemaVersionHeader(reader);
+    const core::Result<SchemaVersionFields> h = ReadSchemaVersionHeader(reader);
     if (h.IsErr()) {
         return core::Result<void>{h.error};
     }
-    if (h.value.schemaId != core::kSchemaIdScene) {
+    if (h.value.schema_id != kSceneSchemaId) {
         return core::MakeErr<void>(kErrorSceneInvalidParam, "快照 schemaId 非 Scene 格式");
     }
     if (h.value.version != kSceneFormatVersion) {
@@ -621,15 +631,16 @@ core::Result<void> RestoreWorld(core::BinaryReader& reader) {
     if (!arena.Init(kIrArenaBytes)) {
         return core::MakeErr<void>(ecs::kErrorOutOfMemory, "快照还原瞬态 arena 初始化失败");
     }
-    const core::Result<codec::NodeTree> decoded = codec::DecodeBinary(reader, arena);
+    core::Result<NodeTree> decoded = DecodeBinary(reader, arena);
     if (decoded.IsErr()) {
         arena.Shutdown();
         return core::Result<void>{decoded.error}; // 损坏快照显式失败（未产出任何结构变更）
     }
     ecs::World& world = ecs::ECS::GetWorld();
     ecs::CommandBuffer commands = world.Commands();
-    const LevelIR ir{core::VersionedHeader{h.value.schemaId, h.value.version}, &decoded.value, &arena};
-    const core::Result<u32> dispatched = DispatchLevelIr(ir, commands);
+    const core::Result<core::u32> dispatched = DispatchLevelIr(
+        LevelIR{core::VersionedHeader{h.value.schema_id, h.value.version}, &decoded.value, &arena},
+        commands);
     if (dispatched.IsErr()) {
         arena.Shutdown();
         return core::Result<void>{dispatched.error};

@@ -21,13 +21,83 @@
       "name": "impl-scene-codec",
       "role": "实现 scene/codec 叶编码",
       "sessionId": "2fc150a721a7460cb41711b89d956b12",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "impl-scene-levelops@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "impl-scene-levelops",
       "role": "实现 scene/level_ops 叶编码",
       "sessionId": "e210bf4381084f00826759e5667ca098",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-scene-codec@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-scene-codec",
+      "role": "scene/codec 叶 Catch2 测试编写",
+      "sessionId": "c3282238eb674c019e5c3600cafbde1a",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-scene-levelops@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-scene-levelops",
+      "role": "scene/level_ops 叶 Catch2 测试编写",
+      "sessionId": "8a70f78a42af4ec7ab47cda0aae89999",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-decoders@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-asset-decoders",
+      "role": "编码 asset/decoders 叶",
+      "sessionId": "b39d7756778b4da38a466cb2619a7ada",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-prof-macros@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-prof-macros",
+      "role": "编码 profiler 宏契约叶",
+      "sessionId": "3b93b9d6ce394b149770d60d387e1518",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-prof-collection@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-prof-collection",
+      "role": "编码 profiler 收集层叶",
+      "sessionId": "2224acee9655472eac01ee9c5f0b8178",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-prof-agg@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-prof-agg",
+      "role": "编码 profiler 聚合快照叶",
+      "sessionId": "255a7cf63d7c429980e36e04b79a188e",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-asset-decoders@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-asset-decoders",
+      "role": "编写 decoders 测试",
+      "sessionId": "98185c3558f64c62aaa9bd18c9ed3e09",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-prof-macros@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-prof-macros",
+      "role": "编写宏契约叶测试",
+      "sessionId": "6bcc29c64edf45b28d73d43fd9976626",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-prof-collection@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-prof-collection",
+      "role": "编写收集层叶测试",
+      "sessionId": "4fc0df9ad6cb4a91a9691d610bf25212",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-prof-agg@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-prof-agg",
+      "role": "编写聚合快照叶测试",
+      "sessionId": "fe99fb53d94040e0806ae3911440a4c2",
       "status": "running"
     }
   ]

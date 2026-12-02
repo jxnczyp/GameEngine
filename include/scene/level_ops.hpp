@@ -8,16 +8,19 @@
 //           唯一定义点）、§4 依赖子图（本叶无任何向下游出边——S-5b→S-2 反向出边
 //           禁令维持，S-5b-ARB-4 共享分发器唯一归属本叶无出边侧）。
 // 上游依赖（单向）：模块内 S-5a codec（Reader/Writer/NodeTree/版本头字段原语，
-//           经冻结契约头 "scene/codec.hpp" 消费——并行编码叶，签名以其冻结详设
-//           §2 为准）；模块级 ECS（World 遍历/CommandBuffer/serializer 钩子）；
-//           模块内 S-1（HierarchyPayload 冻结布局/RootSet）；Core（Result/arena/
-//           binser 版本头，序列化临时经调用方 arena——MEM-R05）。禁止
-//           Renderer/RAHI/Physics/Editor/App/Asset 一切符号（详设 §1.3）。
+//           契约头 include/scene/codec.hpp 已交付——类型均在 engine::scene 命名
+//           空间，本头直接消费不带模块前缀）；模块级 ECS（World 遍历/
+//           CommandBuffer/serializer 钩子）；模块内 S-1（HierarchyPayload 冻结
+//           布局/RootSet）；Core（Result/arena/binser 版本头，序列化临时经调用方
+//           arena——MEM-R05）。禁止 Renderer/RAHI/Physics/Editor/App/Asset 一切
+//           符号（详设 §1.3）。
 // 错误码：MigratorMissing=0x0008_0003（Scene 段）、VersionMismatch=0x0005_0003
 //           （Asset 段复用声明，非依赖）——唯一定义点 = scene_errors.h（S-6 维护），
 //           本头为镜像常量（scene_hierarchy.h kErrorSceneInvalidParam 先例），
 //           零私增编号；迁移执行失败 = 失败码透传（S-5b-ARB-1 倾向 A 未走 ARB 前
 //           不单方增补编号，原因链保留最深失败）。
+// 格式版本：schemaId/version 唯一定义点 = codec.hpp（kSceneSchemaId=0x0003 /
+//           kSceneFormatVersion=1，文本与二进制共用——codec 叶契约对齐基准）。
 // 内存：序列化/解码临时内存全部经调用方 arena（本头 API 内部为瞬态 arena，MEM-R02
 //           用完即弃）；迁移器注册表为进程级存续（详设 §4.4 关停后保留）。
 // 线程：全部 [Game]（结构变更经 CommandBuffer，ECS-R04）；迁移器注册 [Game] 初始化期。
@@ -45,27 +48,26 @@ inline constexpr core::ErrorCode kErrorSceneMigratorMissing = 0x0008'0003;
 //（.kbin 与运行时资源格式同源——复用声明，非依赖；详设 §1.3/§2）。
 inline constexpr core::ErrorCode kErrorSceneVersionMismatch = 0x0005'0003;
 
-// ---- 格式版本（schemaId 复用 Core 登记表常量 core::kSchemaIdScene = 0x0003；----
-//       .kscene/.kprefab 文本 + .kbin 二进制共用 schema 与版本号，详设 §7）--------
-// 当前 Scene 格式版本（v1-evolving：主版本升级 = 迁移器链 vN→vN+1 逐级不跳步）。
-inline constexpr core::u16 kSceneFormatVersion = 1;
-
 // =============================================================================
 // 解码 IR（LevelIR）——本叶契约头唯一定义点，v1-evolving（演进须联动 S-2 消费面
 // 评审，split_L1 §7 越界提示）。S-2 仅消费类型 + 共享分发器，无行为语义。
 // 【落位注记】详设 §2 记契约头物理名 scene_level_ir.h；本簇机读产物布局契约
 // （派发包「产物布局（机读契约，禁自创）」）指定本叶公共头 = include/scene/
 // level_ops.hpp 单文件——IR 定义落位于此，偏差已登记交付报告（工单待确认）。
-// 实体表/组件块序列 = NodeTree 三层（实体节点/键值块/组件字节块）承载：
-//   根节点子节点 = 根实体节点（名 "entity"，嵌套 = 层级）；实体节点子节点 =
-//   组件节点（名 "component"，键值块 {"id"=ComponentId} + 字节块 {"data"=组件
-//   POD 原始内存，MEM-R08 trivially-copyable 块拷贝}）。未知节点/字段保留透传
-//   （codec 契约 §5），分发器跳过不丢弃（迁移决策归本叶迁移器）。
+// IR 承载 = codec NodeTree 三层（codec 契约 §3 v1.1：root 主指针 + arena 回指，
+// 构建面 = TreeNode 9 API，解码产物 build_arena=null 只读）：
+//   实体节点 = TreeNode{name="entity"}；组件 = 实体节点子节点 {name="component",
+//   kv 匿名块 {"id"=<ComponentId 十进制，SetU64/FindU64>} + 字节块 {"data"=<组件
+//   POD 原始内存，SetBlock arena 拷贝，MEM-R08>}；子实体 = name="entity" 的
+//   children 递归嵌套（= 层级，序 = AddChild 序）；未知节点/块/字段保留透传
+//   （codec §5），分发器跳过不丢弃（迁移决策归本叶迁移器）。
+//   版本头 = codec 双载体原语（WriteSchemaVersionHeader/ReadSchemaVersionHeader
+//   的 Writer/Reader 双重载）——文本与二进制路径对称，详设 §4 时序全路径成立。
 // =============================================================================
 struct LevelIR {
     core::VersionedHeader header{}; // {schemaId=0x0003, version}（校验/迁移决策归本叶）
-    const codec::NodeTree* tree = nullptr; // 节点树视图（arena 承载，解码产物/调用方构建）
-    core::FrameArena* arena = nullptr;     // 承载 arena（生命周期须覆盖本 IR 消费窗）
+    const NodeTree* tree = nullptr; // 节点树视图（arena 承载，解码产物/调用方构建）
+    core::FrameArena* arena = nullptr; // 承载 arena（生命周期须覆盖本 IR 消费窗）
 };
 
 // =============================================================================
@@ -74,34 +76,35 @@ struct LevelIR {
 // 本叶（无出边侧），S-2 经既有 S-2→S-5b 单向边消费本入口；禁 S-5b→S-2 反向出边。
 // [Game] 两遍式：先全树结构校验（未注册组件跳过 + Warn 计数——丢数据显式化；
 // 块长/结构非法 → InvalidParam 显式失败），校验通过后才入队任何命令（不产出
-// 半截实体集，详设 §5）。层级/根集为结构数据：按 NodeTree 嵌套重建
+// 半截实体集，详设 §5）。层级/根集为结构数据：按 children 嵌套重建
 // HierarchyPayload + RootSet（Scene.Hierarchy/Scene.RootSet 结构组件不消费
 // 字节块——结构面经冻结布局重建，详设 §1.2）。实体写入仅经 CommandBuffer
 // 入队（ECS-R04），同步点 flush 归调用方。
 // 返回：创建实体数。
 // =============================================================================
-[[nodiscard]] core::Result<u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& commands);
+[[nodiscard]] core::Result<core::u32> DispatchLevelIr(const LevelIR& ir, ecs::CommandBuffer& commands);
 
 // =============================================================================
 // §2 四 API（签名 v1-frozen；Writer/Reader 双形态 = 详设 §2 泛型 Writer&/Reader&
-// 按格式落位为 codec::TextWriter / core::BinaryWriter 重载，FormatKind 逐字保留）
+// 按格式落位为 codec 叶 TextWriter / core::BinaryWriter 重载，FormatKind 逐字保留）
 // =============================================================================
 
 // [Game] rootScope 子树遍历（含自身，经 S-1 层级结构只读访问）→ 逐组件钩子读出
 // → S-5a EncodeText/EncodeBinary 写出。rootScope 悬垂/非法 → InvalidParam。
-// 版本头经 S-5a WriteSchemaVersionHeader 写出（校验与迁移决策归本叶）。
-[[nodiscard]] core::Result<void> SerializeLevel(ecs::Entity rootScope, codec::TextWriter& writer,
-                                                codec::FormatKind format);
+// 版本头经 S-5a WriteSchemaVersionHeader 先行写出（组合口径 §4，双载体对称）。
+[[nodiscard]] core::Result<void> SerializeLevel(ecs::Entity rootScope, TextWriter& writer,
+                                                FormatKind format);
 [[nodiscard]] core::Result<void> SerializeLevel(ecs::Entity rootScope, core::BinaryWriter& writer,
-                                                codec::FormatKind format);
+                                                FormatKind format);
 
-// [Game] 解码 → 迁移链自动执行（vN→vN+1→…→vCurrent 逐级不跳步；链闭合预检先于
-// 解码，缺级 → MigratorMissing；执行失败 = 失败码透传）→ 逐实体逐组件经共享
-// 分发器写入 CommandBuffer（调用方负责同步点 flush）。版本号相等 = 零迁移直通；
-// 文件版本新于运行时 → VersionMismatch（0x0005_0003 复用）。
+// [Game] 解码 → 迁移链自动执行（vN→vN+1→…→vCurrent 逐级不跳步；链闭合预检，
+// 缺级 → MigratorMissing；执行失败 = 失败码透传）→ 逐实体逐组件经共享分发器写入
+// CommandBuffer（调用方负责同步点 flush）。版本号相等 = 零迁移直通；文件版本新于
+// 运行时 → VersionMismatch（0x0005_0003 复用）。版本头经 ReadSchemaVersionHeader
+// 前置于解码（组合口径 §4；文本/二进制双载体对称——详设 §4 时序全路径成立）。
 // 返回：实体数。
-[[nodiscard]] core::Result<u32> DeserializeLevel(codec::TextReader& reader, ecs::CommandBuffer& commands);
-[[nodiscard]] core::Result<u32> DeserializeLevel(core::BinaryReader& reader, ecs::CommandBuffer& commands);
+[[nodiscard]] core::Result<core::u32> DeserializeLevel(TextReader& reader, ecs::CommandBuffer& commands);
+[[nodiscard]] core::Result<core::u32> DeserializeLevel(core::BinaryReader& reader, ecs::CommandBuffer& commands);
 
 // [Game] Play 快照：声明式 serializableSet 集合过滤（非模块特判——物理与渲染态
 // 不快照以集合声明实现）；遍历全根集子树；产物 = 内存 BinaryWriter（非持久化，
@@ -126,7 +129,7 @@ struct LevelIR {
 //（InvalidParam，详设 §8 边界拒绝语义）；DEBUG 初始化期单线程断言。
 // 迁移器作用于解码后 NodeTree（原地变换，arena 承载）；失败码经 Result 透传。
 // =============================================================================
-using MigrateFn = core::Result<void> (*)(codec::NodeTree& ir, core::FrameArena& arena);
+using MigrateFn = core::Result<void> (*)(NodeTree& ir, core::FrameArena& arena);
 
 [[nodiscard]] core::Result<void> RegisterMigrator(core::u16 schemaId, core::u16 fromVer,
                                                   core::u16 toVer, MigrateFn fn);

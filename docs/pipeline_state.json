@@ -1,12 +1,21 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-01T17:45:25",
+  "updated_at": "2026-12-01T21:23:35",
   "arbitration": {
     "blocked": {
-      "scene-C": [
+      "scene/transition": [
         "GATE-ASSET-MODULE-1"
       ],
-      "scene-D": [
+      "scene/facade": [
+        "GATE-ASSET-MODULE-1"
+      ],
+      "asset/guid": [
+        "GATE-ASSET-MODULE-1"
+      ],
+      "scene/instantiate": [
+        "GATE-ASSET-MODULE-1"
+      ],
+      "scene/prefab": [
         "GATE-ASSET-MODULE-1"
       ]
     }
@@ -142,11 +151,11 @@
     },
     {
       "id": "scene/codec",
-      "status": "implementing"
+      "status": "tested"
     },
     {
       "id": "scene/level_ops",
-      "status": "implementing"
+      "status": "tested"
     },
     {
       "id": "scene/instantiate",
@@ -273,9 +282,10 @@
     {
       "id": "core-F",
       "leaves": [
-        "core/runtime"
+        "core/runtime",
+        "rahi/device"
       ],
-      "est_lines": 300,
+      "est_lines": 650,
       "deps": [
         "core-A",
         "core-B",
@@ -288,21 +298,24 @@
     {
       "id": "rahi-A",
       "leaves": [
-        "rahi/device",
-        "rahi/resource"
+        "rahi/resource",
+        "rahi/framesync"
       ],
-      "est_lines": 800,
-      "deps": [],
+      "est_lines": 700,
+      "deps": [
+        "core-F"
+      ],
       "phase": "tested"
     },
     {
       "id": "rahi-B",
       "leaves": [
-        "rahi/framesync",
-        "rahi/swapchain"
+        "rahi/swapchain",
+        "rahi/command"
       ],
-      "est_lines": 470,
+      "est_lines": 670,
       "deps": [
+        "core-F",
         "rahi-A"
       ],
       "phase": "tested"
@@ -310,10 +323,11 @@
     {
       "id": "rahi-C",
       "leaves": [
-        "rahi/command",
-        "rahi/upload"
+        "rahi/upload",
+        "rahi/stats_obs",
+        "rahi/null_backend"
       ],
-      "est_lines": 750,
+      "est_lines": 600,
       "deps": [
         "rahi-A",
         "rahi-B"
@@ -323,19 +337,6 @@
     {
       "id": "rahi-D",
       "leaves": [
-        "rahi/stats_obs",
-        "rahi/null_backend"
-      ],
-      "est_lines": 300,
-      "deps": [
-        "rahi-B",
-        "rahi-C"
-      ],
-      "phase": "tested"
-    },
-    {
-      "id": "vk-A",
-      "leaves": [
         "rahi/vk_device"
       ],
       "est_lines": 450,
@@ -343,85 +344,186 @@
       "phase": "tested"
     },
     {
-      "id": "vk-B",
+      "id": "rahi-E",
       "leaves": [
         "rahi/vk_command",
         "rahi/vk_upload"
       ],
       "est_lines": 770,
       "deps": [
-        "vk-A"
+        "rahi-D"
       ],
       "phase": "tested"
     },
     {
-      "id": "vk-C",
+      "id": "rahi-F",
       "leaves": [
         "rahi/vk_resource",
         "rahi/vk_swapchain"
       ],
       "est_lines": 780,
       "deps": [
-        "vk-A"
+        "rahi-D"
       ],
       "phase": "tested"
     },
     {
-      "id": "vk-D",
+      "id": "rahi-G",
       "leaves": [
-        "rahi/vk_pipeline"
+        "rahi/vk_pipeline",
+        "scene/hierarchy"
       ],
-      "est_lines": 400,
+      "est_lines": 680,
       "deps": [
-        "vk-A"
+        "rahi-D"
       ],
       "phase": "tested"
     },
     {
       "id": "scene-A",
       "leaves": [
-        "scene/hierarchy"
+        "scene/codec",
+        "scene/level_ops"
       ],
-      "est_lines": 280,
+      "est_lines": 620,
       "deps": [],
       "phase": "tested"
     },
     {
       "id": "scene-B",
       "leaves": [
-        "scene/codec",
-        "scene/level_ops"
-      ],
-      "est_lines": 620,
-      "deps": [
-        "scene-A"
-      ],
-      "phase": "implementing"
-    },
-    {
-      "id": "scene-C",
-      "leaves": [
         "scene/instantiate",
         "scene/prefab"
       ],
       "est_lines": 520,
       "deps": [
+        "rahi-G",
+        "scene-A"
+      ],
+      "phase": "pending"
+    },
+    {
+      "id": "scene-C",
+      "leaves": [
+        "scene/transition",
+        "scene/facade",
+        "asset/guid"
+      ],
+      "est_lines": 780,
+      "deps": [
+        "rahi-G",
         "scene-A",
         "scene-B"
       ],
       "phase": "pending"
     },
     {
-      "id": "scene-D",
+      "id": "asset-A",
       "leaves": [
-        "scene/transition",
-        "scene/facade"
+        "asset/decoders"
       ],
-      "est_lines": 600,
+      "est_lines": 380,
+      "deps": [],
+      "phase": "tested"
+    },
+    {
+      "id": "asset-B",
+      "leaves": [
+        "asset/registry",
+        "asset/persistence"
+      ],
+      "est_lines": 750,
       "deps": [
-        "scene-A",
-        "scene-B",
         "scene-C"
+      ],
+      "phase": "pending"
+    },
+    {
+      "id": "asset-C",
+      "leaves": [
+        "asset/migrator",
+        "asset/gpu_assembly",
+        "asset/eviction"
+      ],
+      "est_lines": 760,
+      "deps": [
+        "asset-B"
+      ],
+      "phase": "pending"
+    },
+    {
+      "id": "asset-D",
+      "leaves": [
+        "asset/load_pipeline",
+        "asset/hot_reload"
+      ],
+      "est_lines": 670,
+      "deps": [
+        "asset-A",
+        "asset-B",
+        "asset-C",
+        "scene-C"
+      ],
+      "phase": "pending"
+    },
+    {
+      "id": "asset-E",
+      "leaves": [
+        "asset/importers",
+        "asset/facade"
+      ],
+      "est_lines": 740,
+      "deps": [
+        "asset-B",
+        "asset-C",
+        "asset-D",
+        "scene-C"
+      ],
+      "phase": "pending"
+    },
+    {
+      "id": "profiler-A",
+      "leaves": [
+        "profiler/prof_macros_contracts",
+        "profiler/collection",
+        "profiler/aggregation_snapshot"
+      ],
+      "est_lines": 800,
+      "deps": [],
+      "phase": "testing"
+    },
+    {
+      "id": "profiler-B",
+      "leaves": [
+        "profiler/query_budget",
+        "profiler/export_chain",
+        "profiler/sampling_thread_lifecycle"
+      ],
+      "est_lines": 700,
+      "deps": [
+        "profiler-A"
+      ],
+      "phase": "pending"
+    },
+    {
+      "id": "app-A",
+      "leaves": [
+        "app/config_source",
+        "app/assembler",
+        "app/platform_entry"
+      ],
+      "est_lines": 760,
+      "deps": [],
+      "phase": "pending"
+    },
+    {
+      "id": "app-B",
+      "leaves": [
+        "app/mainloop_driver"
+      ],
+      "est_lines": 270,
+      "deps": [
+        "app-A"
       ],
       "phase": "pending"
     }

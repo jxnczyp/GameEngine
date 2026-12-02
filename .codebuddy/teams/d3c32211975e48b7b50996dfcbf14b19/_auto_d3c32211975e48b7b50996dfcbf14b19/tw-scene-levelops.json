@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796181804267-dyqc69",
+    "from": "team-lead",
+    "to": "tw-scene-levelops",
+    "type": "message",
+    "content": "【test-fail 返修单 · tests/scene/test_level_ops.cpp（测试侧两处，主会话运行时证据）】\n\n进展：codec 两轮返修后你的测试已从 1/6 → 3/7，文本路径全绿。剩余 4 失败中 2 处（t02:476/t03:551）定位为 codec 二进制解码缺陷（已回传 codec 返修，非你的测试问题，待其修复后复跑）。以下两处为测试侧问题，请修复：\n\n1.【t05 QueryView 过期 KASSERT】运行时日志：`[KASSERT] !IsExpired() —— QueryView 过期使用（结构变更 flush 后未重建）(include/ecs/ecs_public_types.h:315)`。你的测试在结构变更 flush 后继续使用旧 QueryView。请按 ecs 公共契约（QueryView 结构变更后须重建/重取）修整 t05 的查询使用模式——先 read include/ecs/ecs_public_types.h 相关段与 tests/scene/test_scene_hierarchy.cpp 的 flush 后查询先例，对齐口径。\n2.【t05:805 entityCount 期望】`world.QueryStats().entityCount` 语义请核对：ECS-10 统计为帧末快照口径还是实时口径（对照 include/ecs/ecs.hpp 注记与 tests/ecs 先例）；若为帧末快照，改用直接观测（IsAlive 计数/单例直读）锚定断言。\n3.【t07 stress:997】大概率与 codec 二进制缺陷同源（stress 含二进制往返），暂不动；codec 修复复跑后若仍失败再报我。\n\n【纪律】仅改 tests/scene/test_level_ops.cpp；不放宽覆盖意图（断言语义保持，只修观测口径）；禁自行编译/跑测试。完成后回报改动清单。另：文件中现有两处\"临时诊断\"块（t02 裸实体 [diag] 块等）由主会话清理，你不用管。",
+    "timestamp": "2026-12-02T03:23:24.267Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796183120623-ags7s8",
+    "from": "team-lead",
+    "to": "tw-scene-levelops",
+    "type": "message",
+    "content": "【test-fail 返修单 · tests/scene/test_level_ops.cpp（真因已行级裁决：你的 helper 漏同步点）】\n\n【裁决证据链】（levelops-diag + 主会话测试探针 + ECS 源码）\n1. `[levelops-diag]` 判别：bitEnt（index=8）序列化时 `WorldHasComponent(xf)=0 / (guid)=0`——BuildLevelTree 行为正确（has=0 跳过是正确语义），**levelops 实现嫌疑排除**（其 S1 预判命中）。\n2. 主会话测试探针：`AddXf(bitEnt)` REQUIRE kErrorOk 通过后**立即** `world.Get<TransformPayload>(bitEnt)` = nullptr。\n3. ECS 源码（src/ecs/world_facade.cpp:253-262 `WorldGuardedAdd`）：World::Add **只入队不执行**（`CmdBufferEnqueueAdd(state->commands,...)` 即返回 Ok）——组件生效需下一个同步点 flush。这正是你 helper 注释\"[Game] 守卫入口 + 同步点\"的契约含义，但实现漏了同步点。\n4. 文本块为何侥幸绿：`SetParentOk`（:213-217）内部 `Flush(world)` 恰好兜住了同块先前的 AddXf/AddGuid/AddStam；bitEnt 块（AddXf+AddGuid 后直接 SaveBinary）无兜底 → 组件滞留命令缓冲 → BuildLevelTree 残树（children=0）→ EncodeBinary 忠实编码 → 装载缺列（t02:515 / t03 同源）。\n\n【修复指令】`AddXf` / `AddGuid` / `AddStam` 三个写入 helper 各追加 `Flush(world);`（对齐注释宣称的同步点契约；Flush 对空缓冲幂等安全，含你已加的 EndFrame 快照口径）。连带自查：\n- 全文件其余**直接 `world.Add*` 后紧跟 Save*/Load* 而中间无 Flush/SetParentOk** 的调用点（helper 加 Flush 后应全部覆盖，但请 grep 确认无漏网直写）；\n- t06 并发块内 AddXf 调用点语境（Flush 新增的 EndFrame 与 statWorker 只读 QueryStats 副本的并发面——按你已登记的良性竞态口径复核即可，断言语义不动）。\n\n【纪律】仅改 tests/scene/test_level_ops.cpp；断言语义不放宽；另文件中两处 `[diag]` 临时块（:505-513 与 :497-504 区间）仍由主会话清理，你不用动。禁自编译，回报后我复跑。",
+    "timestamp": "2026-12-02T03:45:20.623Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796183349843-aq4pty",
+    "from": "team-lead",
+    "to": "tw-scene-levelops",
+    "type": "message",
+    "content": "【test-fail 返修单 · tests/scene/test_level_ops.cpp（t05 构根通道用错，第三张）】\n\nhelper 修复复跑结果：test_level_ops **7/8**（t02/t03/t04/t06/t07 全绿，二进制装载链修复生效），唯一残留 = t05:858 `RootCount == roots0+1` 得 0==1——**roots0=0，挂根本身没发生**。\n\n【裁决证据】（非 S-1 缺陷，是你的构根通道用错）\n1. hierarchy.cpp:233-235：`SetParent(null)` 幂等分支——`!parent.IsValid() && !oldH.parent.IsValid()` → 无操作返回 Ok。oldRoot（world.Create 直建，从未入层级，无 HierarchyPayload）命中此分支 → 挂根零状态变更。这是 v1 冻结语义（详设 §8「根实体 SetParent(null) 脱离父」幂等保护）。\n2. 先例核对（test_scene_hierarchy.cpp）：S-1 全部挂根走「父销毁自愈重挂」或「从有父 SetParent(null) 脱离」（t01:308-312 注释即明示），**无裸实体首次挂根用法**。\n3. t05 是全文件唯一 `SetParentOk(x, Null())` 首次挂根调用点（:839）。\n\n【修复指令】t05 setup（:830-840 区）的挂根改为「临时锚脱离」通道（走 S-1 合法的\"从有父脱离→挂根\"路径，RemoveRoot+AppendRoot 分支）：\n```\necs::Entity tmpAnchor = world.Create();\nSetParentOk(world, oldRoot, tmpAnchor);      // oldRoot 入层级\nSetParentOk(world, oldRoot, ecs::Entity::Null()); // 从有父脱离 → 挂根（此分支不再幂等吞掉）\n// 临时锚清理：ECS-R04 结构变更唯一合法通道 = CB\nauto cmds = world.Commands(); cmds.Destroy(tmpAnchor); Flush(world);\n```\n连带核对：①entities0/roots0 读取点须在临时锚销毁 flush + EndFrame 之后（entityCount 断言 entities0+2、roots0+1 的基线才干净）；②还原断言根数/实体数预期值按新基线复核（RootCount 期待 roots0+1=2 口径不变）；③覆盖意图（快照声明式集合 {Transform,Guid}、还原位等对比）逐字保留。\n\n【纪律】仅改 tests/scene/test_level_ops.cpp；两处 [diag] 临时块仍归主会话清理；禁自编译。回报后我复跑 fast（含 test_codec，等 codec A 面回报后一并全量复检）。",
+    "timestamp": "2026-12-02T03:49:09.843Z",
+    "read": true
+  },
+  {
+    "id": "shutdown-1796184333642",
+    "from": "team-lead",
+    "to": "tw-scene-levelops",
+    "type": "shutdown_request",
+    "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796184333642\",\"timeout_ms\":60000,\"reason\":\"scene-B 簇收官 tested，编排裁定解散。三张返修单（QueryStats 帧末口径、helper 同步点、t05 临时锚构根）全部验证生效并归档。感谢，解散。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T04:05:33.642Z\"}",
+    "timestamp": "2026-12-02T04:05:33.642Z",
+    "read": true
+  }
+]

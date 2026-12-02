@@ -44,8 +44,17 @@ def _compiler():
     return [COMPILER]
 
 
-def _leaf_impl_sources(lid, graph):
-    """本叶实现文件（非 header-only），复用 pipeline_runner._impl_files 口径。"""
+def _leaf_impl_sources(lid, graph, strict=True):
+    """本叶实现文件（非 header-only），复用 pipeline_runner._impl_files 口径。
+
+    strict=False 用于模块级并入面：上游模块（如 profiler/asset）尚未实现时跳过
+    而非报错——缺符号由链接期响亮失败兜底，闸门不代拦截上游实现进度。
+
+    推导顺序：①单文件 src/{module}/{short}.cpp；②目录 src/{module}/{short}/*.cpp；
+    ③递归 glob src/{module}/**/{short}*.cpp（特殊子目录布局，如 rahi 后端
+    src/rahi/backends/{null,vk}/）；④叶登记显式 impl_extra 清单（模块内跨目录
+    额外 TU，如 asset/decoders 的 stb loader——DEP-R08 目录边界叶外 TU）。
+    """
     conf_layout = graph.get("layout") or {}
     conf = dict(conf_layout.get("default") or {})
     conf.update((conf_layout.get("overrides") or {}).get(lid.split("/")[0], {}) or {})
@@ -53,31 +62,74 @@ def _leaf_impl_sources(lid, graph):
         return []
     module, short = lid.split("/")[0], lid.split("/")[-1]
     impl_dir = (conf.get("impl_dir") or f"src/{module}").replace("{module}", module)
+    leaf_entry = next((lf for lf in graph["leaves"] if lf["id"] == lid), {})
     single = f"{impl_dir}/{short}.cpp"
     if os.path.exists(os.path.join(ROOT, single)):
-        return [single]
-    subdir = os.path.join(ROOT, impl_dir, short)
-    if os.path.isdir(subdir):
-        return [f"{impl_dir}/{short}/{n}" for n in sorted(os.listdir(subdir))
-                if n.endswith(".cpp")]
-    sys.exit(f"[错误] 实现产物缺失：{single} 或 {impl_dir}/{short}/")
+        files = [single]
+    else:
+        subdir = os.path.join(ROOT, impl_dir, short)
+        if os.path.isdir(subdir):
+            files = [f"{impl_dir}/{short}/{n}" for n in sorted(os.listdir(subdir))
+                     if n.endswith(".cpp")]
+        else:
+            import glob as _glob
+            cands = sorted(_glob.glob(os.path.join(ROOT, "src", module, "**", f"{short}*.cpp"), recursive=True))
+            files = [os.path.relpath(c, ROOT) for c in cands]
+            if not files:
+                if not strict:
+                    files = []
+                else:
+                    sys.exit(f"[错误] 实现产物缺失：{single} / {impl_dir}/{short}/ 或 src/{module}/**/{short}*.cpp")
+    extra = leaf_entry.get("impl_extra") or []
+    for e in extra:
+        if os.path.exists(os.path.join(ROOT, e)):
+            files.append(e)
+        elif strict:
+            sys.exit(f"[错误] impl_extra 产物缺失：{e}（叶 {lid}）")
+    return files
 
 
 def _link_sources(lid, graph):
-    """链接闭包：本叶 + 全部依赖叶（递归）的公共头不需要，收非 header-only 实现。"""
+    """链接闭包：本叶 + 叶级 deps 递归 + 模块级依赖（module_edges）各模块全部登记叶。
+
+    叶级 deps 只登记模块内依赖；模块级依赖面（如 scene/codec 仅 Core/Math）不在叶
+    deps 内——闭包漏链会在链接期缺 core/ecs 等基础符号（#M10 scene-B full 实测：
+    core::LogWrite/MemAlloc/MemFree 未定义）。并入依赖模块全部登记叶后由链接器
+    裁剪未引用目标文件，语义等价于该模块级依赖面的全量供给。
+    """
     leaves = {lf["id"]: lf for lf in graph["leaves"]}
+    mod_deps = (graph.get("module_edges") or {}).get(lid.split("/")[0]) or []
+    own_mod = lid.split("/")[0]
+    out = []
+    # 模块级依赖（module_edges）：已拆分模块 → 全部登记叶入闭包（宽松，未实现跳过）；
+    # 未拆分模块（如 ecs：无叶登记，src/ecs/*.cpp 平铺）→ 整目录收编平铺实现，
+    # 与既有手动编译链（src/ecs/*.cpp 全量）一致。
+    for m in mod_deps:
+        mod_leaves = [lfid for lfid in leaves if lfid.split("/")[0] == m]
+        if mod_leaves:
+            continue  # 入闭包递归（下方 stack）
+        d = os.path.join(ROOT, "src", m)
+        if m != own_mod and os.path.isdir(d):
+            out.extend(f"src/{m}/{n}" for n in sorted(os.listdir(d))
+                       if n.endswith(".cpp") and os.path.isfile(os.path.join(d, n)))
     seen, order = set(), []
-    stack = [lid]
+    strict_map = {}
+    stack = [(lid, True)]            # (leaf_id, strict)：本叶及叶级 deps 严格；
+    for m in mod_deps:               # 模块级并入面宽松（上游未实现跳过）。
+        stack.extend((lfid, False) for lfid in leaves if lfid.split("/")[0] == m)
     while stack:
-        cur = stack.pop()
+        cur, strict = stack.pop()
         if cur in seen:
+            strict_map[cur] = strict_map[cur] or strict
             continue
         seen.add(cur)
+        strict_map[cur] = strict
         order.append(cur)
-        stack.extend(leaves[cur]["deps"])
-    out = []
+        lf = leaves.get(cur)
+        if lf:
+            stack.extend((d, strict) for d in lf["deps"])
     for l in order:
-        out += _leaf_impl_sources(l, graph)
+        out += _leaf_impl_sources(l, graph, strict=strict_map[l])
     return out
 
 
@@ -123,7 +175,13 @@ def main():
         sys.exit(f"[错误] 未知叶 {lid}（leaf_graph.yaml 未登记）")
     test_file = f"tests/{module}/test_{short}.cpp"
     if not os.path.exists(os.path.join(ROOT, test_file)):
-        sys.exit(f"[错误] 测试文件缺失：{test_file}")
+        # 兼容带模块前缀命名（如 scene/hierarchy → test_scene_hierarchy.cpp）：
+        # 精确名缺失时按 test_*{short}*.cpp 模糊匹配取唯一/字典序首个。
+        import glob as _glob
+        cands = sorted(_glob.glob(os.path.join(ROOT, "tests", module, f"test_*{short}*.cpp")))
+        if not cands:
+            sys.exit(f"[错误] 测试文件缺失：{test_file}")
+        test_file = os.path.relpath(cands[0], ROOT)
 
     sources = ["tests/third_party/catch_amalgamated.cpp", test_file] + _link_sources(lid, graph)
     os.makedirs(os.path.join(ROOT, "build", "bin"), exist_ok=True)

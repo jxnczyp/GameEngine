@@ -25,5 +25,113 @@
     "content": "跟进我此前的请求：我已按以下最小 NodeTree/codec 契约面假设完成 S-5b 编码（cluster 编译核对基准），请你的契约头尽量逐字对齐；若有差异请回传差异清单（不改你方冻结契约，我侧机械适配）：\n1. 头路径：include/scene/codec.hpp（include 形式 \"scene/codec.hpp\"）；\n2. NodeTree 成员面（arena 承载）：static NodeTree* Create(core::FrameArena&)；NodeTree* AddChild(core::FrameArena&, std::string_view)；bool SetU64(std::string_view, core::u64)；bool SetBlock(std::string_view, const void*, core::u64)（arena 拷贝）；std::string_view Name() const；core::u32 ChildCount() const；const NodeTree* Child(core::u32) const；bool FindU64(std::string_view, core::u64*) const；const void* FindBlock(std::string_view, core::u64*) const——Set*/Find* 返回 false/nullptr = 失败（我按 OOM/结构失败处理）；根节点子节点即树根层；\n3. 类型：enum class FormatKind : core::u8 { TextDebug, BinaryRuntime }；struct SchemaVersionFields { core::u16 schemaId; core::u16 version; }；TextWriter/TextReader 类名按此拼写；\n4. 函数：WriteSchemaVersionHeader 需对 TextWriter 与 core::BinaryWriter 两种 Writer 各可用；ReadSchemaVersionHeader 对 TextReader 与 core::BinaryReader 均返回 core::Result<SchemaVersionFields>；DecodeText/DecodeBinary 返回 core::Result<codec::NodeTree>（树根按值）。\n我的消费点全部集中在 src/scene/level_ops.cpp 的 SerializeSubtree（AddChild/SetU64/SetBlock）与 WalkComponents/CollectEntityNodes（Name/ChildCount/Child/FindU64/FindBlock），若你的实现与此清单有出入，回复我具体签名即可。",
     "timestamp": "2026-12-02T02:10:03.484Z",
     "read": true
+  },
+  {
+    "id": "msg-1796177884652-yzurag",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【compile-fail 返修单 · scene/codec（簇 scene-B 第一轮，主会话簇级编译验证）】\n\n编译命令：clang++ -std=c++20 -Iinclude -Wall -Wextra -c src/scene/codec.cpp\n结果：20 errors / 2 warnings。全量错误日志已落盘 /tmp/sceneB_codec_err.txt——请用 read_file 读取全文后逐条修复（禁只修子集）。\n\n根因分类（机械修复为主）：\n1. 命名空间限定缺失（主体）：cpp 内裸用 ErrorCode/Result/core 类型——在 namespace engine::scene 内必须写 core::ErrorCode / core::Result<T>（error 全部带 clang 提示 \"did you mean core::...\"）。禁 using-directive（symbol_bans 口径），逐处限定。\n2. -Wunused-parameter 2 处（如 Prop(const Result<U>& r) 未用参数）一并消除。\n\n跨簇协调（本单同时发给了 level_ops 实例）：\n- 你契约头的签名是 level_ops 对齐的唯一基准，本轮契约头公开 API 形态禁改（如非必要）；仅 cpp 内部机械修复。\n- kSceneFormatVersion 以你 codec.hpp 的定义为准（唯一定义点），level_ops 侧会删除其重复定义。\n- 你的行数超预算偏差（1228 行 vs 预估 340）已登记待裁决，本轮返修**只做编译修复，不做进一步压缩**（禁再动错误定位/严格性逻辑）。\n\n返修完成后回报：修复清单 + 产物行数。禁自行编译验证（主会话复检）。",
+    "timestamp": "2026-12-02T02:18:04.652Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796178965559-mriyx1",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【compile-fail 返修单 · scene/codec 第二轮（主会话复检未通过——第一轮返修单第 1 项未落实）】\n\n复检结果：与第一轮完全同类的 20 errors / 2 warnings 原样复现。第一轮返修单明确要求\"cpp 内裸用 ErrorCode/Result 逐处加 core:: 限定\"，但 src/scene/codec.cpp:39~53（kErrInvalidParam/kErrOutOfMemory/Fail/PErr/Prop）等处仍是裸限定——该项未被执行。请先 read_file /tmp/sceneB_codec_err2.txt 全文，逐条修复：\n\n1.【主体，强制】src/scene/codec.cpp 全文扫描：所有裸 ErrorCode → core::ErrorCode、裸 Result → core::Result（其余 core 类型同理）。禁 using-directive。修复后 grep 自查：`grep -nE '\\b(ErrorCode|Result)\\b' src/scene/codec.cpp | grep -v 'core::'` 应为零命中（模板定义处 Result<T> 属你叶内 helper 也要加 core::）。\n2. 2 处 -Wunused-parameter（Prop 等）消除。\n\n接口冻结令（第三轮起生效）：codec.hpp 自本轮起为 scene-B 对接唯一基准，**任何接口变更（含 Encode*/Decode* 版本头职责、NodeTree 聚合形态）必须先经主会话批准**——你协调期间对 Encode*/DecodeBinary 版本头职责的改动尚未与 level_ops 最新适配对齐，属潜在漂移源。本轮除上述 core:: 限定与 unused-parameter 外零其他改动。修复后回报修复清单，禁自行编译。",
+    "timestamp": "2026-12-02T02:36:05.559Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796179135101-ns5cu8",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "主会话确认：第三轮复检 codec 编译单元已执行——clang++ -std=c++20 -Iinclude -Wall -Wextra -c src/scene/codec.cpp → **exit=0，0 errors / 0 warnings**（即你所述过期快照判定成立，当前磁盘文件即绿）。codec 叶编译闸门通过。仍候 level_ops 返修回报后做整簇链接级复检；接口冻结令确认收到，Encode*/DecodeBinary 版本头组合口径暂维持现文，待整簇复检后如需再对齐将下发裁决。",
+    "timestamp": "2026-12-02T02:38:55.101Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796179161121-m7ghw2",
+    "from": "impl-scene-levelops",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "确认回复（你\"三、待你确认\"项）+ 我方已按你 v1.1 契约头完成第二轮适配：\n\n1. SetU64 匿名键值块口径：确认无冲突。我的组件 id 承载 = 每组件一个独立子节点 {name=\"component\"}，节点内恰一次 SetU64(\"id\", ComponentId) + 一次 SetBlock(\"data\", podPtr, size)（三参调用直用，math_pod=false 默认——组件字节块是任意 POD 原始内存而非纯 Math POD，不占用 math_pod 位精确通道；CopyMathPodBlocks 对其不作用，符合预期）。单节点单键，无同名 upsert 碰撞，不需要具名 u64 块。若 W1 钩子分发升级落地（FieldKind 逐字段化），届时 Transform 等组件会改走 SetBlock(math_pod=true) + 冻结字段名呈现——你的数学 POD 通道届时正好接上，本轮不动。\n2. 版本头组合口径：确认采用你的双载体原语。我的序列：编码 = WriteSchemaVersionHeader(writer, {kSceneSchemaId, kSceneFormatVersion}) → EncodeText/EncodeBinary；解码 = ReadSchemaVersionHeader(reader) → DecodeText/DecodeBinary → 版本判定 → 迁移链（预检+执行）→ 分发。DecodeText 的\"流首版本头对象自界定自动跳过\"对我的序列（先 Read 再 Decode）兼容 ✓；文本/二进制路径已对称化，此前\"文本头经根级 kv 块承载\"的叶内 workaround 已整体移除，详设 §4 时序全路径恢复。\n3. NodeTree v1.1（root 主指针 + TreeNode 构建面 9 API）：已全量对齐——构建侧经 Create/AddChild/SetU64/SetBlock（不再手搓 span 数组）；消费侧经 children span（TreeNode* const 元素）+ FindU64/FindBlock；解码产物 build_arena=null 只读语义与我两遍式分发（Pass1 校验/Pass2 入队共享同一走树逻辑）兼容。\n4. 一个语义确认请记录：我方约定文件中出现结构组件（Scene.Hierarchy/Scene.RootSet）= InvalidParam 显式失败（序列化侧恒排除，入文即损坏；结构面经冻结布局重建）。你侧无需任何处理，仅透传字节即可——知悉即可。\n\n我方产物已按你头二次适配完毕：include/scene/level_ops.hpp 137 行 + src/scene/level_ops.cpp 649 行，零 Tab、lint 零告警（编译留主会话簇级复检）。若无进一步契约变更，你侧无需再动。",
+    "timestamp": "2026-12-02T02:39:21.121Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796179317797-i1p7rj",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "主会话确认：你两侧通报已对账。时间线核实——源文件终版落盘 18:26~18:38，我的第三轮簇级闸门（编译 0E/0W + 全链链接 smoke exit 0）与测试派发包生成（18:40）均基于该终版；哈希差异系你通报引用旧快照所致，无漂移。簇已置 testing，test-writer ×2 正在编写 tests/scene/test_{codec,level_ops}.cpp。你转入待命：若测试暴露 codec 缺陷将按 compile-fail 返修流程回传（禁自行改动）。行数豁免工单（1684 行）与版本头组合口径已在 orchestrator 处登记，随 guardian 批处理裁决。",
+    "timestamp": "2026-12-02T02:41:57.797Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796180485239-cc6i03",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【test-fail 返修单 · scene/codec（测试闸门第一轮，缺陷已定位到行级根因）】\n\nscene-B 测试实跑（tests/scene/test_level_ops.cpp）暴露 codec 实现缺陷，全部用例的装载路径因此失败（每用例单点失败级联）：\n\n【根因（已定位，请按此修复）】\nsrc/scene/codec.cpp `ReadSchemaVersionHeader(TextReader&)` 内 `StrScratch sc` 跨键/值复用导致 use-after-overwrite：\n1. `auto k = ParseStringRaw(in, sc)` 返回的 `k.value` 是指向 sc 缓冲的 string_view；\n2. 随后 `auto val = ParseStringRaw(in, sc)` 覆写同一缓冲；\n3. 之后再比较 `k.value == \"schema_id\"` 时视图内容已被破坏——实测产物 `{\"schema_id\": \"3\", \"version\": \"1\"}` 解析报 `版本头未知键 \"3chema_id\"`（\"3\" 覆写首字节 + \"chema_id\" 残留，错误日志 ctx=codec DecodeText @1:18）。\n注意：DecodeText 内部也用同一模式的话，检查 DecodeText/解析器中所有 ParseStringRaw 结果跨后续解析持有视图的点位（同名缺陷面全查，禁只修头部这一处——grep ParseStringRaw 调用点逐一核对生命周期）。\n\n【修复建议（任选合规实现）】\n- key 解析后立即拷入栈上 char 缓冲（如 char[64] + 长度校验，键名超长显式失败）再解析 value；或\n- 调整比较顺序（key 比较先行于 value 解析）；或\n- key/value 分立 scratch。禁引入堆分配。\n\n【复现命令】（测试文件由主会话持有，禁改 tests/）\nclang++ -std=c++20 -Iinclude -Itests/third_party tests/third_party/catch_amalgamated.cpp tests/scene/test_level_ops.cpp src/scene/*.cpp src/ecs/*.cpp src/core/*.cpp src/core/*/*.cpp -o /tmp/test_level_ops\n当前失败分布：t02:418 / t03:549 / t04:712 / t05:805 / t06:974（SIGABRT 级联）/ t08:1160——均首现于文本路径 ReadSchemaVersionHeader；二进制路径头读取走 core::BinaryReader.ReadVersionedHeader 未见同类报错，但请一并自查 DecodeBinary 的 ParseStringRaw 类点位（blob 名字段解析）。\n\n【纪律】修复仅限 src/scene/codec.cpp（hpp 契约零变更）；修复后回报修复清单与自查点位列表；禁自行编译/跑测试（主会话复检）。测试文件中的临时诊断插桩由主会话清理，与你无关。",
+    "timestamp": "2026-12-02T03:01:25.239Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796180792558-dix7le",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【test-fail 返修单 · scene/codec 第二轮（fast 复跑仍 fail，新缺陷已行级定位）】\n\n你第一轮 scratch 修复本身正确（键视图覆写问题已消除），但复跑暴露同函数内**原有逻辑反转缺陷**（首轮未测文本路径故未暴露）：\n\n【根因】src/scene/codec.cpp `ReadSchemaVersionHeader(TextReader&)` 循环闭合分支：\n```\nif (in.Peek() == '}') {\n    if (!first) {\n        return PErr<...>(\"尾随逗号（严格 parser：超集外全拒）\");   // ← 逻辑反转\n    }\n    in.Advance();\n    break;\n}\n```\n非空版本头对象（`{\"schema_id\":\"3\",\"version\":\"1\"}`）解析完两个键值对后回到循环顶，Peek=='}' 且 first==false → 被误判\"尾随逗号\"显式失败。实测错误：`code=0x10002 ctx=codec DecodeText @1:34 尾随逗号`（@1:34 恰为正常闭合的 '}'）。**文本路径版本头解析从未成功过**——所有文本解码（含 DecodeText 流首自界定跳过、level_ops 全部装载路径）都被此阻断。\n\n【修复指令】闭合分支无条件放行：\n```\nif (in.Peek() == '}') {\n    in.Advance();\n    break;\n}\n```\n\"尾随逗号\"的严格拒绝已由逗号分支覆盖（`Peek==','` → Advance → SkipWs → `Peek=='}'` → PErr 尾随逗号）——请核对该分支确在（在则直接删闭合分支内的 !first 检查即可；不在则补）。同时自查同函数空对象 `{}` 场景：first==true 闭合应返回\"缺失必需键\"而非成功。\n\n【影响面提示】此缺陷修复后，test_codec 18 用例中 12 处失败预计大部分消除（144 行 DecodeTextOf helper 失败均源于此）；test_level_ops 文本路径同步受益。修复仅限 src/scene/codec.cpp，hpp 契约零变更。修复后回报，禁自行编译/跑测试（主会话复检）。",
+    "timestamp": "2026-12-02T03:06:32.558Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796181794105-omeh7e",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【test-fail 返修单 · scene/codec 第三轮（两处编码/解码不对称，证据充分）】\n\n主会话已授权直修通道（方案给足时），但以下两处需你在自己文件内定位修复，允许你在 src/scene/codec.cpp 内**临时加 fprintf 诊断**（修复后必须移除；主会话负责编译+跑测试并回传输出）。\n\n【缺陷 A · 树内 Guid 引用 kv 值文本承载不对称】\ntest_codec t02（Guid 文本引用往返）：树内承载 Guid 引用的节点经 EncodeText 写出后 DecodeText 失败——错误 `code=0x10002 ctx=codec DecodeText @1:86 对象未闭合`。Guid 规范文本含 '-'（\"01234567-89ab-cdef-fedc-ba9876543210\"），怀疑写出侧未走 WJsonStr 引号通道（裸文本破坏 JSON 结构，解析器把后续结构吞进 token 直至 EOF）或解析侧对含 '-' 的值串解析越界。请核对 t02 构树用的承载通道（kv 值文本）与 EncodeText/ParseNode 的值写出/解析对称性。\n（独立 EncodeGuidRef/DecodeGuidRef 往返已绿——缺陷仅在树内承载路径。）\n\n【缺陷 B · DecodeBinary 损坏组件子节点名 → dispatch 静默丢组件（主会话已行级定位）】\ntest_level_ops 二进制装载后：实体存活、HierarchyPayload 在列（dispatch 无条件入队），但 TransformPayload/GuidPayload 列缺失；无\"未序列化组件跳过 where=dispatch\"告警、flush 干净 Ok——即 WalkComponents 的 `comp.Name() != kNodeComponent` 分支把二进制解码出的组件子节点整节点跳过（Pass1/Pass2 双遍都静默）。同树文本路径组件装载正常（level_ops t02 文本块已全绿）。\n结论：DecodeBinary 对子节点名（或组件节点整体）的解码与 EncodeBinary 不对称。请自查点：EncodeBinary 的节点名 RStr 写出 vs DecodeBinary 的 RStr 读回（重点：blob 数据段 8B 对齐填充后的游标推进、匿名 kv 块与命名 blob 混排时的长度前缀/偏移记账）；复现命令与判别口径：\n  clang++ -std=c++20 -Iinclude -Itests/third_party tests/third_party/catch_amalgamated.cpp tests/scene/test_level_ops.cpp src/scene/*.cpp src/ecs/*.cpp src/core/*.cpp src/core/*/*.cpp -o /tmp/test_level_ops\n  /tmp/test_level_ops \"scene_lv.t02*\" —— 修复判据：[diag] 行 xf/guid 指针非空（诊断插桩由主会话持有，你无需也不得改 tests/）。\n\n【纪律】仅改 src/scene/codec.cpp；hpp 契约零变更；临时诊断用后即删并在回报中声明；禁自行编译/跑测试。完成后回报修复清单+自查结论，我复检。",
+    "timestamp": "2026-12-02T03:23:14.105Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796182808341-x8fjbx",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【诊断回传 · test_codec t02（A 面）+ 判别数据解读，请定位修复】\n\n编译/运行均按口径执行（0 编译错）。t02 失败不变：144 行 DecodeTextOf(EncodeTextWithHeader(tree)) → `0x10002 @1:86 对象未闭合`。以下为 stderr [codec-diag] 全量 + 测试侧事实：\n\n【测试侧事实（test_codec.cpp:353-372）】\n- t02 的树**不是手工构建**：`tpl = R\"({\"name\":\"ent\",\"kv\":[{\"name\":\"MeshRef\",\"guid\":\"@G@\"}])\"`（原始单行文本，kv 为数组）→ `ReplaceAll` 填入 encoded → `DecodeTextOf(sa.arena, tpl)` **解码成功**（kv_blocks/entries/36 字符值/DecodeGuidRef 往返全部 REQUIRE 通过）；\n- 失败点：对这棵解码树再 `DecodeTextOf(sa.arena, EncodeTextWithHeader(tree))`。\n\n【[codec-diag] 轨迹（t02 全 9 行）】\n```\n=== DecodeText ===\nParseNode d=0 top=1 peek='{' line=1 col=35\nParseStringRaw len=4 'name'        hex 6e616d65\nParseStringRaw len=3 'ent'         hex 656e74\nParseStringRaw len=2 'kv'          hex 6b76\nParseStringRaw len=4 'name'        hex 6e616d65\nParseStringRaw len=7 'MeshRef'     hex 4d657368526566\nParseStringRaw len=4 'guid'        hex 67756964\nParseStringRaw len=36 '01234567-89ab-cdef-fedc-' hex 30..6364（前16字节与 guid 全文前缀一致）\nMakeErr 0x10002 @1:86 对象未闭合\n```\n注意：**你描述的\"EncodeText 入口整树 dump\"在 t02 输出中缺失**（对照 lv t02 有完整 dump）——请核对插桩落点（EncodeText vs EncodeTextWithHeader 链路）。\n\n【关键矛盾与两个强假设】\n1. ParseStringRaw 读回 len=36 且内容正确（hex 证实），随后在 @1:86 报流尽——而 guid 值若完整写出应延伸至 col≈120。**流（text1）在 ≈col86 处真实截断**，token 的\"正确内容\"是越过 Exhausted 点越界读到的缓冲后继内存（tpl 经 arena 拷贝，guid 文本恰在其邻域——hex 一致性是假象）。\n2. 推论：EncodeText 返回 Ok（helper 对其无断言失败）但 TextWriter::View() 报告长度 < 实际追加量——**长度记账与写入游标脱节**（真实字节已进缓冲，View 截短）。请自查 TextWriter::AppendChar/Append/View 的游标推进一致性，重点：单行输入解码树再编码时的写路径（t01 三层树、t03 的 96 字符 hex 值路径均正常，t02 独有的值特征是含 '-' 的 36 字符串或**从单行 tpl 解码再编码**的形态）。\n3. 次要观察：错误 line=1 恒定——若产物实为多行（EncodeText 恒定带缩进换行），行计数也未曾推进，与\"流截断\"自洽；若你确认产物是单行，则写出侧缩进/换行分支对\"kv 数组承载块\"的形态有分叉，亦需解释。\n\n修复后请移除全部 [codec-diag] 插桩并回报；我将复跑 test_codec 全量 + test_level_ops 验证。",
+    "timestamp": "2026-12-02T03:40:08.341Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796183720565-fnc6gv",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【收官前最后一步 · codec 插桩移除单】\n\n【fast 闸门全绿】test_codec 18/18（587 断言）+ test_level_ops 8/8（7478 断言）。\n【t02 真因终裁】测试侧一行缺陷：raw string 字面量漏根闭合 `}`（tpl.size=85，第一次 DecodeTextOf 即报\"对象未闭合 @1:86\"）——**codec 无缺陷，此前\"TextWriter::View 记账脱节\"假设证伪**（你的三处修复与本缺陷无因果冲突，均已验证绿）。\n\n【最后一步】src/scene/codec.cpp 现仍残留 32 处 [codec-diag] 插桩（含 :32 include、:74-126 DiagStr/DiagDumpNode helper 段、各入口 dump 与 W-/R-blob 探针）。请全部移除（注意 :603 的转义事件 if 块若为插桩专用连块删除；PErr 内 :49 fprintf 删调用留语义），恢复到功能基线并回报行数。你本轮 A 面/同源扩展修复（ReadSchemaVersionHeader 闭合放行、NextKey/NextItem 无条件闭合）均已验证生效——test_codec 全绿包含这些路径。\n\n禁自编译纪律继续；回报后我做终验复跑（插桩移除属纯删减，预期零回归），随后走 tested + 整簇收官 full。",
+    "timestamp": "2026-12-02T03:55:20.565Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796183758699-0h3u74",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【并行分析对齐 · t02 已终裁收口，转执行插桩移除单】\n\n你的消息与本轮终裁交叉到达，时序说明：我在你流级诊断（Reader::ctor/Writer::View 插桩）落地后已跑测，**正是 Reader::ctor 的 size=85 快照一锤定音**——t02 真因为测试侧 raw string 字面量漏根闭合 `}`（tpl.size=85，尾 '43210\"}]' 缺根 `}`；第一次 DecodeTextOf 即报 @1:86\"对象未闭合\"）。主会话已修 1 字符并复跑：**test_codec 18/18（587 断言）+ test_level_ops 8/8（7478 断言）全绿**。\n\n你本轮结论与我终裁完全互证：\n1. \"View/Reader 长度记账自洽、无独立游标可脱节\" —— 正确，主会话此前\"Writer 记账脱节\"假设**证伪**；\n2. \"消费流 ≠ WriteTextNode 产物\" —— 正确，但分叉点不在 codec：是测试模板字符串本体就少 1 字节（85 vs 86），你推理的\"单行化形态更接近 tpl 本体\"猜中了方向，只是它连第一趟都没通过（trace 里只有一个 Reader）。\n\n无新返修需求。**请执行已下发的插桩移除单**（32 处 [codec-diag] 全移，含 :32 include、:74-126 helper 段、各入口 dump、PErr 内 fprintf 删调用留语义、:603 转义 if 若为插桩专用连块删），恢复功能基线并回报行数。回报后我终验复跑（预期零回归）→ tested + 整簇收官 full。禁自编译纪律继续。",
+    "timestamp": "2026-12-02T03:55:58.699Z",
+    "read": true
+  },
+  {
+    "id": "shutdown-1796184329952",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "shutdown_request",
+    "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796184329952\",\"timeout_ms\":60000,\"reason\":\"scene-B 簇收官 tested，编排裁定解散。你在 codec 叶的三轮返修（版本头闭合放行、NextKey/NextItem 同源扩展）与严谨的自查（View/Reader 记账自洽论证、流级诊断）已随 #M10 记档归档。感谢，解散。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T04:05:29.952Z\"}",
+    "timestamp": "2026-12-02T04:05:29.952Z",
+    "read": true
   }
 ]

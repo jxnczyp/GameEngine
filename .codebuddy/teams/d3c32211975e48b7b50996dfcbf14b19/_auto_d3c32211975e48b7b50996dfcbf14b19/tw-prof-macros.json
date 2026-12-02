@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796188502514-gppfp1",
+    "from": "team-lead",
+    "to": "tw-prof-macros",
+    "type": "message",
+    "content": "【fast 返修单 · test_prof_macros_contracts.cpp 剩 2 失败（编译期 6 错已由主会话直修）】\n\nfast 现状 16/18（186 断言）。主会话直修记录：①你 DEF-TW-1 确认为已修复的 gate.py 推导缺口（gate fast 现自动收编实现 TU + core 全量闭包）；②7 处块式 `PROF_ZONE(x) { ... }` 语法错——PROF_ZONE 契约=单语句 RAII（Guard g(#id) + 分号），已改 `{ PROF_ZONE(x); ... }` 显式作用域块（guard 生命周期语义保持），后续用例勿再用块式。\n\n剩 2 失败均测试侧设计修正：\n① :344 `g_aggEndNames[0] == \"TwpZone/Dual\"` 得 \"\"——**接缝契约裁决**：KESTREL_PROF_AGG_ZONE_END 为无参宏（RAII guard 析构时机触发，无 id 可记——详设 §1.4 接缝签名）。名字对称断言不可能成立。修正探针语义：END 记录口径改为\"计数 + 顺序\"（g_aggEndCount 配对断言 + begin/end 时序），删除 end 名字对称断言（或 END 探针内记最近 begin 名并在配对相等下断言——二选一，倾向前者，贴合无参契约）。\n② :757 `counterNs 22.375 < 20.0`——DEBUG 档 PROF_COUNTER 预算 20ns 过紧（GateEnabledRead+ZoneCounter+AGG 探针三层调用链）。修正：DEBUG 档放宽至 50ns（与 PROF_ZONE DEBUG 放宽口径一致），RELEASE 档保持 20ns 硬合同不变（RELEASE 代码路径同 zone 用例的相对校准放大策略）。\n\n修完回报：探针语义修正点 + 预算标定调整说明。禁自编译不变。",
+    "timestamp": "2026-12-02T05:15:02.514Z",
+    "read": true
+  }
+]

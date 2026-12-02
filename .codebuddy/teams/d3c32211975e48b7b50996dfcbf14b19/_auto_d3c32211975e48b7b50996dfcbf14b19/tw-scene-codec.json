@@ -1,0 +1,11 @@
+[
+  {
+    "id": "shutdown-1796184332563",
+    "from": "team-lead",
+    "to": "tw-scene-codec",
+    "type": "shutdown_request",
+    "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796184332563\",\"timeout_ms\":60000,\"reason\":\"scene-B 簇收官 tested，编排裁定解散。t02 夹具常量缺陷的教训已归集（测试夹具常量须长度/结构锚定断言）。感谢，解散。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T04:05:32.563Z\"}",
+    "timestamp": "2026-12-02T04:05:32.563Z",
+    "read": true
+  }
+]

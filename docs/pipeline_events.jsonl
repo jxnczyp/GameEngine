@@ -37,3 +37,18 @@
 {"ts": "2026-12-01T17:42:38", "event": "block", "target": "scene-C", "cluster": "scene-C", "ticket": "GATE-ASSET-MODULE-1"}
 {"ts": "2026-12-01T17:42:38", "event": "block", "target": "scene-D", "cluster": "scene-D", "ticket": "GATE-ASSET-MODULE-1"}
 {"ts": "2026-12-01T17:45:25", "event": "update", "cluster": "scene-B", "phase": "implementing", "note": "v1.7 逐叶并行派发 implementer ×2（codec/level_ops）；提示词经 dispatch_sceneB.json 逐字落盘 docs/dispatch_sceneB_{codec,levelops}.txt，主会话拉起 impl-scene-codec/impl-scene-levelops（orchestrator 无 subagent 派发工具，方案 A 记档 #M10）"}
+{"ts": "2026-12-01T18:17:38", "event": "update", "cluster": "scene-B", "phase": "compile-fail", "note": "首轮簇级编译失败：codec 未限定 core:: 类型引用+level_ops 缺 codec.hpp include/重复定义 kSceneFormatVersion——错误日志 /tmp/sceneB_{codec,levelops}_err.txt 打包回传返修"}
+{"ts": "2026-12-01T18:40:48", "event": "update", "cluster": "scene-B", "phase": "testing", "note": "第三轮簇级闸门通过：codec 0E/0W（err2 系过期快照误报）+ level_ops 0E/0W；全链链接 smoke（双单元+core/ecs/rahi/vk stub/hierarchy 38 目标）运行 exit 0。编译偏差遗留：codec 行数 1684 豁免工单、W1（ECS 钩子查询面——level_ops 复核为查询面存在）、codec Encode*/Decode* 版本头组合口径登记"}
+{"ts": "2026-12-01T20:04:17", "event": "update", "cluster": "scene-B", "phase": "tested", "note": "#M10 收官：双测试全绿（codec 18/18·587 断言 + level_ops 8/8·7478 断言），full 四态（RELEASE/NOEX/trap 134/DEBUG 连跑）全过；5+2 条教训移交 knowledge-archiver，guardian 队列含 gate.py 两缺口"}
+{"ts": "2026-12-01T20:10:02", "event": "plan", "clusters": 27, "leaves": 59, "mode": "leaf-inherit", "inherited_tested": 16}
+{"ts": "2026-12-01T20:10:42", "event": "plan", "clusters": 27, "leaves": 59, "mode": "leaf-inherit", "inherited_tested": 16}
+{"ts": "2026-12-01T20:11:27", "event": "plan", "clusters": 27, "leaves": 59, "mode": "leaf-inherit", "inherited_tested": 16}
+{"ts": "2026-12-01T20:14:53", "event": "arbitration_migrate", "from_cluster": ["scene-C", "scene-D"], "to_leaf": ["asset/guid", "scene/facade", "scene/transition"]}
+{"ts": "2026-12-01T20:15:01", "event": "arbitration_migrate_fix", "leaf": ["scene/instantiate", "scene/prefab"], "gate": "GATE-ASSET-MODULE-1"}
+{"ts": "2026-12-01T20:17:16", "event": "update", "cluster": "asset-A", "phase": "implementing", "note": "asset/decoders 已派发 impl-asset-decoders（v1.11 零再读+禁自编译）"}
+{"ts": "2026-12-01T20:17:16", "event": "update", "cluster": "profiler-A", "phase": "implementing", "note": "3 叶并行派发 impl-prof-macros/collection/agg（上游实现互不存在，按冻结契约编码）"}
+{"ts": "2026-12-01T20:42:51", "event": "update", "cluster": "asset-A", "phase": "compile-fail", "note": "簇级编译 20 错：裸 u8/u32/u64 未限定（系统性）；契约头名核对待"}
+{"ts": "2026-12-01T20:42:51", "event": "update", "cluster": "profiler-A", "phase": "compile-fail", "note": "簇级编译 36 锓：51 处裸类型未限定 + prof_macros.h 契约头名漂移（macros 产物 prof_macros_contracts.hpp）"}
+{"ts": "2026-12-01T20:53:23", "event": "update", "cluster": "asset-A", "phase": "testing", "note": "簇级编译+链接验证通过（严格口径 0 错 0 警；U 符号全落 core 合法依赖面）；stb_image.h 已投放 src/asset/loaders/（278442B）；decoders 500 行恰达红线"}
+{"ts": "2026-12-01T20:53:23", "event": "update", "cluster": "profiler-A", "phase": "testing", "note": "三 TU 编译 0 错 0 警 + ld -r 合并验证（7 U 全落 core 面）；二轮返修收敛（collection const 指针/agg 作用域遮蔽）；macros 360/collection 464/agg 495 行"}
+{"ts": "2026-12-01T21:23:35", "event": "update", "cluster": "asset-A", "phase": "tested", "note": "asset/decoders 收官：fast 全绿（21 用例·249 断言·DEBUG）+ full 四态（RELEASE×2/NOEX×2/DEBUG×2 全 exit 0，无 trap 类用例不适用）；簇级编译+链接双段过；stb_image.h 已投放；tw 样本 3 根因返修验证生效（impl 零返修）；gate.py 递归 glob+impl_extra 增量记档"}

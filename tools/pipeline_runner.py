@@ -155,6 +155,7 @@ def load_graph():
             "est_lines": int(lf.get("est_lines") or 0),
             "design_doc": lf.get("design_doc") or "",
             "exempt": bool(lf.get("exempt") or False),
+            "impl_extra": list(lf.get("impl_extra") or []),
             "notes": lf.get("notes") or "",
             "decl_index": i,
         })
@@ -408,14 +409,30 @@ def cmd_plan(args):
         print(f"             叶: {', '.join(c['leaves'])}")
     if args.write:
         state = load_state(create=True)
-        progressed = [l["id"] for l in state["leaves"] if l["status"] != "frozen"]
-        if progressed and not args.force:
-            sys.exit(f"[拒绝] 状态库已有编码进度（{len(progressed)} 叶非 frozen：{progressed[:5]}...）。"
-                     f"覆盖将丢失对账事实——确认重置请加 --force，或先 update 对齐实际进度。")
-        state["clusters"] = [dict(c, phase="pending") for c in clusters]
-        _save_state(state)
-        _log_event("plan", clusters=len(clusters), leaves=len(graph["leaves"]))
-        print(f"\n已写入 {os.path.relpath(STATE_PATH, ROOT)}")
+        leaf_status = {l["id"]: l["status"] for l in state["leaves"]}
+        if args.force:
+            # 危险口径：全量重置 pending（丢失簇级进度，仅限人工确认重置）。
+            state["clusters"] = [dict(c, phase="pending") for c in clusters]
+            _log_event("plan", clusters=len(clusters), leaves=len(graph["leaves"]), mode="force-reset")
+            print(f"\n[force] 已全量重置并写入 {os.path.relpath(STATE_PATH, ROOT)}（簇级进度已清零）")
+        else:
+            # v1.12 按叶继承合并模式：簇重排（新模块登记改变打包）时，簇 phase 由
+            # 簇内叶的 leaves[] 既有状态推导——全 tested → tested，否则 pending；
+            # 叶级 leaves[] 原样保留，已完成叶的 tested 事实不丢（#M10 后 asset/profiler
+            # 登记引发 scene-A/B/C 与 rahi-G 簇名错位，--force 重置违反对账纪律）。
+            new_clusters = []
+            inherited = 0
+            for c in clusters:
+                st = [leaf_status.get(lid, "frozen") for lid in c["leaves"]]
+                phase = "tested" if st and all(s == "tested" for s in st) else "pending"
+                if phase == "tested":
+                    inherited += 1
+                new_clusters.append(dict(c, phase=phase))
+            state["clusters"] = new_clusters
+            _save_state(state)
+            _log_event("plan", clusters=len(clusters), leaves=len(graph["leaves"]), mode="leaf-inherit", inherited_tested=inherited)
+            print(f"\n已写入 {os.path.relpath(STATE_PATH, ROOT)}（按叶继承：{inherited} 簇继承 tested，"
+                  f"其余 pending；仲裁 blocked 不变）")
 
 
 def _implementer_leaf_prompt(lid, cluster, graph):

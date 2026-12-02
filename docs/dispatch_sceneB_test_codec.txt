@@ -1,0 +1,2190 @@
+【派发：test-writer 逐叶并行 · scene/codec（v1.9 单提示词自足+v1.10 陷阱/压力分档+v1.11 规则全量自足）】
+唯一真值：docs/scene/codec_detailed_design.md §单元测试清单 + 已实现源码。下方内联副本为派发时逐字原文+哈希校验，如怀疑与磁盘文件漂移，以磁盘文件为准并回报主会话，禁止按猜测写测试。
+零再读纪律（v1.11，强制）：下方已内联写测试所需的**全部**原文（测试清单/API 契约/被测源码全文/engine_rules 编码相关小节/宪法/已知陷阱清单），禁止再 Read/Grep 这些文档，原则上零读盘编码。
+测试落位契约（禁自创）：tests/scene/test_codec.cpp（该叶独立测试文件）；被测头 include 一律写 "scene/codec.hpp" 形式（-Iinclude 从项目根起算）；Catch2 v3 amalgamated 位于 tests/third_party/（自带 main，禁 CATCH_CONFIG_MAIN）；禁改 catch amalgamated/共享测试设施/任何源码/设计文档/CMakeLists。
+编译预期（主会话执行，须写进测试文件头注释）：
+  clang++ -std=c++20 -Iinclude -Itests/third_party tests/third_party/catch_amalgamated.cpp tests/scene/test_codec.cpp -o test_codec
+时间限制（强制）：所有用例必须在限定时间内完成——多线程/轮询循环一律带 steady_clock 截止时间（超时置失败标志后退出），禁止无限阻塞等待；执行一律经 tools/run_test.sh（整进程 TIMEOUT 默认 60s；--per-case 逐用例隔离限时，PER_CASE_TIMEOUT 默认 30s/用例），卡死报 TIMEOUT 即失败。
+压力分档（强制，v1.10）：压力/压测类用例加 [stress] 标签，迭代规模做成文件内常量 STRESS_SCALE（调试档默认千级，并发缺陷千次级迭代即可复现），并支持 -DSTRESS_FULL 切全量档；主会话快闸门跑调试档，终局全闸门 -DSTRESS_FULL 跑全量。
+主会话闸门命令（写进测试文件头注释）：
+  python3 tools/gate.py fast scene/codec   # 快闸门：DEBUG 单态（返修循环）
+  python3 tools/gate.py full scene/codec   # 全闸门：DEBUG+RELEASE+trap 三态并行（收官）
+落盘纪律：测试文件**一次性完整 write 落盘**（每文件恰好一次写入，禁止渐进 Edit/多次补写），落盘后自查行数与完整性再返回。
+产物布局（机读契约，禁自创）：公共头 include/scene/codec.hpp；include 根=项目根，一律写 "scene/codec.hpp" 形式；命名空间 engine::scene（单行风格，禁嵌套两行）；头保护 #pragma once
+实现落位：src/scene/（.cpp）
+预估 340 行
+比对实现行为与设计契约：不一致处逐条标记缺陷（引用契约条款+代码行号）回传 module-implementer。
+===== 本叶详设 §单元测试清单（逐字 · sha256:2b06b047e23f0c1f · docs/scene/codec_detailed_design.md §8）=====
+## 8. 单元测试清单
+
+| 类别 | 用例 |
+|---|---|
+| 正常 | 双格式往返 diff 为空（文本→树→二进制→树→文本 全等）；Guid 文本引用往返；Math POD 块拷贝位精确（golden）；Transform 冻结字段名写出校验；未知字段透传保留 |
+| 边界 | 空节点树；超深嵌套文本（解析栈上限行为=显式失败）；大字节块（arena 边界）；8B 对齐边界值；空 Guid 引用 |
+| 异常 | 位翻转注入 → 显式失败；截断注入；非法 JSON 定位信息正确；对齐违规注入；版本头字段缺失 |
+| 并发 | 多实例并行编/解码无共享态（无全局可变数据断言）；同一 NodeTree 并发只读 Encode 安全 |
+
+---
+===== 本叶详设 §对外公开API契约（比对基准 · 逐字 · sha256:1b4df356e8b9b9a0 · docs/scene/codec_detailed_design.md §2）=====
+## 2. 对外公开 API 契约
+
+> 线程标注：全部 [Game]（与调用方同线程）；本叶为纯函数式无全局态，**不同实例可并发使用**（无共享可变状态）。
+> ABI 档位：FormatKind 枚举 **v1-frozen**（详设 §2.4 定义落位本叶）；文本 Transform 字段名（position/rotation/scale）**冻结**；节点树视图 NodeTree 为 **internal**（结构演进不承诺，唯一定义点本叶契约头）。
+
+```
+enum FormatKind { TextDebug(.kscene/.kprefab), BinaryRuntime(.kbin) }   // 05 §3.2 双格式
+
+// 节点树视图（编解码中间形态，内存归调用方 arena；非实体语义——节点/键值块/字节块三层）
+type NodeTree { ... }                                    // internal；唯一定义点=本叶契约头
+
+fn EncodeText(const NodeTree&, TextWriter&) -> Result<void>            // [Game]；缩进 JSON 超集写出
+fn DecodeText(TextReader&, FrameArena&) -> Result<NodeTree>            // [Game]；近零分配解析（arena 承载）
+fn EncodeBinary(const NodeTree&, BinaryWriter&) -> Result<void>        // [Game]；数据段 8B 对齐写出
+fn DecodeBinary(BinaryReader&, FrameArena&) -> Result<NodeTree>        // [Game]
+fn EncodeGuidRef(Guid, TextWriter&) -> Result<void>                    // [Game]；Guid→文本（ASSET-R01）
+fn DecodeGuidRef(string_view) -> Result<Guid>                          // [Game]；文本→Guid
+fn CopyMathPodBlocks(const NodeTree& src, NodeTree& dst) -> Result<void>
+                                                       // [Game]；Math POD 块拷贝（MEM-R08 位精确）
+// 版本头字段原语（只读写字段本身；校验与迁移决策归 S-5b）
+fn ReadSchemaVersionHeader(Reader&) -> Result<SchemaVersionFields>     // [Game]
+fn WriteSchemaVersionHeader(Writer&, SchemaVersionFields) -> Result<void>  // [Game]
+```
+
+- **错误码**：结构损坏/解析失败 → Result{0x0001 段 InvalidParam}（Core 通用段，不新增 Scene 段编号）；版本头**字段读取**失败同上；版本头**校验失败**（不匹配）的失败码归 S-5b 判定侧（复用 0x0005_0003，声明见 `scene_errors.h` 模块级契约头——本叶不引用判定）。所有 Scene 段编号唯一定义点 = `scene_errors.h`，本叶零私增。
+- **约束**：签名级契约，无实现体；NodeTree 内存生命周期 = 调用方 arena（见 §3）。
+
+---
+----- 已实现源码（逐字 · sha256:cf385eef4c2e897c · include/scene/codec.hpp · 被测对象，只读禁改）-----
+// =============================================================================
+// Scene/codec 叶子：S-5a 双格式纯编解码器（.kscene/.kprefab 文本 ↔ .kbin 二进制）
+// 详设路径：docs/scene/codec_detailed_design.md（v1.1，已冻结落卷 2026-11-29）
+// 契约锚点：叶子详设 §2 对外 API 契约 / §3 所有权（NodeTree 归调用方 arena）/
+//           §4 编码时序（调用方 S-5b 构建 NodeTree → Encode 单遍写出）/
+//           §5 失败表（显式失败，无静默降级）/ §7 序列化规则（schemaId=0x0003、
+//           缩进 JSON 超集、Transform 字段名冻结、未知数据透传）；
+//           rules/engine_rules.yaml（THR-R01 线程标注 / MEM-R05 近零分配 /
+//           API-R01 span/string_view 参数 / API-R04 不抛异常 / DEP-R01/R12）
+// 上游依赖：Core base_types（Result/ErrorCode/MemTag）、binser（BinaryWriter/
+//           BinaryReader/版本头设施）、containers（Vector）、memory（FrameArena）
+//           ——均经 include/core/*.hpp 公开契约；仅此 + C++ 标准库。
+// 边界裁剪：不认识实体/组件/关卡语义（节点/键值块/字节块三层均为不透明）；
+//           不做版本迁移决策（仅原语读写版本头字段，校验归 S-5b）；
+//           不做 Play 快照；不静默截断/修复损坏数据（§5 唯一口径）。
+// 权衡落定（详设 §9 放行结论）：S-5a-ARB-1=A 文本 parser 严格（超集外全拒）；
+//           ARB-2=B .kbin 不引入 checksum 字段（版本头 v1-frozen 布局不扩张）；
+//           ARB-3=A 二进制固定 little-endian（跨平台一致）。
+// 线程约束：全部 [Game]；纯函数式无全局态，不同实例可并发使用，同一 NodeTree
+//           并发只读 Encode 安全（无共享可变状态）。
+// 消费组合口径（§4 时序，v1.1 增补成文）：
+//   编码 = WriteSchemaVersionHeader(writer, fields) → EncodeText/EncodeBinary(tree)；
+//   解码 = ReadSchemaVersionHeader(reader) → DecodeText/DecodeBinary（DecodeText
+//   对流首的完整版本头对象自界定自动跳过；DecodeBinary 严格要求版本头已被调用方
+//   消费——字节流无自界定锚点）。
+// =============================================================================
+
+#pragma once
+
+#include "core/base_types.hpp"
+#include "core/binser.hpp"
+#include "core/containers.hpp"
+#include "core/memory.hpp"
+
+#include <span>
+#include <string_view>
+
+namespace engine::scene {
+
+// ---- §2 FormatKind（v1-frozen ABI 档位，05 §3.2 双格式）-----------------------
+enum class FormatKind : core::u8 {
+    TextDebug,     // .kscene/.kprefab 缩进 JSON 超集（人可读调试档）
+    BinaryRuntime, // .kbin 运行时二进制
+};
+
+// ---- §7 序列化规则常量（v1-frozen）--------------------------------------------
+// schemaId=0x0003 与 Core §7 登记表共用（binser 叶 kSchemaIdScene 同值镜像）；
+// 文本与二进制同 schema 同版本号（05 §3.2）。
+inline constexpr core::u16 kSceneSchemaId = 0x0003;
+inline constexpr core::u16 kSceneFormatVersion = 1;
+
+// 文本 Transform 字段名（v1-frozen 冻结面，详设 §2 ABI 档位）。
+inline constexpr std::string_view kTransformFieldPosition = "position";
+inline constexpr std::string_view kTransformFieldRotation = "rotation";
+inline constexpr std::string_view kTransformFieldScale = "scale";
+
+// 解析嵌套深度上限（§8 边界用例：超深嵌套 = 显式失败，防解析栈溢出）；
+// 文本与二进制共用同一上限。
+inline constexpr core::u32 kMaxParseDepth = 64;
+
+// ---- §2/§3 Guid 值类型（128-bit，文本引用承载 ASSET-R01）----------------------
+// 本叶仅作文本/字节处理，不含任何资源语义（Asset 符号禁依赖，DEP 边界）。
+// 文本规范形式 = 8-4-4-4-12 连字符十六进制（36 字符），编码恒小写，解码接受大小写。
+struct Guid {
+    core::u64 hi = 0;
+    core::u64 lo = 0;
+};
+
+static_assert(sizeof(Guid) == 16 && alignof(Guid) == 8 && std::is_trivially_copyable_v<Guid>,
+              "Guid 契约：128-bit POD（16B/8，trivially copyable，MEM-R08）");
+
+// ---- §2 版本头字段载体（只读写字段本身；校验与迁移决策归 S-5b）-----------------
+// 布局镜像 Core binser 叶 VersionedHeader {u16 schemaId, u16 version}（v1-frozen）。
+struct SchemaVersionFields {
+    core::u16 schema_id = kSceneSchemaId;
+    core::u16 version = kSceneFormatVersion;
+};
+
+static_assert(sizeof(SchemaVersionFields) == 4, "版本头字段布局 v1-frozen：{u16, u16} = 4B");
+
+// ---- §3 NodeTree（internal：编解码中间形态，结构演进不承诺 ABI）----------------
+// 唯一定义点 = 本契约头。三层：节点（实体占位）/ 键值块（组件占位）/ 字节块。
+// 一切字符串/数组/子节点指针指向调用方 arena 内存（§3 指针约束：禁止本叶内部
+// 分配后外借堆内存）；生命周期 = 调用方 arena（arena 释放即全量回收）。
+// 字段级未知键值原样保留在 NodeKVEntry 中（§5 透传：字段只增原则的承载侧）；
+// 键值均为不透明文本——本叶不理解任何组件字段语义。
+
+struct NodeKVEntry {
+    std::string_view key;   // 不透明键（含冻结 Transform 字段名与未知键透传）
+    std::string_view value; // 不透明值（GUID 资源以规范文本形式出现，ASSET-R01）
+};
+
+// 键值块 = 组件占位（name + 任意键值对集合）；entries_cap 为构建期容量记账
+//（internal，解码产物恒 0——解码产物为只读视图，构建面拒绝变更）。
+struct NodeBlock {
+    std::string_view name;
+    std::span<const NodeKVEntry> entries;
+    core::u32 entries_cap = 0;
+};
+
+// 字节块 = 不透明二进制载荷（Math POD 块按源布局位精确，MEM-R08）。
+// math_pod = true 时字节布局承载 Math POD（Vec2/Vec3/Vec4/Quat/Mat3/Mat4 等），
+// arena 分配按 16B 对齐落位；false 时为任意不透明字节（16B 对齐下限统一）。
+struct NodeBlob {
+    std::string_view name;
+    std::span<const core::u8> bytes;
+    bool math_pod = false;
+};
+
+// 节点 = 实体占位（含任意子树；无实体语义——纯结构壳）。
+// children 为子节点指针数组（构建期增量倍增，节点地址 arena 稳定——句柄别名
+// 一致，Parent 追加兄弟不使既有子节点句柄失效）。
+// 构建面（v1.1 增补，internal：详设 §4「调用方 S-5b 构建 NodeTree」的唯一通道；
+// 仅作用于 build_arena 回指本叶创建的节点——解码产物 build_arena=null，构建面
+// 调用一律返回 false/nullptr，只读访问面不受限）：
+//   Create/AddChild 返回 arena 主节点指针；Set* 为 upsert 语义（同名/同键覆盖）；
+//   SetU64 以十进制文本存储于匿名键值块（name 为空，FindU64 严格十进制回读）；
+//   SetBlock 字节块按名 upsert（arena 拷贝，math_pod 默认 false）。
+// 一切 Set*/AddChild/Create 失败 = false/nullptr（arena 耗尽/非法宿主，透传调用方）。
+struct TreeNode {
+    std::string_view name;
+    std::span<const NodeBlock> kv_blocks;
+    std::span<const NodeBlob> blobs;
+    std::span<TreeNode* const> children;
+    core::FrameArena* build_arena = nullptr; // internal：构建通道回指（解码产物 null）
+    core::u32 child_cap = 0;                 // internal：构建期 children 指针数组容量
+    core::u32 block_cap = 0;                 // internal：构建期键值块数组容量
+    core::u32 blob_cap = 0;                  // internal：构建期字节块数组容量
+
+    // ---- 构建面（[Game]；arena 承载增量构建，无通用堆分配）----
+    // [Game] arena 分配根节点（名称 arena 拷贝）；OOM 返回 nullptr。
+    static TreeNode* Create(core::FrameArena& arena, std::string_view name);
+    // [Game] 追加子节点（名称 arena 拷贝；返回子节点主指针）；失败 nullptr。
+    TreeNode* AddChild(core::FrameArena& arena, std::string_view name);
+    // [Game] 节点级 u64 键值 upsert（匿名键值块，十进制文本存储）；失败 false。
+    bool SetU64(std::string_view key, core::u64 value);
+    // [Game] 字节块按名 upsert（data arena 拷贝；math_pod 承载 Math POD 布局标记）；
+    // data=null 且 size>0 视为非法返回 false。
+    bool SetBlock(std::string_view name, const void* data, core::u64 size, bool math_pod = false);
+
+    // ---- 访问面（[Game]；解码/构建产物通用，只读）----
+    [[nodiscard]] std::string_view Name() const noexcept { return name; }
+    [[nodiscard]] core::u32 ChildCount() const noexcept { return static_cast<core::u32>(children.size()); }
+    // [Game] 越界返回 nullptr。
+    [[nodiscard]] const TreeNode* Child(core::u32 index) const noexcept;
+    // [Game] 匿名键值块十进制回读（溢出/非法格式 = false，不产出部分值）。
+    bool FindU64(std::string_view key, core::u64* out) const;
+    // [Game] 字节块按名查找；未找到返回 nullptr（out_size 不回填）。
+    [[nodiscard]] const void* FindBlock(std::string_view name, core::u64* out_size) const;
+};
+
+// 节点树根视图（root 指针别名 arena 主节点——构建完成后即可取视图编码；
+// 空树 = root 非空且各 span 为空；root=nullptr 仅见于默认构造，Encode 入口显式失败）。
+struct NodeTree {
+    const TreeNode* root = nullptr;
+    core::FrameArena* arena = nullptr;
+};
+
+// ---- §2 文本写出/读入端（internal 承载类型，唯一定义点 = 本契约头）--------------
+// 上游 Core 无文本基元叶，本叶承载最小文本端原语（线程 [Game]，单实例非并发）。
+
+// [Game] 缓冲式文本写出端：字节追加，失败态显式返回（扩容失败不抛，API-R04）；
+// 缓冲经引擎 allocator（Vector 绑定 MemTag，MEM-R01），析构自回收（Tag 守恒）。
+class TextWriter {
+public:
+    // [Game] Tag 构造期绑定（默认 Serialization 记账口径）；initial_capacity 可为 0。
+    explicit TextWriter(core::MemTag tag = core::MemTag::Serialization,
+                        core::u64 initial_capacity = 0) noexcept;
+    TextWriter(const TextWriter&) = delete;
+    TextWriter& operator=(const TextWriter&) = delete;
+    ~TextWriter() = default;
+
+    // [Game] 追加文本；扩容失败 false（已写内容完好，事务性透传 §5）。
+    [[nodiscard]] bool Append(std::string_view text);
+    [[nodiscard]] bool AppendChar(char c);
+
+    // [Game] 已写出内容视图（当次调用语义，API-R01；写入后即失效）。
+    [[nodiscard]] std::string_view View() const noexcept;
+
+private:
+    core::Vector<char> buf_;
+};
+
+// [Game] 文本读入端：零拷贝绑定调用方文本视图（不持所有权，视图生命周期 ≤ 底层
+// 缓冲）；内部维护游标与行列定位（§5 解析失败带行列定位建议信息）。
+class TextReader {
+public:
+    // [Game] 零拷贝绑定。
+    explicit TextReader(std::string_view text) noexcept;
+
+    // [Game] 游标原语（DecodeText 消费）。
+    [[nodiscard]] char Peek() const noexcept;        // 耗尽返回 '\0'
+    void Advance() noexcept;                          // 耗尽为 no-op
+    [[nodiscard]] bool Exhausted() const noexcept;
+    [[nodiscard]] core::u32 Line() const noexcept;    // 1-based 行号（定位信息）
+    [[nodiscard]] core::u32 Col() const noexcept;     // 1-based 列号（定位信息）
+
+private:
+    std::string_view text_;
+    core::u64 cursor_ = 0;
+    core::u32 line_ = 1;
+    core::u32 col_ = 1;
+};
+
+// ---- §2 对外公开 API（全部 [Game]；签名级契约，v1-frozen 冻结面）----------------
+
+// [Game] 缩进 JSON 超集写出（单遍，O(字节数)）；写出端失败透传 OOM 错误码。
+// 前置条件：版本头已由调用方经 WriteSchemaVersionHeader 先行写出（组合口径）；
+// root=nullptr 显式失败。缩进 = 2 空格逐层递进；键值/名称文本以最小转义写出。
+[[nodiscard]] core::Result<void> EncodeText(const NodeTree& tree, TextWriter& out);
+
+// [Game] 近零分配解析（arena 承载；单遍扫描，无逐节点通用堆分配，MEM-R05）。
+// 严格 parser（S-5a-ARB-1=A）：超集外全拒（尾随逗号/注释/未加引号键/结构级未知键
+// /重复键一律显式失败）；字段级未知键值原样透传（§5）；嵌套超限显式失败。
+// 流首若为完整文本版本头对象（恰含 schema_id/version 两键）自动跳过（自界定）。
+// 任何步骤失败即中止，不产出半截 NodeTree（§4 时序）。
+[[nodiscard]] core::Result<NodeTree> DecodeText(TextReader& in, core::FrameArena& arena);
+
+// [Game] 二进制写出（固定 little-endian，S-5a-ARB-3=A）；字节块数据段按流绝对
+// 偏移 8B 对齐落位（对齐基准含 4B 版本头——前置条件：版本头已由调用方经
+// WriteSchemaVersionHeader(core::BinaryWriter&, ...) 先行写出；对齐填充恒 0x00）。
+// root=nullptr 显式失败；写出端失败透传 OOM 错误码。
+[[nodiscard]] core::Result<void> EncodeBinary(const NodeTree& tree, core::BinaryWriter& out);
+
+// [Game] 二进制解析（arena 承载，近零分配）；前置条件：版本头已由调用方经
+// ReadSchemaVersionHeader(core::BinaryReader&) 消费（字节流无自界定锚点，本函数
+// 不再读头）。位翻转/截断/对齐违规/字段非法一律显式失败（§5，游标事务性由
+// Reader 承载）；不产出半截 NodeTree。
+[[nodiscard]] core::Result<NodeTree> DecodeBinary(core::BinaryReader& in, core::FrameArena& arena);
+
+// [Game] Guid → 规范文本（ASSET-R01 口径：资源以 GUID 文本引用，非路径）。
+[[nodiscard]] core::Result<void> EncodeGuidRef(Guid guid, TextWriter& out);
+
+// [Game] 规范文本 → Guid；格式非法/空输入显式失败，不产出空 Guid（§5）。
+[[nodiscard]] core::Result<Guid> DecodeGuidRef(std::string_view text);
+
+// [Game] Math POD 块拷贝（MEM-R08 位精确）：按节点树同名路径配对（同名节点逐层
+// 对齐、子树结构须一致），将 src 中 math_pod 字节块按同名 blob 位精确覆盖写入
+// dst 对应块——字节数不等/缺块/路径不齐 = 显式失败；非 math_pod 块不动。
+// 原地 memcpy（不新分配，dst 缓冲归调用方 arena 所有权不变）。
+[[nodiscard]] core::Result<void> CopyMathPodBlocks(const NodeTree& src, NodeTree& dst);
+
+// [Game] 版本头字段原语（只读写字段本身，校验归 S-5b 判定侧；双载体重载面）。
+// 二进制：复用 Core binser 版本头设施（4B little-endian）；失败透传 Core 段错误码。
+[[nodiscard]] core::Result<SchemaVersionFields> ReadSchemaVersionHeader(core::BinaryReader& in);
+[[nodiscard]] core::Result<void> WriteSchemaVersionHeader(core::BinaryWriter& out,
+                                                          SchemaVersionFields fields);
+// 文本重载（v1.1 增补，API-R03 允许的新增重载通道）：独立文本版本头对象
+// {"schema_id": "<十进制>", "version": "<十进制>"}（严格：恰两键、十进制 u16 域）。
+[[nodiscard]] core::Result<SchemaVersionFields> ReadSchemaVersionHeader(TextReader& in);
+[[nodiscard]] core::Result<void> WriteSchemaVersionHeader(TextWriter& out,
+                                                          SchemaVersionFields fields);
+
+} // namespace engine::scene
+----- 已实现源码（逐字 · sha256:dbc85473c0958abd · src/scene/codec.cpp · 被测对象，只读禁改）-----
+// =============================================================================
+// Scene/codec 叶子实现：S-5a 双格式纯编解码器（include/scene/codec.hpp 契约实现）
+// 详设：docs/scene/codec_detailed_design.md v1.1（冻结落卷 2026-11-29）。
+// 全部 [Game]；无全局态；解析/构建产物一律承载于调用方 arena（§3 禁本叶堆内存
+// 外借）；解析期仅单一 Temp 临时缓冲复用（近零分配，MEM-R05）；错误码复用 Core
+// 通用段 0x0001（详设 §2 零私增）；S-5a-ARB-1=A 严格 parser / ARB-2=B 无
+// checksum / ARB-3=A 固定 little-endian。
+// 文本格式（缩进 JSON 超集，2 空格逐层缩进；键值均为字符串，最小转义 \\ 与 \"；
+// "pod" 为裸 0/1；严格拒绝：尾随逗号/注释/未加引号键/结构级未知键/重复键）：
+//   版本头对象（独立顶层对象，恰两键）：{"schema_id": "<十进制>", "version": "<十进制>"}
+//   节点对象：
+//   { "name": "<节点名>",                             —— 节点 = 实体占位
+//     "kv": [ { "name": "<块名>", "<k>": "<v>", ... },  —— 键值块 = 组件占位，
+//             ... ],                                     字段级未知键值原样透传（§5）
+//     "blob": [ { "name": "<块名>", "pod": 0|1, "data": "<hex>" }, ... ],
+//     "children": [ { ... }, ... ] }                   —— 字节块/子树递归
+//   节点级 u64 键值（SetU64 构建通道）承载于匿名键值块（块名 ""）十进制文本。
+// 二进制格式（固定 LE；字节块数据段按流绝对偏移（含 4B 版本头）8B 对齐，填充恒
+// 0x00；解码校验填充非零/位翻转/截断/字段非法一律显式失败；嵌套上限 kMaxParseDepth）：
+//   {u16 schemaId, u16 version}（调用方经 WriteSchemaVersionHeader 写出）后接：
+//   节点递归：u16 nameLen, name; u16 kvCount, {u16 kLen,k,u16 vLen,v}*;
+//             u16 blobCount, {u16 nameLen,name, u8 podFlag, u32 dataLen, [pad8], data}*;
+//             u16 childCount, 子节点*
+// 消费组合口径（§4）：编码 = WriteSchemaVersionHeader → Encode*；解码 =
+// ReadSchemaVersionHeader → Decode*（DecodeText 对流首版本头对象自动跳过；
+// DecodeBinary 严格要求版本头已被调用方消费）。
+// =============================================================================
+
+#include "scene/codec.hpp"
+
+#include <charconv>
+#include <cstring>
+#include <format>
+#include <string_view>
+
+namespace engine::scene {
+namespace {
+
+constexpr core::ErrorCode kErrInvalidParam = 0x0001'0002; // 结构损坏/解析失败/格式非法
+constexpr core::ErrorCode kErrOutOfMemory = 0x0001'0001;  // arena/写出端分配失败透传
+
+template <typename T>
+[[nodiscard]] core::Result<T> Fail(core::ErrorCode code, std::string_view what) {
+    return core::MakeErr<T>(code, what); // Log 输出（API-R04 错误不静默）
+}
+template <typename T>
+[[nodiscard]] core::Result<T> PErr(const TextReader& in, std::string_view what) {
+    return Fail<T>(kErrInvalidParam,
+                   std::format("codec DecodeText @{}:{} {}", in.Line(), in.Col(), what));
+}
+template <typename T, typename U>
+[[nodiscard]] core::Result<T> Prop(const core::Result<U>& r) { // 静默透传（错误已记录，不重复记日志）
+    return core::Result<T>{r.error, T{}};
+}
+template <typename U>
+[[nodiscard]] core::Result<void> PropV(const core::Result<U>& r) {
+    return core::Result<void>{r.error};
+}
+
+void SkipWs(TextReader& in) {
+    for (;;) {
+        const char c = in.Peek();
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            in.Advance();
+        } else {
+            return;
+        }
+    }
+}
+
+int HexVal(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+// 解析期单一临时字符串缓冲（Clear 保留缓冲，非逐串堆分配，MEM-R05）。
+using StrScratch = core::Vector<char>;
+
+// arena 字符串拷贝（对齐契约 16，陷阱清单 #4；n==0 占位 1 字节——arena.Alloc(0)
+// 返回 nullptr 契约）。
+char* ArenaStrCopy(core::FrameArena& arena, std::string_view s) {
+    char* dst = static_cast<char*>(arena.Alloc(s.size() > 0 ? s.size() : 1, 16));
+    if (dst == nullptr && !s.empty()) {
+        return nullptr;
+    }
+    if (!s.empty()) {
+        std::memcpy(dst, s.data(), s.size());
+    }
+    return dst;
+}
+
+// 解析字符串字面量 → 临时缓冲（即用即弃；版本头对象无 arena 驻留需求共用）。
+core::Result<std::string_view> ParseStringRaw(TextReader& in, StrScratch& sc) {
+    if (in.Peek() != '"') {
+        return PErr<std::string_view>(in, "期望字符串字面量");
+    }
+    in.Advance();
+    sc.Clear();
+    for (;;) {
+        if (in.Exhausted()) {
+            return PErr<std::string_view>(in, "字符串未闭合");
+        }
+        const char c = in.Peek();
+        in.Advance();
+        if (c == '"') {
+            break;
+        }
+        if (c == '\\') {
+            if (in.Exhausted()) {
+                return PErr<std::string_view>(in, "字符串未闭合（悬挂转义）");
+            }
+            const char e = in.Peek();
+            in.Advance();
+            if (e != '"' && e != '\\') {
+                return PErr<std::string_view>(in, "非法转义（严格 parser：仅支持 \\\" 与 \\\\）");
+            }
+            if (!sc.Push(e)) {
+                return Fail<std::string_view>(kErrOutOfMemory, "codec DecodeText 临时缓冲扩容失败");
+            }
+        } else if (!sc.Push(c)) {
+            return Fail<std::string_view>(kErrOutOfMemory, "codec DecodeText 临时缓冲扩容失败");
+        }
+    }
+    return core::MakeOk(std::string_view(sc.Data(), static_cast<size_t>(sc.Size())));
+}
+
+// 解析字符串 → arena 拷贝（全部字符串归 arena，§3）。
+core::Result<std::string_view> ParseString(TextReader& in, core::FrameArena& arena, StrScratch& sc) {
+    auto raw = ParseStringRaw(in, sc);
+    if (raw.IsErr()) {
+        return raw;
+    }
+    char* dst = ArenaStrCopy(arena, raw.value);
+    if (dst == nullptr && !raw.value.empty()) {
+        return Fail<std::string_view>(kErrOutOfMemory, "codec DecodeText arena 分配失败（透传调用方 arena）");
+    }
+    return core::MakeOk(std::string_view(dst, raw.value.size()));
+}
+
+// 严格十进制无符号文本解析（FindU64/文本版本头共用；溢出/非法字符 = false）。
+bool ParseU64Text(std::string_view s, core::u64* out) {
+    if (s.empty()) {
+        return false;
+    }
+    core::u64 v = 0;
+    for (const char c : s) {
+        if (c < '0' || c > '9') {
+            return false;
+        }
+        const core::u64 d = static_cast<core::u64>(c - '0');
+        if (v > (static_cast<core::u64>(-1) - d) / 10) {
+            return false;
+        }
+        v = v * 10 + d;
+    }
+    if (out != nullptr) {
+        *out = v;
+    }
+    return true;
+}
+
+// 临时数组 → arena 连续数组（值视图，§3 指针约束）。
+template <typename T>
+core::Result<std::span<const T>> ArenaSpan(core::Vector<T>& src, core::FrameArena& arena) {
+    const core::u64 n = src.Size();
+    if (n == 0) {
+        return core::MakeOk(std::span<const T>{});
+    }
+    void* dst = arena.Alloc(n * sizeof(T), 16);
+    if (dst == nullptr) {
+        return Fail<std::span<const T>>(kErrOutOfMemory, "codec DecodeText arena 分配失败（透传调用方 arena）");
+    }
+    std::memcpy(dst, src.Data(), static_cast<size_t>(n * sizeof(T)));
+    return core::MakeOk(std::span<const T>{static_cast<const T*>(dst), static_cast<size_t>(n)});
+}
+
+// 临时指针数组 → arena 连续数组（子节点指针视图）。
+core::Result<std::span<TreeNode* const>> ArenaPtrSpan(core::Vector<TreeNode*>& src, core::FrameArena& arena) {
+    const core::u64 n = src.Size();
+    if (n == 0) {
+        return core::MakeOk(std::span<TreeNode* const>{});
+    }
+    void* dst = arena.Alloc(n * sizeof(TreeNode*), 16);
+    if (dst == nullptr) {
+        return Fail<std::span<TreeNode* const>>(kErrOutOfMemory, "codec DecodeText arena 分配失败（透传调用方 arena）");
+    }
+    std::memcpy(dst, src.Data(), static_cast<size_t>(n * sizeof(TreeNode*)));
+    return core::MakeOk(std::span<TreeNode* const>{static_cast<TreeNode**>(dst), static_cast<size_t>(n)});
+}
+
+// arena 节点分配（零初始化 + 名称 arena 拷贝；构建通道宿主由调用方回填）。
+TreeNode* AllocNode(core::FrameArena& arena, std::string_view name) {
+    TreeNode* n = static_cast<TreeNode*>(arena.Alloc(sizeof(TreeNode), 16));
+    if (n == nullptr) {
+        return nullptr;
+    }
+    *n = TreeNode{};
+    char* nm = ArenaStrCopy(arena, name);
+    if (nm == nullptr && !name.empty()) {
+        return nullptr;
+    }
+    n->name = std::string_view(nm, name.size());
+    return n;
+}
+
+// ---- 严格对象/数组遍历器（统一逗号规则/尾随逗号拒绝/闭合判定）-------------------
+struct ObjScan {
+    bool first = true;
+};
+// Ok(true)=取得键值对（键存 *key，':' 已消费，值游标就绪）；Ok(false)=对象闭合。
+core::Result<bool> NextKey(ObjScan& os, TextReader& in, core::FrameArena& arena, StrScratch& sc,
+                     std::string_view* key) {
+    SkipWs(in);
+    if (in.Exhausted()) {
+        return PErr<bool>(in, "对象未闭合");
+    }
+    if (in.Peek() == '}') {
+        if (!os.first) {
+            return PErr<bool>(in, "尾随逗号（严格 parser：超集外全拒）");
+        }
+        in.Advance();
+        return core::MakeOk(false);
+    }
+    if (!os.first) {
+        if (in.Peek() != ',') {
+            return PErr<bool>(in, "期望 ',' 分隔（严格 parser）");
+        }
+        in.Advance();
+        SkipWs(in);
+        if (in.Peek() == '}') {
+            return PErr<bool>(in, "尾随逗号（严格 parser：超集外全拒）");
+        }
+    }
+    os.first = false;
+    auto k = ParseString(in, arena, sc);
+    if (k.IsErr()) {
+        return Prop<bool>(k);
+    }
+    SkipWs(in);
+    if (in.Peek() != ':') {
+        return PErr<bool>(in, "期望 ':'");
+    }
+    in.Advance();
+    SkipWs(in);
+    *key = k.value;
+    return core::MakeOk(true);
+}
+
+struct ArrScan {
+    bool first = true;
+};
+// Ok(true)=进入下一元素；Ok(false)=数组闭合（']' 已消费）。
+core::Result<bool> NextItem(ArrScan& as, TextReader& in) {
+    SkipWs(in);
+    if (in.Exhausted()) {
+        return PErr<bool>(in, "数组未闭合");
+    }
+    if (in.Peek() == ']') {
+        if (!as.first) {
+            return PErr<bool>(in, "尾随逗号（严格 parser：超集外全拒）");
+        }
+        in.Advance();
+        return core::MakeOk(false);
+    }
+    if (!as.first) {
+        if (in.Peek() != ',') {
+            return PErr<bool>(in, "期望 ',' 分隔（严格 parser）");
+        }
+        in.Advance();
+        SkipWs(in);
+        if (in.Peek() == ']') {
+            return PErr<bool>(in, "尾随逗号（严格 parser：超集外全拒）");
+        }
+    }
+    as.first = false;
+    return core::MakeOk(true);
+}
+
+core::Result<NodeBlock> ParseKvBlock(TextReader& in, core::FrameArena& arena, StrScratch& sc) {
+    if (in.Peek() != '{') {
+        return PErr<NodeBlock>(in, "期望键值块对象 '{'");
+    }
+    in.Advance();
+    NodeBlock blk{};
+    bool has_name = false;
+    core::Vector<NodeKVEntry> entries{core::MemTag::Temp, 0};
+    ObjScan os{};
+    std::string_view key;
+    for (;;) {
+        auto more = NextKey(os, in, arena, sc, &key);
+        if (more.IsErr()) {
+            return Prop<NodeBlock>(more);
+        }
+        if (!more.value) {
+            break;
+        }
+        if (!has_name) {
+            if (key != "name") {
+                return PErr<NodeBlock>(in, "键值块首个键必须为 \"name\"（严格 parser）");
+            }
+            has_name = true;
+            auto v = ParseString(in, arena, sc);
+            if (v.IsErr()) {
+                return Prop<NodeBlock>(v);
+            }
+            blk.name = v.value;
+        } else { // 字段级键值：原样透传（未知键不丢弃，§5 字段只增原则承载侧）
+            for (core::u64 i = 0; i < entries.Size(); ++i) {
+                if (entries.Data()[i].key == key) {
+                    return PErr<NodeBlock>(in, "键值块内重复键（严格 parser）");
+                }
+            }
+            auto v = ParseString(in, arena, sc);
+            if (v.IsErr()) {
+                return Prop<NodeBlock>(v);
+            }
+            if (!entries.Push(NodeKVEntry{key, v.value})) {
+                return Fail<NodeBlock>(kErrOutOfMemory, "codec DecodeText 临时缓冲扩容失败");
+            }
+        }
+    }
+    auto es = ArenaSpan(entries, arena);
+    if (es.IsErr()) {
+        return Prop<NodeBlock>(es);
+    }
+    blk.entries = es.value;
+    return core::MakeOk(blk);
+}
+
+core::Result<NodeBlob> ParseBlob(TextReader& in, core::FrameArena& arena, StrScratch& sc) {
+    if (in.Peek() != '{') {
+        return PErr<NodeBlob>(in, "期望字节块对象 '{'");
+    }
+    in.Advance();
+    NodeBlob blob{};
+    bool has[3] = {false, false, false}; // name/pod/data
+    core::Vector<core::u8> data{core::MemTag::Temp, 0};
+    ObjScan os{};
+    std::string_view key;
+    for (;;) {
+        auto more = NextKey(os, in, arena, sc, &key);
+        if (more.IsErr()) {
+            return Prop<NodeBlob>(more);
+        }
+        if (!more.value) {
+            break;
+        }
+        if (key == "name") {
+            if (has[0]) {
+                return PErr<NodeBlob>(in, "字节块重复键 \"name\"（严格 parser）");
+            }
+            has[0] = true;
+            auto v = ParseString(in, arena, sc);
+            if (v.IsErr()) {
+                return Prop<NodeBlob>(v);
+            }
+            blob.name = v.value;
+        } else if (key == "pod") {
+            if (has[1]) {
+                return PErr<NodeBlob>(in, "字节块重复键 \"pod\"（严格 parser）");
+            }
+            has[1] = true;
+            if (in.Peek() != '0' && in.Peek() != '1') {
+                return PErr<NodeBlob>(in, "\"pod\" 取值须为裸 0/1（严格 parser）");
+            }
+            blob.math_pod = in.Peek() == '1';
+            in.Advance();
+        } else if (key == "data") {
+            if (has[2]) {
+                return PErr<NodeBlob>(in, "字节块重复键 \"data\"（严格 parser）");
+            }
+            has[2] = true;
+            auto v = ParseString(in, arena, sc);
+            if (v.IsErr()) {
+                return Prop<NodeBlob>(v);
+            }
+            if ((v.value.size() & core::u64{1}) != 0) {
+                return PErr<NodeBlob>(in, "hex 长度须为偶数");
+            }
+            for (core::u64 i = 0; i + 1 < v.value.size(); i += 2) {
+                const int hi = HexVal(v.value[static_cast<size_t>(i)]);
+                const int lo = HexVal(v.value[static_cast<size_t>(i + 1)]);
+                if (hi < 0 || lo < 0) {
+                    return PErr<NodeBlob>(in, "非法十六进制字符");
+                }
+                if (!data.Push(static_cast<core::u8>((hi << 4) | lo))) {
+                    return Fail<NodeBlob>(kErrOutOfMemory, "codec DecodeText 临时缓冲扩容失败");
+                }
+            }
+        } else {
+            return PErr<NodeBlob>(
+                in, std::format("字节块未知键 \"{}\"（严格 parser：仅 name/pod/data）", key));
+        }
+    }
+    if (!has[0] || !has[1] || !has[2]) {
+        return PErr<NodeBlob>(in, "字节块缺失必需键（name/pod/data）");
+    }
+    const core::u64 n = data.Size();
+    core::u8* dst = static_cast<core::u8*>(arena.Alloc(n > 0 ? n : 1, 16)); // Math POD 对齐 16（MEM-R08）
+    if (dst == nullptr && n > 0) {
+        return Fail<NodeBlob>(kErrOutOfMemory, "codec DecodeText arena 分配失败（透传调用方 arena）");
+    }
+    if (n > 0) {
+        std::memcpy(dst, data.Data(), static_cast<size_t>(n));
+    }
+    blob.bytes = std::span<const core::u8>{dst, static_cast<size_t>(n)};
+    return core::MakeOk(blob);
+}
+
+// 节点解析（is_header 出参：顶层对象仅含 schema_id/version 两键 = 文本版本头）。
+core::Result<TreeNode*> ParseNode(TextReader& in, core::FrameArena& arena, StrScratch& sc,
+                            core::u32 depth, bool top_level, bool* is_header) {
+    if (depth >= kMaxParseDepth) {
+        return PErr<TreeNode*>(in, "嵌套深度超限（解析栈上限 = kMaxParseDepth，显式失败）");
+    }
+    SkipWs(in);
+    if (in.Peek() != '{') {
+        return PErr<TreeNode*>(in, "期望节点对象 '{'");
+    }
+    in.Advance();
+    TreeNode* node = AllocNode(arena, {});
+    if (node == nullptr) {
+        return Fail<TreeNode*>(kErrOutOfMemory, "codec DecodeText arena 分配失败（透传调用方 arena）");
+    }
+    bool seen[6] = {false, false, false, false, false, false}; // name/kv/blob/children/schema_id/version
+    core::Vector<NodeBlock> blocks{core::MemTag::Temp, 0};
+    core::Vector<NodeBlob> blobs{core::MemTag::Temp, 0};
+    core::Vector<TreeNode*> children{core::MemTag::Temp, 0};
+    ObjScan os{};
+    std::string_view key;
+    for (;;) {
+        auto more = NextKey(os, in, arena, sc, &key);
+        if (more.IsErr()) {
+            return Prop<TreeNode*>(more);
+        }
+        if (!more.value) {
+            break;
+        }
+        int idx = -1;
+        if (key == "name") {
+            idx = 0;
+        } else if (key == "kv") {
+            idx = 1;
+        } else if (key == "blob") {
+            idx = 2;
+        } else if (key == "children") {
+            idx = 3;
+        } else if (top_level && (key == "schema_id" || key == "version")) {
+            idx = key == "schema_id" ? 4 : 5; // 版本头键仅顶层对象合法（严格 parser）
+        }
+        if (idx < 0) { // 结构级未知键显式失败；字段级未知键置 kv 块透传
+            return PErr<TreeNode*>(
+                in, std::format("结构级未知键 \"{}\"（严格 parser：节点键 name/kv/blob/children{}）",
+                                key, top_level ? "；顶层版本头键 schema_id/version" : ""));
+        }
+        if (seen[idx]) {
+            return PErr<TreeNode*>(in, "节点重复键（严格 parser）");
+        }
+        seen[idx] = true;
+        if (idx == 0) {
+            auto v = ParseString(in, arena, sc);
+            if (v.IsErr()) {
+                return Prop<TreeNode*>(v);
+            }
+            node->name = v.value;
+            continue;
+        }
+        if (idx == 4 || idx == 5) { // 版本头字段值：十进制文本（合法性归调用方判定侧）
+            auto v = ParseString(in, arena, sc);
+            if (v.IsErr()) {
+                return Prop<TreeNode*>(v);
+            }
+            continue;
+        }
+        if (in.Peek() != '[') {
+            return PErr<TreeNode*>(in, "期望数组 '['");
+        }
+        in.Advance();
+        ArrScan as{};
+        for (;;) {
+            auto item = NextItem(as, in);
+            if (item.IsErr()) {
+                return Prop<TreeNode*>(item);
+            }
+            if (!item.value) {
+                break;
+            }
+            if (idx == 1) {
+                auto b = ParseKvBlock(in, arena, sc);
+                if (b.IsErr() || !blocks.Push(b.value)) {
+                    return b.IsErr() ? Prop<TreeNode*>(b)
+                                     : Fail<TreeNode*>(kErrOutOfMemory, "codec DecodeText 临时缓冲扩容失败");
+                }
+            } else if (idx == 2) {
+                auto b = ParseBlob(in, arena, sc);
+                if (b.IsErr() || !blobs.Push(b.value)) {
+                    return b.IsErr() ? Prop<TreeNode*>(b)
+                                     : Fail<TreeNode*>(kErrOutOfMemory, "codec DecodeText 临时缓冲扩容失败");
+                }
+            } else {
+                auto c = ParseNode(in, arena, sc, depth + 1, false, nullptr);
+                if (c.IsErr() || !children.Push(c.value)) {
+                    return c.IsErr() ? Prop<TreeNode*>(c)
+                                     : Fail<TreeNode*>(kErrOutOfMemory, "codec DecodeText 临时缓冲扩容失败");
+                }
+            }
+        }
+    }
+    if ((seen[4] || seen[5]) && !(seen[4] && seen[5] && !seen[0] && !seen[1] && !seen[2] && !seen[3])) {
+        return PErr<TreeNode*>(in,
+                               "版本头对象非法（须恰含 schema_id/version 两键，不得混入节点键）");
+    }
+    if (is_header != nullptr) {
+        *is_header = seen[4] && seen[5];
+    }
+    auto bs = ArenaSpan(blocks, arena);
+    if (bs.IsErr()) {
+        return Prop<TreeNode*>(bs);
+    }
+    node->kv_blocks = bs.value;
+    auto blobs_s = ArenaSpan(blobs, arena);
+    if (blobs_s.IsErr()) {
+        return Prop<TreeNode*>(blobs_s);
+    }
+    node->blobs = blobs_s.value;
+    auto cs = ArenaPtrSpan(children, arena);
+    if (cs.IsErr()) {
+        return Prop<TreeNode*>(cs);
+    }
+    node->children = cs.value;
+    return core::MakeOk(node);
+}
+
+// ---- 文本写出原语（缩进 = 2 空格逐层递进；写出失败统一 OOM 透传）----------------
+bool WJsonStr(TextWriter& out, std::string_view s) {
+    if (!out.AppendChar('"')) {
+        return false;
+    }
+    for (const char c : s) {
+        if ((c == '"' || c == '\\') && !out.AppendChar('\\')) {
+            return false;
+        }
+        if (!out.AppendChar(c)) {
+            return false;
+        }
+    }
+    return out.AppendChar('"');
+}
+
+bool WIndent(TextWriter& out, core::u32 spaces) {
+    for (core::u32 i = 0; i < spaces; ++i) {
+        if (!out.AppendChar(' ')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+core::Result<void> WFail() {
+    return Fail<void>(kErrOutOfMemory, "codec EncodeText 写出失败（透传写出端扩容失败）");
+}
+
+core::Result<void> WriteTextNode(const TreeNode* node, TextWriter& out, core::u32 depth) {
+    if (depth >= kMaxParseDepth) {
+        return Fail<void>(kErrInvalidParam, "codec EncodeText 嵌套深度超限（与解析上限对称）");
+    }
+    const core::u32 base = depth * 2;
+    if (!WIndent(out, base) || !out.Append("{\n") || !WIndent(out, base + 2) ||
+        !out.Append("\"name\": ") || !WJsonStr(out, node->name)) {
+        return WFail();
+    }
+    if (!node->kv_blocks.empty()) {
+        if (!out.Append(",\n") || !WIndent(out, base + 2) || !out.Append("\"kv\": [")) {
+            return WFail();
+        }
+        for (size_t i = 0; i < node->kv_blocks.size(); ++i) {
+            const NodeBlock& b = node->kv_blocks[i];
+            if (i != 0 && !out.AppendChar(',')) {
+                return WFail();
+            }
+            if (!out.Append("\n") || !WIndent(out, base + 4) || !out.Append("{\n") ||
+                !WIndent(out, base + 6) || !out.Append("\"name\": ") || !WJsonStr(out, b.name)) {
+                return WFail();
+            }
+            for (const NodeKVEntry& e : b.entries) {
+                if (!out.Append(",\n") || !WIndent(out, base + 6) || !WJsonStr(out, e.key) ||
+                    !out.Append(": ") || !WJsonStr(out, e.value)) {
+                    return WFail();
+                }
+            }
+            if (!out.Append("\n") || !WIndent(out, base + 4) || !out.Append("}")) {
+                return WFail();
+            }
+        }
+        if (!out.Append("\n") || !WIndent(out, base + 2) || !out.Append("]")) {
+            return WFail();
+        }
+    }
+    if (!node->blobs.empty()) {
+        if (!out.Append(",\n") || !WIndent(out, base + 2) || !out.Append("\"blob\": [")) {
+            return WFail();
+        }
+        constexpr char kDigits[] = "0123456789abcdef";
+        for (size_t i = 0; i < node->blobs.size(); ++i) {
+            const NodeBlob& b = node->blobs[i];
+            if (i != 0 && !out.AppendChar(',')) {
+                return WFail();
+            }
+            if (!out.Append("\n") || !WIndent(out, base + 4) || !out.Append("{\n") ||
+                !WIndent(out, base + 6) || !out.Append("\"name\": ") || !WJsonStr(out, b.name) ||
+                !out.Append(",\n") || !WIndent(out, base + 6) || !out.Append("\"pod\": ") ||
+                !out.AppendChar(b.math_pod ? '1' : '0') || !out.Append(",\n") ||
+                !WIndent(out, base + 6) || !out.Append("\"data\": \"")) {
+                return WFail();
+            }
+            for (const core::u8 byte : b.bytes) {
+                if (!out.AppendChar(kDigits[byte >> 4]) || !out.AppendChar(kDigits[byte & 0x0F])) {
+                    return WFail();
+                }
+            }
+            if (!out.Append("\"\n") || !WIndent(out, base + 4) || !out.Append("}")) {
+                return WFail();
+            }
+        }
+        if (!out.Append("\n") || !WIndent(out, base + 2) || !out.Append("]")) {
+            return WFail();
+        }
+    }
+    if (!node->children.empty()) {
+        if (!out.Append(",\n") || !WIndent(out, base + 2) || !out.Append("\"children\": [")) {
+            return WFail();
+        }
+        for (size_t i = 0; i < node->children.size(); ++i) {
+            if ((i != 0 && !out.AppendChar(',')) || !out.Append("\n")) {
+                return WFail();
+            }
+            auto c = WriteTextNode(node->children[i], out, depth + 1);
+            if (c.IsErr()) {
+                return PropV(c);
+            }
+        }
+        if (!out.Append("\n") || !WIndent(out, base + 2) || !out.Append("]")) {
+            return WFail();
+        }
+    }
+    if (!out.Append("\n") || !WIndent(out, base) || !out.Append("}")) {
+        return WFail();
+    }
+    return core::MakeOk();
+}
+
+// ---- 二进制写出（BinOffset = 流绝对偏移账本，含 4B 版本头对齐基准）--------------
+struct BinOffset {
+    core::u64 offset = 0;
+};
+
+core::Result<void> BWFail() {
+    return Fail<void>(kErrOutOfMemory, "codec EncodeBinary 写出失败（透传写出端扩容失败）");
+}
+
+bool WLen16(core::BinaryWriter& out, BinOffset& off, core::u16 v) {
+    if (!out.WriteScalar(v)) {
+        return false;
+    }
+    off.offset += 2;
+    return true;
+}
+
+bool WStr16(core::BinaryWriter& out, BinOffset& off, std::string_view s) {
+    if (s.size() > 0xFFFF) {
+        return false; // 超长由调用方预检显式失败，此处兜底拒绝写出
+    }
+    if (!WLen16(out, off, static_cast<core::u16>(s.size()))) {
+        return false;
+    }
+    const auto bytes = std::span<const core::u8>{reinterpret_cast<const core::u8*>(s.data()), s.size()};
+    if (!bytes.empty() && !out.WritePodBlock<core::u8>(bytes)) {
+        return false;
+    }
+    off.offset += bytes.size();
+    return true;
+}
+
+bool WPad8(core::BinaryWriter& out, BinOffset& off) {
+    const core::u64 pad = (8 - (off.offset % 8)) % 8;
+    for (core::u64 i = 0; i < pad; ++i) {
+        if (!out.WriteScalar<core::u8>(0)) {
+            return false;
+        }
+    }
+    off.offset += pad;
+    return true;
+}
+
+core::Result<void> WriteBinNode(const TreeNode* node, core::BinaryWriter& out, BinOffset& off, core::u32 depth) {
+    if (depth >= kMaxParseDepth) {
+        return Fail<void>(kErrInvalidParam, "codec EncodeBinary 嵌套深度超限（与解析上限对称）");
+    }
+    // 长度域预检（u16 长度前缀格式约束：超长显式失败而非 OOM 误报）。
+    if (node->name.size() > 0xFFFF || node->kv_blocks.size() > 0xFFFF ||
+        node->blobs.size() > 0xFFFF || node->children.size() > 0xFFFF) {
+        return Fail<void>(kErrInvalidParam, "codec EncodeBinary 名称长度/计数超 u16 域");
+    }
+    for (const NodeBlock& b : node->kv_blocks) {
+        if (b.name.size() > 0xFFFF || b.entries.size() > 0xFFFF) {
+            return Fail<void>(kErrInvalidParam, "codec EncodeBinary 键值块名长度/条目计数超 u16 域");
+        }
+        for (const NodeKVEntry& e : b.entries) {
+            if (e.key.size() > 0xFFFF || e.value.size() > 0xFFFF) {
+                return Fail<void>(kErrInvalidParam, "codec EncodeBinary 键/值长度超 u16 域");
+            }
+        }
+    }
+    for (const NodeBlob& b : node->blobs) {
+        if (b.name.size() > 0xFFFF) {
+            return Fail<void>(kErrInvalidParam, "codec EncodeBinary 字节块名长度超 u16 域");
+        }
+    }
+    if (!WStr16(out, off, node->name)) {
+        return BWFail();
+    }
+    if (!WLen16(out, off, static_cast<core::u16>(node->kv_blocks.size()))) {
+        return BWFail();
+    }
+    for (const NodeBlock& b : node->kv_blocks) {
+        if (!WStr16(out, off, b.name) ||
+            !WLen16(out, off, static_cast<core::u16>(b.entries.size()))) {
+            return BWFail();
+        }
+        for (const NodeKVEntry& e : b.entries) {
+            if (!WStr16(out, off, e.key) || !WStr16(out, off, e.value)) {
+                return BWFail();
+            }
+        }
+    }
+    if (!WLen16(out, off, static_cast<core::u16>(node->blobs.size()))) {
+        return BWFail();
+    }
+    for (const NodeBlob& b : node->blobs) {
+        if (!WStr16(out, off, b.name) || !out.WriteScalar<core::u8>(b.math_pod ? 1 : 0) ||
+            !out.WriteScalar<core::u32>(static_cast<core::u32>(b.bytes.size()))) {
+            return BWFail();
+        }
+        off.offset += 5; // podFlag u8 + dataLen u32（须先记账，WPad8 依当前绝对偏移计算）
+        if (!WPad8(out, off)) {
+            return BWFail();
+        }
+        const auto bytes = b.bytes;
+        if (!bytes.empty() && !out.WritePodBlock<core::u8>(bytes)) {
+            return BWFail();
+        }
+        off.offset += bytes.size();
+    }
+    if (!WLen16(out, off, static_cast<core::u16>(node->children.size()))) {
+        return BWFail();
+    }
+    for (const TreeNode* c : node->children) {
+        auto r = WriteBinNode(c, out, off, depth + 1);
+        if (r.IsErr()) {
+            return PropV(r);
+        }
+    }
+    return core::MakeOk();
+}
+
+// ---- 二进制读取（失败即中止，事务性游标由 Reader 承载；错误码经 ec 汇聚）--------
+// RStr：读 u16 长度前缀 + 定长体 → arena 字符串。
+std::string_view RStr(core::BinaryReader& in, BinOffset& off, core::FrameArena& arena, core::ErrorCode& ec) {
+    ec = core::kErrorOk;
+    auto len = in.ReadScalar<core::u16>();
+    if (len.IsErr()) {
+        ec = len.error;
+        return {};
+    }
+    off.offset += 2;
+    char* buf = static_cast<char*>(arena.Alloc(len.value > 0 ? len.value : 1, 16));
+    if (buf == nullptr && len.value > 0) {
+        ec = kErrOutOfMemory;
+        return {};
+    }
+    ec = in.ReadPodBlock<core::u8>(
+        std::span<core::u8>{reinterpret_cast<core::u8*>(buf), static_cast<size_t>(len.value)});
+    if (ec != core::kErrorOk) {
+        return {};
+    }
+    off.offset += len.value;
+    return std::string_view(buf, static_cast<size_t>(len.value));
+}
+
+template <typename T>
+T RS(core::BinaryReader& in, BinOffset& off, core::ErrorCode& ec) {
+    auto r = in.ReadScalar<T>();
+    if (r.IsErr()) {
+        ec = r.error;
+        return T{};
+    }
+    off.offset += sizeof(T);
+    return r.value;
+}
+
+core::Result<TreeNode*> ReadBinNode(core::BinaryReader& in, core::FrameArena& arena, BinOffset& off, core::u32 depth) {
+    if (depth >= kMaxParseDepth) {
+        return Fail<TreeNode*>(kErrInvalidParam, "codec DecodeBinary 嵌套深度超限（解析栈上限，显式失败）");
+    }
+    core::ErrorCode ec = core::kErrorOk;
+    auto name = RStr(in, off, arena, ec);
+    if (ec != core::kErrorOk) {
+        return Fail<TreeNode*>(ec, "codec DecodeBinary 节点名读取失败（截断/损坏注入，arena 耗尽透传）");
+    }
+    TreeNode* node = AllocNode(arena, name);
+    if (node == nullptr) {
+        return Fail<TreeNode*>(kErrOutOfMemory, "codec DecodeBinary arena 分配失败（透传调用方 arena）");
+    }
+
+    const core::u16 kv_count = RS<core::u16>(in, off, ec);
+    core::Vector<NodeBlock> blocks{core::MemTag::Temp, 0};
+    for (core::u16 i = 0; ec == core::kErrorOk && i < kv_count; ++i) {
+        NodeBlock blk{};
+        blk.name = RStr(in, off, arena, ec);
+        const core::u16 ecount = ec == core::kErrorOk ? RS<core::u16>(in, off, ec) : 0;
+        core::Vector<NodeKVEntry> entries{core::MemTag::Temp, 0};
+        for (core::u16 j = 0; ec == core::kErrorOk && j < ecount; ++j) {
+            const auto k = RStr(in, off, arena, ec);
+            const auto v = ec == core::kErrorOk ? RStr(in, off, arena, ec) : std::string_view{};
+            if (ec == core::kErrorOk && !entries.Push(NodeKVEntry{k, v})) {
+                ec = kErrOutOfMemory;
+            }
+        }
+        if (ec != core::kErrorOk) {
+            return Fail<TreeNode*>(ec, "codec DecodeBinary 键值块读取失败（截断/损坏注入，arena 耗尽透传）");
+        }
+        auto es = ArenaSpan(entries, arena);
+        if (es.IsErr()) {
+            return Prop<TreeNode*>(es);
+        }
+        blk.entries = es.value;
+        if (!blocks.Push(blk)) {
+            return Fail<TreeNode*>(kErrOutOfMemory, "codec DecodeBinary 临时缓冲扩容失败");
+        }
+    }
+    if (ec != core::kErrorOk) {
+        return Fail<TreeNode*>(ec, "codec DecodeBinary 键值块计数读取失败（截断/损坏注入）");
+    }
+    auto bs = ArenaSpan(blocks, arena);
+    if (bs.IsErr()) {
+        return Prop<TreeNode*>(bs);
+    }
+    node->kv_blocks = bs.value;
+
+    const core::u16 blob_count = RS<core::u16>(in, off, ec);
+    core::Vector<NodeBlob> blobs{core::MemTag::Temp, 0};
+    for (core::u16 i = 0; ec == core::kErrorOk && i < blob_count; ++i) {
+        NodeBlob blob{};
+        blob.name = RStr(in, off, arena, ec);
+        const core::u8 pod = ec == core::kErrorOk ? RS<core::u8>(in, off, ec) : 0;
+        if (ec == core::kErrorOk && pod > 1) {
+            return Fail<TreeNode*>(kErrInvalidParam, "codec DecodeBinary 字节块 pod 标志非法（损坏注入）");
+        }
+        blob.math_pod = pod == 1;
+        const core::u32 dlen = ec == core::kErrorOk ? RS<core::u32>(in, off, ec) : 0;
+        for (core::u64 p = (8 - (off.offset % 8)) % 8; ec == core::kErrorOk && p > 0; --p) {
+            if (RS<core::u8>(in, off, ec) != 0) {
+                return Fail<TreeNode*>(kErrInvalidParam,
+                                       "codec DecodeBinary 对齐违规注入（对齐填充非零，显式失败）");
+            }
+        }
+        core::u8* dst = ec == core::kErrorOk
+                            ? static_cast<core::u8*>(arena.Alloc(dlen > 0 ? dlen : 1, 16))
+                            : nullptr;
+        if (dst == nullptr && dlen > 0) {
+            ec = kErrOutOfMemory;
+        }
+        if (ec == core::kErrorOk &&
+            in.ReadPodBlock<core::u8>(std::span<core::u8>{dst, static_cast<size_t>(dlen)}) != core::kErrorOk) {
+            ec = kErrInvalidParam;
+        }
+        if (ec == core::kErrorOk) {
+            off.offset += dlen;
+            blob.bytes = std::span<const core::u8>{dst, static_cast<size_t>(dlen)};
+            if (!blobs.Push(blob)) {
+                ec = kErrOutOfMemory;
+            }
+        }
+        if (ec != core::kErrorOk) {
+            return Fail<TreeNode*>(ec, "codec DecodeBinary 字节块读取失败（截断/损坏/对齐注入，arena 耗尽透传）");
+        }
+    }
+    auto blobs_s = ArenaSpan(blobs, arena);
+    if (blobs_s.IsErr()) {
+        return Prop<TreeNode*>(blobs_s);
+    }
+    node->blobs = blobs_s.value;
+    if (ec != core::kErrorOk) { // blob_count 读取失败在此收口（子节点段不再消费已失效游标）
+        return Fail<TreeNode*>(ec, "codec DecodeBinary 字节块计数读取失败（截断/损坏注入）");
+    }
+
+    const core::u16 child_count = RS<core::u16>(in, off, ec);
+    core::Vector<TreeNode*> children{core::MemTag::Temp, 0};
+    for (core::u16 i = 0; ec == core::kErrorOk && i < child_count; ++i) {
+        auto c = ReadBinNode(in, arena, off, depth + 1);
+        if (c.IsErr() || !children.Push(c.value)) {
+            return c.IsErr() ? Prop<TreeNode*>(c)
+                             : Fail<TreeNode*>(kErrOutOfMemory, "codec DecodeBinary 临时缓冲扩容失败");
+        }
+    }
+    if (ec != core::kErrorOk) {
+        return Fail<TreeNode*>(ec, "codec DecodeBinary 子节点计数读取失败（截断/损坏注入）");
+    }
+    auto cs = ArenaPtrSpan(children, arena);
+    if (cs.IsErr()) {
+        return Prop<TreeNode*>(cs);
+    }
+    node->children = cs.value;
+    return core::MakeOk(node);
+}
+
+// Math POD 块位精确拷贝（同名路径配对；NodeTree 视图 const 仅为只读 Encode 语义，
+// dst 内存归调用方 arena 本质可写——受控 const_cast，无堆指针逃逸，§3）。
+core::Result<void> CopyPodNode(const TreeNode* s, TreeNode* d) {
+    if (s->name != d->name || s->children.size() != d->children.size()) {
+        return Fail<void>(kErrInvalidParam,
+                          "codec CopyMathPodBlocks 节点路径不齐/子树结构不一致（同名逐层配对，位精确）");
+    }
+    for (const NodeBlob& sb : s->blobs) {
+        if (!sb.math_pod) {
+            continue; // 非 Math POD 块不动
+        }
+        NodeBlob* db = nullptr;
+        for (const NodeBlob& ob : d->blobs) {
+            if (ob.name == sb.name) {
+                db = &const_cast<NodeBlob&>(ob);
+                break;
+            }
+        }
+        if (db == nullptr) {
+            return Fail<void>(kErrInvalidParam,
+                              std::format("codec CopyMathPodBlocks dst 缺同名 Math POD 块 \"{}\"（节点 \"{}\"）",
+                                          sb.name, s->name));
+        }
+        if (db->bytes.size() != sb.bytes.size()) {
+            return Fail<void>(kErrInvalidParam,
+                              "codec CopyMathPodBlocks Math POD 块字节数不等（位精确要求布局一致）");
+        }
+        if (!sb.bytes.empty()) {
+            std::memcpy(const_cast<core::u8*>(db->bytes.data()), sb.bytes.data(),
+                        static_cast<size_t>(sb.bytes.size()));
+        }
+    }
+    for (size_t i = 0; i < s->children.size(); ++i) {
+        // children 元素为 TreeNode* const（指针 const、节点可变）：dst 侧直接可写
+        auto r = CopyPodNode(s->children[i], d->children[i]);
+        if (r.IsErr()) {
+            return r;
+        }
+    }
+    return core::MakeOk();
+}
+
+// ---- 构建面增量数组（arena 倍增拷贝，无释放——frame arena 语义；摊还 O(n) 拷贝）--
+template <typename T>
+T* PushValArray(std::span<const T>& span, core::u32& cap, core::FrameArena& arena) {
+    const core::u64 n = span.size();
+    T* base;
+    if (n < cap) {
+        base = const_cast<T*>(span.data());
+    } else {
+        const core::u32 new_cap = cap == 0 ? 4 : cap * 2;
+        base = static_cast<T*>(arena.Alloc(new_cap * sizeof(T), 16));
+        if (base == nullptr) {
+            return nullptr;
+        }
+        if (n > 0) {
+            std::memcpy(base, span.data(), static_cast<size_t>(n * sizeof(T)));
+        }
+        cap = new_cap;
+    }
+    span = std::span<const T>{base, static_cast<size_t>(n + 1)};
+    return base + n;
+}
+
+TreeNode** PushPtrArray(std::span<TreeNode* const>& span, core::u32& cap, core::FrameArena& arena) {
+    const core::u64 n = span.size();
+    TreeNode** base;
+    if (n < cap) {
+        base = const_cast<TreeNode**>(span.data());
+    } else {
+        const core::u32 new_cap = cap == 0 ? 4 : cap * 2;
+        base = static_cast<TreeNode**>(arena.Alloc(new_cap * sizeof(TreeNode*), 16));
+        if (base == nullptr) {
+            return nullptr;
+        }
+        if (n > 0) {
+            std::memcpy(base, span.data(), static_cast<size_t>(n * sizeof(TreeNode*)));
+        }
+        cap = new_cap;
+    }
+    span = std::span<TreeNode* const>{base, static_cast<size_t>(n + 1)};
+    return base + n;
+}
+
+// 文本十进制写出（无堆分配；u16 域）。
+bool WDec16(TextWriter& out, core::u16 v) {
+    char tmp[8];
+    const auto tc = std::to_chars(tmp, tmp + sizeof(tmp), v);
+    return out.Append(std::string_view(tmp, static_cast<size_t>(tc.ptr - tmp)));
+}
+
+} // namespace
+
+// ---- §3 构建面实现（[Game]；主节点指针别名稳定：子节点 arena 独立分配）----------
+TreeNode* TreeNode::Create(core::FrameArena& arena, std::string_view name) {
+    TreeNode* n = AllocNode(arena, name);
+    if (n != nullptr) {
+        n->build_arena = &arena;
+    }
+    return n;
+}
+
+TreeNode* TreeNode::AddChild(core::FrameArena& arena, std::string_view name) {
+    if (build_arena != &arena) {
+        return nullptr; // 解码产物（只读视图）或 arena 不匹配：构建面拒绝
+    }
+    TreeNode* child = AllocNode(arena, name);
+    if (child == nullptr) {
+        return nullptr;
+    }
+    child->build_arena = &arena;
+    TreeNode** slot = PushPtrArray(children, child_cap, arena);
+    if (slot == nullptr) {
+        return nullptr;
+    }
+    *slot = child;
+    return child;
+}
+
+bool TreeNode::SetU64(std::string_view key, core::u64 value) {
+    if (build_arena == nullptr) {
+        return false;
+    }
+    core::FrameArena& arena = *build_arena;
+    NodeBlock* anon = nullptr;
+    for (const NodeBlock& b : kv_blocks) {
+        if (b.name.empty()) {
+            anon = const_cast<NodeBlock*>(&b);
+            break;
+        }
+    }
+    if (anon == nullptr) {
+        anon = PushValArray(kv_blocks, block_cap, arena);
+        if (anon == nullptr) {
+            return false;
+        }
+        *anon = NodeBlock{};
+    }
+    char tmp[24];
+    const auto tc = std::to_chars(tmp, tmp + sizeof(tmp), value); // 十进制文本（无堆分配）
+    char* vcopy = ArenaStrCopy(arena, std::string_view(tmp, static_cast<size_t>(tc.ptr - tmp)));
+    if (vcopy == nullptr) {
+        return false;
+    }
+    const std::string_view val{vcopy, static_cast<size_t>(tc.ptr - tmp)};
+    char* kcopy = ArenaStrCopy(arena, key);
+    if (kcopy == nullptr && !key.empty()) {
+        return false;
+    }
+    const std::string_view key_view{kcopy, key.size()};
+    for (core::u64 i = 0; i < anon->entries.size(); ++i) { // upsert：同键覆盖
+        if (anon->entries[i].key == key_view) {
+            const_cast<NodeKVEntry&>(anon->entries[i]).value = val;
+            return true;
+        }
+    }
+    NodeKVEntry* slot = PushValArray(anon->entries, anon->entries_cap, arena);
+    if (slot == nullptr) {
+        return false;
+    }
+    *slot = NodeKVEntry{key_view, val};
+    return true;
+}
+
+bool TreeNode::SetBlock(std::string_view name, const void* data, core::u64 size, bool math_pod) {
+    if (build_arena == nullptr || (data == nullptr && size > 0)) {
+        return false;
+    }
+    core::FrameArena& arena = *build_arena;
+    for (const NodeBlob& b : blobs) { // 同名 upsert：换新缓冲（旧缓冲 arena 承载，Reset 回收）
+        if (b.name == name) {
+            core::u8* copy = static_cast<core::u8*>(arena.Alloc(size > 0 ? size : 1, 16));
+            if (copy == nullptr && size > 0) {
+                return false;
+            }
+            if (size > 0) {
+                std::memcpy(copy, data, static_cast<size_t>(size));
+            }
+            NodeBlob* mb = const_cast<NodeBlob*>(&b);
+            mb->bytes = std::span<const core::u8>{copy, static_cast<size_t>(size)};
+            mb->math_pod = math_pod;
+            return true;
+        }
+    }
+    char* ncopy = ArenaStrCopy(arena, name);
+    if (ncopy == nullptr && !name.empty()) {
+        return false;
+    }
+    core::u8* copy = static_cast<core::u8*>(arena.Alloc(size > 0 ? size : 1, 16));
+    if (copy == nullptr && size > 0) {
+        return false;
+    }
+    if (size > 0) {
+        std::memcpy(copy, data, static_cast<size_t>(size));
+    }
+    NodeBlob* slot = PushValArray(blobs, blob_cap, arena);
+    if (slot == nullptr) {
+        return false;
+    }
+    *slot = NodeBlob{std::string_view(ncopy, name.size()),
+                     std::span<const core::u8>{copy, static_cast<size_t>(size)}, math_pod};
+    return true;
+}
+
+const TreeNode* TreeNode::Child(core::u32 index) const noexcept {
+    return index < children.size() ? children[index] : nullptr;
+}
+
+bool TreeNode::FindU64(std::string_view key, core::u64* out) const {
+    for (const NodeBlock& b : kv_blocks) {
+        if (!b.name.empty()) {
+            continue; // 仅匿名键值块承载节点级 u64（SetU64 通道）
+        }
+        for (const NodeKVEntry& e : b.entries) {
+            if (e.key != key) {
+                continue;
+            }
+            return ParseU64Text(e.value, out);
+        }
+    }
+    return false;
+}
+
+const void* TreeNode::FindBlock(std::string_view name, core::u64* out_size) const {
+    for (const NodeBlob& b : blobs) {
+        if (b.name == name) {
+            if (out_size != nullptr) {
+                *out_size = b.bytes.size();
+            }
+            return b.bytes.data();
+        }
+    }
+    return nullptr;
+}
+
+// ---- §2/§3 TextWriter（缓冲经 Vector 绑定引擎 allocator，MEM-R01）---------------
+TextWriter::TextWriter(core::MemTag tag, core::u64 initial_capacity) noexcept
+    : buf_(tag, initial_capacity) {}
+
+bool TextWriter::Append(std::string_view text) {
+    for (const char c : text) {
+        if (!buf_.Push(c)) {
+            return false; // 扩容失败：已写内容完好（事务性 §5）
+        }
+    }
+    return true;
+}
+
+bool TextWriter::AppendChar(char c) {
+    return buf_.Push(c);
+}
+
+std::string_view TextWriter::View() const noexcept {
+    // Vector::Data() 无 const 限定（containers 叶契约）；只读消费，不构成写通道（API-R01）。
+    return std::string_view(const_cast<core::Vector<char>&>(buf_).Data(),
+                            static_cast<size_t>(buf_.Size()));
+}
+
+// ---- §2/§3 TextReader（零拷贝绑定，不持所有权；行列定位）------------------------
+TextReader::TextReader(std::string_view text) noexcept : text_(text) {}
+
+char TextReader::Peek() const noexcept {
+    return cursor_ < text_.size() ? text_[static_cast<size_t>(cursor_)] : '\0';
+}
+
+void TextReader::Advance() noexcept {
+    if (cursor_ < text_.size()) {
+        const char c = text_[static_cast<size_t>(cursor_)];
+        ++cursor_;
+        if (c == '\n') {
+            ++line_;
+            col_ = 1;
+        } else {
+            ++col_;
+        }
+    }
+}
+
+bool TextReader::Exhausted() const noexcept {
+    return cursor_ >= text_.size();
+}
+
+core::u32 TextReader::Line() const noexcept {
+    return line_;
+}
+
+core::u32 TextReader::Col() const noexcept {
+    return col_;
+}
+
+// ---- §2 对外 API：文本编解码 -----------------------------------------------------
+core::Result<void> EncodeText(const NodeTree& tree, TextWriter& out) {
+    if (tree.root == nullptr) {
+        return Fail<void>(kErrInvalidParam, "codec EncodeText 根节点为空（显式失败）");
+    }
+    return WriteTextNode(tree.root, out, 0);
+}
+
+core::Result<NodeTree> DecodeText(TextReader& in, core::FrameArena& arena) {
+    StrScratch sc{core::MemTag::Temp, 0}; // 单一临时缓冲跨全解析复用（近零分配）
+    bool is_header = false;
+    auto first = ParseNode(in, arena, sc, 0, true, &is_header);
+    if (first.IsErr()) {
+        return Prop<NodeTree>(first);
+    }
+    const TreeNode* root = first.value;
+    if (is_header) { // 流首完整版本头对象自界定自动跳过（§4 组合口径）
+        SkipWs(in);
+        auto node = ParseNode(in, arena, sc, 0, false, nullptr);
+        if (node.IsErr()) {
+            return Prop<NodeTree>(node);
+        }
+        root = node.value;
+    }
+    SkipWs(in);
+    if (!in.Exhausted()) {
+        return PErr<NodeTree>(in, "根节点后存在尾随内容（严格 parser：显式失败）");
+    }
+    return core::MakeOk(NodeTree{root, &arena});
+}
+
+// ---- §2 对外 API：二进制编解码（版本头由调用方组合，见契约头口径）----------------
+core::Result<void> EncodeBinary(const NodeTree& tree, core::BinaryWriter& out) {
+    if (tree.root == nullptr) {
+        return Fail<void>(kErrInvalidParam, "codec EncodeBinary 根节点为空（显式失败）");
+    }
+    BinOffset off{4}; // 前置条件：4B 版本头已由调用方写出（8B 对齐基准含版本头）
+    return WriteBinNode(tree.root, out, off, 0);
+}
+
+core::Result<NodeTree> DecodeBinary(core::BinaryReader& in, core::FrameArena& arena) {
+    BinOffset off{4}; // 前置条件：版本头已由调用方 ReadSchemaVersionHeader 消费
+    auto root = ReadBinNode(in, arena, off, 0);
+    if (root.IsErr()) {
+        return Prop<NodeTree>(root);
+    }
+    if (in.Remaining() != 0) {
+        return Fail<NodeTree>(kErrInvalidParam,
+                              "codec DecodeBinary 根节点后存在尾随字节（截断/损坏注入，显式失败）");
+    }
+    return core::MakeOk(NodeTree{root.value, &arena});
+}
+
+// ---- §2 对外 API：Guid 文本引用（ASSET-R01）--------------------------------------
+// 规范形式：8-4-4-4-12 十六进制 + 连字符（36 字符）；编码恒小写，解码接受大小写。
+core::Result<void> EncodeGuidRef(Guid guid, TextWriter& out) {
+    constexpr char kDigits[] = "0123456789abcdef";
+    char buf[36];
+    core::u32 p = 0;
+    for (int i = 15; i >= 0; --i) {
+        buf[p++] = kDigits[(guid.hi >> (i * 4)) & 0xF];
+        if (p == 8 || p == 13 || p == 18 || p == 23) {
+            buf[p++] = '-';
+        }
+    }
+    for (int i = 15; i >= 0; --i) {
+        buf[p++] = kDigits[(guid.lo >> (i * 4)) & 0xF];
+    }
+    if (!out.Append(std::string_view{buf, 36})) {
+        return Fail<void>(kErrOutOfMemory, "codec EncodeGuidRef 写出失败（透传写出端扩容失败）");
+    }
+    return core::MakeOk();
+}
+
+core::Result<Guid> DecodeGuidRef(std::string_view text) {
+    if (text.empty()) {
+        return Fail<Guid>(kErrInvalidParam, "codec DecodeGuidRef 空输入（不产出空 Guid，显式失败）");
+    }
+    if (text.size() != 36) {
+        return Fail<Guid>(kErrInvalidParam, "codec DecodeGuidRef 长度非法（规范形式 = 36 字符）");
+    }
+    Guid g{};
+    for (size_t i = 0; i < 36; ++i) {
+        const char c = text[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (c != '-') {
+                return Fail<Guid>(kErrInvalidParam,
+                                  "codec DecodeGuidRef 连字符位置非法（规范形式 8-4-4-4-12）");
+            }
+            continue;
+        }
+        const int v = HexVal(c);
+        if (v < 0) {
+            return Fail<Guid>(kErrInvalidParam, "codec DecodeGuidRef 非法十六进制字符");
+        }
+        if (i < 18) {
+            g.hi = (g.hi << 4) | static_cast<core::u64>(v);
+        } else {
+            g.lo = (g.lo << 4) | static_cast<core::u64>(v);
+        }
+    }
+    return core::MakeOk(g);
+}
+
+// ---- §2 对外 API：Math POD 块拷贝（MEM-R08 位精确）-------------------------------
+core::Result<void> CopyMathPodBlocks(const NodeTree& src, NodeTree& dst) {
+    if (src.root == nullptr || dst.root == nullptr) {
+        return Fail<void>(kErrInvalidParam, "codec CopyMathPodBlocks 根节点为空（显式失败）");
+    }
+    // NodeTree.root 仅为 const 视图限定；dst 内存归调用方 arena 本质可写（§3）。
+    return CopyPodNode(src.root, const_cast<TreeNode*>(dst.root));
+}
+
+// ---- §2 对外 API：版本头字段原语（只读写字段本身；校验/迁移决策归 S-5b 判定侧）----
+core::Result<SchemaVersionFields> ReadSchemaVersionHeader(core::BinaryReader& in) {
+    auto r = in.ReadVersionedHeader();
+    if (r.IsErr()) {
+        return Prop<SchemaVersionFields>(r); // 字段读取失败透传 Core 段错误码
+    }
+    return core::MakeOk(SchemaVersionFields{r.value.schemaId, r.value.version});
+}
+
+core::Result<void> WriteSchemaVersionHeader(core::BinaryWriter& out, SchemaVersionFields fields) {
+    if (!out.WriteVersionedHeader(fields.schema_id, fields.version)) {
+        return Fail<void>(kErrOutOfMemory, "codec WriteSchemaVersionHeader 写出失败（透传写出端扩容失败）");
+    }
+    return core::MakeOk();
+}
+
+// 文本重载：独立版本头对象 {"schema_id": "<dec>", "version": "<dec>"}（恰两键严格）。
+core::Result<void> WriteSchemaVersionHeader(TextWriter& out, SchemaVersionFields fields) {
+    if (!out.Append("{\"schema_id\": \"") || !WDec16(out, fields.schema_id) ||
+        !out.Append("\", \"version\": \"") || !WDec16(out, fields.version) || !out.Append("\"}")) {
+        return Fail<void>(kErrOutOfMemory, "codec WriteSchemaVersionHeader 写出失败（透传写出端扩容失败）");
+    }
+    return core::MakeOk();
+}
+
+core::Result<SchemaVersionFields> ReadSchemaVersionHeader(TextReader& in) {
+    SkipWs(in);
+    if (in.Peek() != '{') {
+        return PErr<SchemaVersionFields>(in, "版本头对象须以 '{' 起始");
+    }
+    in.Advance();
+    StrScratch sc{core::MemTag::Temp, 0}; // 版本头键/值即用即弃，无 arena 驻留需求
+    bool has_s = false;
+    bool has_v = false;
+    core::u64 s = 0;
+    core::u64 v = 0;
+    bool first = true;
+    for (;;) {
+        SkipWs(in);
+        if (in.Exhausted()) {
+            return PErr<SchemaVersionFields>(in, "版本头对象未闭合");
+        }
+        if (in.Peek() == '}') {
+            if (!first) {
+                return PErr<SchemaVersionFields>(in, "尾随逗号（严格 parser：超集外全拒）");
+            }
+            in.Advance();
+            break;
+        }
+        if (!first) {
+            if (in.Peek() != ',') {
+                return PErr<SchemaVersionFields>(in, "期望 ',' 分隔（严格 parser）");
+            }
+            in.Advance();
+            SkipWs(in);
+            if (in.Peek() == '}') {
+                return PErr<SchemaVersionFields>(in, "尾随逗号（严格 parser：超集外全拒）");
+            }
+        }
+        first = false;
+        auto k = ParseStringRaw(in, sc);
+        if (k.IsErr()) {
+            return Prop<SchemaVersionFields>(k);
+        }
+        SkipWs(in);
+        if (in.Peek() != ':') {
+            return PErr<SchemaVersionFields>(in, "期望 ':'");
+        }
+        in.Advance();
+        SkipWs(in);
+        auto val = ParseStringRaw(in, sc);
+        if (val.IsErr()) {
+            return Prop<SchemaVersionFields>(val);
+        }
+        core::u64 num = 0;
+        if (!ParseU64Text(val.value, &num)) {
+            return PErr<SchemaVersionFields>(in, "版本头字段值须为十进制 u16 文本");
+        }
+        if (k.value == "schema_id") {
+            if (has_s) {
+                return PErr<SchemaVersionFields>(in, "版本头重复键 \"schema_id\"（严格 parser）");
+            }
+            has_s = true;
+            s = num;
+        } else if (k.value == "version") {
+            if (has_v) {
+                return PErr<SchemaVersionFields>(in, "版本头重复键 \"version\"（严格 parser）");
+            }
+            has_v = true;
+            v = num;
+        } else {
+            return PErr<SchemaVersionFields>(
+                in, std::format("版本头未知键 \"{}\"（严格 parser：仅 schema_id/version）", k.value));
+        }
+    }
+    if (!has_s || !has_v) {
+        return PErr<SchemaVersionFields>(in, "版本头缺失必需键（schema_id/version）");
+    }
+    if (s > 0xFFFF || v > 0xFFFF) {
+        return PErr<SchemaVersionFields>(in, "版本头字段值超 u16 域");
+    }
+    return core::MakeOk(
+        SchemaVersionFields{static_cast<core::u16>(s), static_cast<core::u16>(v)});
+}
+
+} // namespace engine::scene
+===== 全局规则摘录（逐字 · sha256:201abc79efaec3f3 · rules/engine_rules.yaml 编码相关小节全量：error_segments/symbol_bans/api_rules/mem_tag_enum/memory_rules/thread_rules/gpu_rules/ecs_rules/asset_rules/perf_budgets；其余小节为构建/路由/仲裁元数据，与本叶测试无关，禁止再读）=====
+error_segments:
+  0x000B: {module: Animation,    note: 动画采样/骨骼姿势/混合域错误（姿势上限/采样失败类）}
+  0x000C: {module: Input,        note: 输入设备/绑定映射域错误（设备不可用/绑定失效类）}
+  0x000D: {module: Audio,        note: 音频设备/混音/资源解码域错误（DeviceLost/MixerFail 类）}
+  0x000E: {module: UI,           note: UI 图形资源未就绪/样式度量不匹配/元素未找到（GraphicNotReady/StyleResourceMismatch/ElementNotFound）}
+  0x000F: {module: Network,      note: socket/监听/帧收发域错误（ListenFailed 等）}
+  0x0010: {module: Profiler,     note: 导出失败/关断态请求/Zone 注册冲突/并发导出冲突（0001~0004）}
+  0x0011: {module: Navigation,   note: 导航查询/烘焙/存储域错误（PathNotFound/OutOfRange 等）}
+  0x0012: {module: Localization, note: 本地化表回退链/表槽位耗尽域错误（TextNotFound/TableSlotExhausted 等）}
+  0x0013: {module: Streaming,    note: 流式请求非法/队列容量/批次句柄/策略非法（RequestInvalid 等 0001~0005）}
+
+# ============ 符号边界扫描（DEP-R03~R08）============
+
+symbol_bans:
+  - rule_id: DEP-R04
+    check_type: symbol_scan
+    what: vulkan_native
+    patterns: ["vk[A-Z]", "Vk[A-Z]", "#include <vulkan"]
+    allowed_dirs: ["src/rahi/backends/vulkan/"]
+  - rule_id: DEP-R05
+    check_type: include_graph
+    what: null_backend_compiles
+    # CI 配置层面校验：Null 后端必须编译通过
+  - rule_id: DEP-R06
+    check_type: symbol_scan
+    what: jolt_native
+    patterns: ["JPH::", "#include <Jolt"]
+    allowed_dirs: ["src/physics/"]
+    # ---- 2026-11-28 注记（工单包⑩ W-2 已决议·路线②，world 详设 v1.1 回填）----
+    # 模块内加严：JPH:: 符号扫描限 6 白名单叶（world/shape_build/body_registry/body_sync/stepper/query），
+    # 非 全 src/physics/（见 docs/physics/split_L1.md §1.3/§5）。机读双向校验落位：
+    # ① JPH:: 符号扫描限 6 白名单叶（其余 5 叶 contracts/writeback/events/stats/facade 零 JPH:: 命中）；
+    # ② JoltPassport 持有者名单核对（名单=world/shape_build/body_registry/body_sync/stepper/query；
+    #    world 叶为唯一签发点且自身访问形态维持直持不经 Passport；Passport 禁出 6 叶集，
+    #    出叶面扫描禁传 writeback/events/stats/facade 及模块外）。
+  - rule_id: DEP-R07
+    check_type: symbol_scan
+    what: imgui_native
+    patterns: ["ImGui::", "ImVec", "#include <imgui"]
+    allowed_dirs: ["src/editor/", "src/core/debug/overlay/"]   # 调试覆盖层白名单
+  - rule_id: DEP-R08
+    check_type: include_graph
+    what: third_party_whitelist
+    allowed_third_party: [imgui, jolt, stb, tinygltf]
+    allowed_dirs_by_lib:
+      stb: [src/asset/loaders/, tools/]
+      tinygltf: [src/asset/importers/, tools/]
+  # DEP-R12（宪法 v1.8，2026-12-01，人工直接指令）：include/ 公共头禁止引用 src/ 下任何
+  # 头（含 ../src/... 相对路径，同模块契约头也不例外）；被公共头消费的契约头必须落 include/
+  - rule_id: DEP-R12
+    check_type: include_graph
+    what: public_header_no_src_include
+    patterns: ['#include "\\.\\./src/', '#include "src/']
+    scan_dirs: ["include/"]
+    note: 扫描 include/ 全域 #include 落点，解析至 src/ 下即违规（契约头归属 include/，实现细节头归 src/）
+  - rule_id: DEP-R03
+    check_type: pattern
+    what: platform_ifdef_leak
+    patterns: ["#ifdef _WIN32", "#ifdef __APPLE__", "#ifdef __ANDROID__", "#if defined(__linux__)"]
+    # ARB-D06 修订（人工决议 APP-DEP-R03-1，2026-11-28）：增补 App 平台入口，限定仅此单目录，不得泛化
+    allowed_dirs: ["src/core/platform/", "src/rahi/backends/", "src/app/platform_entry/"]
+    note: src/app/platform_entry/ 为分平台编译单元（每平台一个 main_*.cpp，构建系统按平台选择性编译），源码内零平台宏
+  # ---- DEP-R10 机读条目增补（第二批叶子评审 P2-2 增补，2026-11-29，依据 guardian 评审报告 2026-11-29）----
+  # 边禁令见 banned_edges DEP-R10 行；本条为 pattern 扫描面增补（docs/network/ 各叶 §8 合规用例
+  # 所述「FRepLayout/ReplicationGraph/快照复制/属性同步对标符号 pattern 扫描」自此机读可执行）；
+  # 扫描对象 = UE 复制层对标符号/表述，src/network/ 全域禁命中
+  - rule_id: DEP-R10
+    check_type: pattern
+    what: ue_replication_layer_ban
+    patterns: ["FRepLayout", "ReplicationGraph", "FRepMovement", "snapshot replication"]
+    allowed_dirs: []
+    note: 网络不做内置网络快照/自动复制——UE 复制层对标符号/表述全域禁命中（与 banned_edges DEP-R10 边禁令互补，schema 同 DEP-R03 pattern 条目风格）
+
+# ============ 授权 API 名单（API-R01 定性 + DEP-R04/GPU-R03 授权点的 [AUTO] 校验入口）============
+
+api_rules:
+  - rule_id: API-R01
+    check_type: pattern
+    what: public_api_types
+    banned_in_public_headers: ["T*", "&*", "raw pointer return"]
+    evidence_hints: 启发式扫描公共头文件返回裸指针；需评审确认
+    enforcement: ARB-assisted
+  - rule_id: API-R02
+    check_type: pattern
+    what: pimpl_leak
+    patterns: ["*Internal", "Impl*"]
+    banned_in: public headers
+    enforcement: AUTO
+  - rule_id: API-R04
+    check_type: pattern
+    what: exception_escape
+    evidence_hints: 公共接口标注 [[noexcept-ish]] / 错误码；静态工具仅提示
+    enforcement: ARB-assisted
+  - rule_id: API-R06
+    check_type: pattern
+    what: cached_raw_reference
+    evidence_hints: 成员变量中缓存其他模块对象指针/引用，评审抽查
+    enforcement: ARB-assisted
+
+# ============ 内存规则（MEM）============
+# MemTag 枚举清单（权威定义 = Core 详设 §2.3；枚举版本递增记录：
+#   v1-frozen → v1.1 修订，ARB-D06 + 人工决议 R-ARB-6+S-ARB-5，2026-11-28 增补 RAHI/Scene 两值——
+#   RAHI 内部内存（命令池/staging/句柄表）记 Tag=RAHI，Scene 活跃 transition 上下文记 Tag=Scene；
+#   v1.1 → v1.2 增补，宪法 v1.5，ARB-D06 同批一次性决议，工单包 ⑪~⑲ 合并登记，2026-11-29，
+#   归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md：追加 9 值
+#   Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming
+#   （11→20 值，u8 底层位段与宽度不变；既有 11 值与编号次序不变；
+#   工单包⑥ BT-3 决议「维持 11 值紧凑、拒绝扩展位预留」的紧凑结论保留，
+#   本次增补即 ⑥ 决议预留的「未来增 Tag 一律走 ARB-D06」通道之行使（工单 AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2）；
+#   UE LLM tag 按子系统独立注册口径沿用））
+
+mem_tag_enum: [PerFrame, Asset, ECS, Renderer, Physics, Editor, String, Temp, Serialization, RAHI, Scene, Animation, Input, Audio, UI, Network, Profiler, Navigation, Localization, Streaming]
+
+memory_rules:
+  - rule_id: MEM-R01
+    check_type: symbol_scan
+    what: raw_heap_alloc
+    banned_patterns: ["\\bmalloc\\s*\\(", "\\bfree\\s*\\(", "\\bnew\\s+(?!Engine)", "\\bdelete\\s+"]
+    allowed_dirs: ["src/core/memory/"]
+    note: 容器必须绑定引擎 allocator
+  - rule_id: MEM-R02
+    check_type: pattern
+    what: arena_escape
+    enforcement: ARB-assisted
+    evidence_hints: FrameArena 分配对象的指针存入长期容器时告警
+  - rule_id: MEM-R04
+    check_type: struct_assert
+    what: handle_generation
+    enforcement: AUTO
+    note: Handle<T> 类型模板强制携带 gen 字段；API 封死裸索引访问
+  - rule_id: MEM-R05
+    check_type: runtime_metric
+    what: steady_state_allocs_per_frame
+    budget: {max: 0, unit: allocs/frame, phase: steady_state}
+    on_breach: warn_then_review
+  - rule_id: MEM-R07
+    check_type: runtime_metric
+    what: vram_budget
+    budget:
+      desktop_max_gb: 4.0
+      mobile_max_gb: 1.5
+      lru_evict_start_pct: 85
+    on_breach: warn_then_review
+
+# ============ 线程规则（THR）============
+
+thread_rules:
+  roles: [Game, Render, Worker, IO, Physics]
+  rules:
+  - rule_id: THR-R01
+    check_type: pattern
+    what: thread_affinity_annotation
+    require_annotation: true   # 公共 API 必须标注线程归属
+    enforcement: AUTO(annotation)-plus-ARB
+  - rule_id: THR-R02
+    enforcement: ARB
+    # v2 修订（ARB-D06，人工决议 E-ARB-5⊃E-ARB-4，2026-11-28）：结构变更（archetype 迁移/增删组件）
+    # 仅主线程可变；组件值按 System 声明读写集可并行写（UE Mass FMassProcessor 读写集口径）
+    evidence_hints: 结构变更仅主线程口径下的可变访问点集中审查 + System 声明读写集与实际组件写访问一致性核对（并行写冲突面）
+  - rule_id: THR-R03
+    enforcement: ARB
+    evidence_hints: 跨线程共享可变状态评审
+  - rule_id: THR-R06
+    check_type: symbol_scan
+    what: raw_thread_creation
+    banned_patterns: ["std::thread\\s*\\(", "pthread_create", "NSThread"]
+    # ---- allowed_dirs = 模块自建线程白名单（封闭、逐条登记、不得泛化）----
+    # v1.5 增补（宪法 v1.5，ARB-D06，工单包 ⑪~⑲，2026-11-29，归档 MODULE-BATCH-ARB11-19.md）三行：
+    #   src/audio/    — AudioMixerThread 专用混音线程，设备回调驱动（工单 AU-1①，AU-ARB-1 路线①）
+    #   src/network/  — NetworkIOThread 专用收发线程，socket 收发/分片/心跳（工单 NW-1①，NW-ARB-1 路线①；
+    #                   C-ARB-6 先例不外溢 Network 的登记已含 NW-1 决议）
+    #   src/profiler/ — ProfilerSamplerThread 专属采样线程（工单 PF-2B，PF-ARB-2 路线B）
+    #   白名单性质 = C-ARB-6 资源模块先例的扩展（宪法 THR-R06 v1.5 注记）；白名单外自行建线程仍一律违规
+    allowed_dirs: ["src/core/jobs/", "src/core/platform/", "src/asset/io/", "src/physics/", "src/audio/", "src/network/", "src/profiler/"]
+    # 2026-11-28 登记（LEAF-BATCH2-RELEASE ⑫ W-3，UE 对标放行）：Jolt JobSystem 内部线程池以单条目登记
+    #（登记主体="JobSystem 内部线程池"，非逐线程登记；UE Chaos TaskGraph 公共池同构）
+    note: Jolt JobSystem 内部线程池以单条目登记（登记主体="JobSystem 内部线程池"，非逐线程登记；UE Chaos TaskGraph 公共池同构；来源 LEAF-BATCH2-RELEASE ⑫，2026-11-28）
+  - rule_id: THR-R08
+    enforcement: ARB
+    evidence_hints: 检查无超时 Wait；关停步骤共享 5 秒单调时钟截止时间，由 Core 平台独立 watchdog 监督并在到期时执行 ProcessTerminate(3)
+
+# ============ GPU 同步规则（GPU）============
+
+gpu_rules:
+  - rule_id: GPU-R01
+    check_type: runtime_metric
+    what: in_flight_frames
+    budget: {value: 2, allowed: [2, 3]}
+  - rule_id: GPU-R03
+    enforcement: ARB-assisted
+    evidence_hints: 手写 barrier 必须出现在 RAHI 显式屏障 API（函数名清单核对）
+  - rule_id: GPU-R05
+    check_type: runtime_metric
+    what: upload_chunk_size
+    budget: {max_mb: 16}
+
+# ============ ECS 规则（ECS）============
+
+ecs_rules:
+  - rule_id: ECS-R01
+    check_type: struct_assert
+    what: chunk_size
+    budget: {bytes: 16384, tunable_with_regression: true}
+  - rule_id: ECS-R02
+    check_type: pattern
+    what: component_raw_pointer
+    banned_in_component_fields: ["*", "&", "std::unique_ptr", "std::shared_ptr"]
+    enforcement: AUTO   # 组件注册表 + 字段类型静态反射检查
+  - rule_id: ECS-R03
+    enforcement: AUTO   # API 封死裸索引访问
+  - rule_id: ECS-R05
+    check_type: struct_assert
+    what: system_rw_conflict
+    enforcement: AUTO   # 调度器启动时校验读写集，冲突系统串行
+    # v1.6 校验边界修订（2026-11-29 架构收口修订批，宪法 v1.6）：启动期校验仅覆盖声明层
+    #（引用 ID 已注册/单例漏纳入/闭包相交/串行组划分——仅凭 SystemDecl 可判定项）；
+    # 访问级一致性由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言
+    # + RELEASE 接口封闭承接（rwset_validator §2.6 权威细则）
+  - rule_id: ECS-R06
+    check_type: pattern
+    what: duplicate_component_registration
+    enforcement: AUTO
+
+# ============ 资源规则（ASSET）============
+
+asset_rules:
+  - rule_id: ASSET-R01
+    check_type: pattern
+    what: path_based_asset_ref
+    evidence_hints: 非白名单模块出现资产路径字符串字面量告警
+    enforcement: ARB-assisted
+  - rule_id: ASSET-R03
+    check_type: struct_assert
+    what: lru_state_machine
+    states: [Temporary, Pinned, Warmup]
+    evictable_states: [Temporary]
+    enforcement: AUTO
+  - rule_id: ASSET-R04
+    check_type: include_graph
+    what: asset_dependency_cycle
+    enforcement: AUTO
+  - rule_id: ASSET-R06
+    check_type: runtime_metric
+    what: main_thread_io_wait
+    budget: {max_ms_per_frame: 1.0}
+
+# ============ 性能红线（PERF，与 docs/06 同源）============
+
+perf_budgets:
+  - rule_id: PERF-R01
+    what: draw_calls_per_frame
+    budget: {desktop_max: 1500, mobile_max: 800}
+    on_breach: warn_3_builds_then_fail
+  - rule_id: PERF-R02
+    what: cpu_frame_budget_ms
+    budget: {game_thread: 8.0, render_thread: 8.0, at_fps: 60}
+  - rule_id: PERF-R03
+    what: triangles_per_frame
+    budget: {desktop_max_m: 3.0, mobile_max_m: 1.0}
+  - rule_id: PERF-R04
+    what: asset_load_main_thread_stall_ms_per_frame
+    budget: {max: 1.0}
+  - rule_id: PERF-R05
+    what: hot_rebuild_time_s
+    budget: {max: 60, platform: macOS_M1, scope: incremental_game_code}
+  - rule_id: PERF-R06
+    what: gpu_frame_budget_ms
+    budget: {desktop_60fps_max: 16.6, mobile_30fps_max: 33.3}
+    note: 软红线；GPU-R01/MEM-R07 为硬约束
+
+# ============ 仲裁辅助规则（宪法中的 [ARB] 条目，静态工具仅提供证据）============
+===== 架构宪法全文（逐字 · sha256:2da631b714980324 · docs/03_constitution.md）=====
+# 03 · 架构规约宪法（Constitution v1.8）
+
+> **本文档是全部规则的唯一权威源**。其他文档引用规则条目，不得复制修改后的版本。
+> 机读同步清单：`../rules/engine_rules.yaml`（校验 Agent 消费，编号与本文一一对应）。
+> 修改宪法：每条规则变更需记录修订记录（§10），破坏性规则变更走人工仲裁（ARB-D06）。
+
+规则归属标记：**[AUTO]** 静态可自动校验（CI/校验 Agent 执行）｜**[ARB]** 语义级规则，静态工具只能部分检测，需评审与人工裁决。
+
+---
+
+## 第 1 章 依赖规则（DEP）
+
+| 编号 | 规则 | 归属 | 校验方式 |
+|---|---|---|---|
+| **DEP-R01** | 模块依赖必须且只能来自 01 文档 §3.1 边清单；构建后 include 图必须与 YAML `dag_edges` 一致，**禁止循环依赖** | [AUTO] | include 图扫描 + 拓扑排序 |
+| **DEP-R02** | 上层可依赖下层，下层禁止依赖上层；未在边清单中的同层依赖一律违规 | [AUTO] | 同上 |
+| **DEP-R03** | 平台适配（macOS/iOS/Win/Linux/Android）只能出现在 Core 的平台子层与 RAHI 后端子层；其余模块禁止出现平台条件编译（`#ifdef _WIN32` 等），平台差异须经 Core 注入的平台接口。例外白名单增补：App 平台入口目录 `src/app/platform_entry/`（v1.2，仅此单目录，不得泛化）；该目录强制采用分平台编译单元写法——每平台一个 `main_*.cpp`，构建系统按平台选择性编译，源码内零平台宏 | [AUTO] | ifdef 扫描（白名单目录外报警） |
+| **DEP-R04** | Vulkan 原生 API 只允许出现在 `src/rahi/backends/vulkan/` 目录 | [AUTO] | 符号/头文件扫描 |
+| **DEP-R05** | 后端可替换性：RAHI 必须维护 Null 后端（无 GPU 空实现）可编译，保证 RAHI 抽象未泄漏后端细节 | [AUTO] | CI 编译配置 |
+| **DEP-R06** | Jolt 符号只允许出现在 `src/physics/` | [AUTO] | 符号扫描 |
+| **DEP-R07** | ImGui 符号只允许出现在 `src/editor/` 与 Core 调试覆盖层白名单目录 | [AUTO] | 符号扫描 |
+| **DEP-R08** | 新增第三方依赖必须走仲裁 ARB-D01；白名单外 include 直接拒绝 | [AUTO] | 依赖清单核对 |
+| **DEP-R09** | 事件总线只允许单向发布/订阅；禁止用事件实现"回调后修改发布者状态"的隐式循环 | [ARB] | 评审 |
+| **DEP-R10** | Network 不允许直接依赖 ecs、scene；网络到实体的映射必须通过上层 App/Scene 的适配层转发，引擎不做内置网络快照/自动复制 | [AUTO] | include 图扫描（banned_edges） |
+| **DEP-R11** | audio/navigation/localization 不能反向依赖 scene/renderer；profiler 不依赖任何业务模块（Profiler 对 Core/Math 等基座/L1 数据模块的引用不触禁；业务→Profiler 方向为显式允许边，逐条登记于 01 §3.1） | [AUTO] | include 图扫描（banned_edges） |
+| **DEP-R12** | `include/` 下公共头文件禁止以任何方式引用 `src/` 下头文件（含 `../src/...` 相对路径引用，同模块契约头也不例外）；凡被公共头消费的契约/公共类型头必须物理落于 `include/`（实现细节头仍归 `src/`，且 src 侧经 `-Iinclude` 以 `模块/头名` 形式引用公共头） | [AUTO] | include 图扫描（include/ 全域 `#include` 落点解析检查） |
+
+## 第 2 章 接口兼容规则（API）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **API-R01** | 公共接口参数/返回只允许：值类型、`Handle<T>`、`std::span`、`std::string_view`、引擎自有 POD | [AUTO+ARB] |
+| **API-R02** | 实现类（Pimpl/`*Internal`）不得出现在公共头文件；公共头文件禁止 include 其他模块实现头 | [AUTO] |
+| **API-R03** | 已发布接口签名冻结；演进仅允许：新增重载/新函数 → 标记废弃（≥2 个里程碑）→ 移除。破坏性变更需仲裁 ARB-D06 | [ARB] |
+| **API-R04** | 公共接口禁止异常逃逸；异步接口必须有显式的成功/失败终态 | [AUTO](静态标注) + [ARB] |
+| **API-R05** | 无依赖边的模块间通信仅限三条通道：数据拉取、事件总线、服务注入（01 §6） | [ARB] |
+| **API-R06** | 一切跨模块共享的"长期存活对象"必须以代际句柄引用，禁止裸指针/引用缓存超过一帧（MEM-R03 例外清单除外） | [ARB] |
+
+> **v1.4 修订注记（ARB-D06，工单包 ⑨，2026-11-28）——RenderView/多 View ABI 修订**（本注记为 ABI 修订权威登记，原 v1-frozen 表述保留于各归属文档并加 v1.4 注记）：
+> - RenderView 单结构 → **RenderViewSet**（views 数组承载，与 UE FSceneViewFamily 同构）；类型唯一定义点不变（renderer_common_types.h）；
+> - Camera API 由 MainCamera 唯一改为**激活相机集**（注册返回句柄；激活集由 App/Editor 维护）；
+> - ExtractFrame 签名由 out-of-band Result 通道修订为 **Result\<RenderViewSet\>**（API-R04 显式成功/失败终态口径不变，out-of-band 通道废止、历史注记保留）。
+> - 本修订经 ARB-D06 授权窗口一次性落定（API-R03 破坏性变更通道），不改变 API-R01~R06 任何规则正文。
+
+## 第 3 章 内存规则（MEM）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **MEM-R01** | 所有堆分配必须经 Core 分配器并携带 MemTag（PerFrame / Asset / ECS / Renderer / Editor / Temp / String…），禁止直接调用 `malloc/free/new/delete` 于引擎代码（`std::vector` 等容器必须绑定引擎 allocator） | [AUTO] |
+| **MEM-R02** | 帧内临时分配使用帧线性分配器（Frame Arena），每帧整体重置；Arena 分配的对象禁止跨帧持有 | [AUTO+ARB] |
+| **MEM-R03** | 长期对象按模块使用独立 Arena/池；跨模块传递所有权必须显式（unique_ptr 或句柄），禁止共享裸所有权 | [ARB] |
+| **MEM-R04** | 一切句柄（`Handle<T>`）携带代际计数；句柄使用点必须校验代际；销毁句柄指涉对象时代际递增 | [AUTO](模式检查) |
+| **MEM-R05** | 游戏循环稳态（无加载、无场景切换）每帧 0 堆分配；超限必须优化或申请豁免（PERF 面板监控） | [AUTO](运行时打点) |
+| **MEM-R06** | GPU 资源销毁必须经 RAHI 帧尾安全队列延迟执行；禁止在命令缓冲录制期间销毁其引用的资源 | [AUTO+ARB] |
+| **MEM-R07** | 显存预算硬顶：桌面 4GB / 移动 1.5GB（详见 06），Asset LRU 必须在触顶前主动驱逐 | [AUTO](运行时监控) |
+| **MEM-R08** | 禁止内存布局未定义的类型跨边界传递（序列化类型必须 trivially copyable 或走显式序列化器） | [ARB] |
+
+> **v1.5 修订注记（MemTag 枚举 v1.1 → v1.2，ARB-D06，工单包 ⑪~⑲ 合并登记为同批一次性 ARB-D06 决议，2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）**：
+> - MemTag 枚举新增 9 值：`Animation / Input / Audio / UI / Network / Profiler / Navigation / Localization / Streaming`（追加于既有 11 值之后，11→20 值；`u8` 底层位段与宽度不变）；
+> - **既有 11 值及其编号次序不变**；工单包 ⑥ 决议（BT-3，维持 11 值紧凑、拒绝扩展位预留）的紧凑结论保留，本次增补系经 ARB-D06 授权窗口以同批一次性决议落定（即 ⑥ 决议预留的「未来增 Tag 一律走 ARB-D06」通道之正当行使），v1.2 增补来源 = 工单包 ⑪~⑲（AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2）；
+> - UE LLM tag 按子系统独立注册口径沿用（FLLMTagDef/LLM_SCOPE 同构，v1.1 已采纳，本次仅扩展注册面）；
+> - 权威定义点不变：Core 详设 §2.3（枚举版本递增记录续记 v1.2）。
+
+## 第 4 章 线程规则（THR）
+
+线程角色定义：**主线程 Game**（逻辑/系统更新）、**渲染线程 Render**（帧图执行/提交，M3 前允许与主线程合并）、**工作线程池**（Job System）、**IO 线程**（Asset 加载）、**物理线程**（Jolt 步进）。**v1.5 增补（详见 04 §2.1）**：模块自建线程三角色 AudioMixerThread / NetworkIOThread / ProfilerSamplerThread（创建权 = 模块自建，v1.5 登记白名单）。
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **THR-R01** | 每个 API/类在头文件标注线程归属：`[Game] / [Render] / [Any] / [IO] / [Physics]`；跨线程调用未标注接口需走消息队列 | [AUTO](标注检查) |
+| **THR-R02** | 结构变更（archetype 迁移/增删组件）仅主线程可变；组件值按 System 声明读写集可并行写（v2，详见 04 §2） | [AUTO+ARB] |
+| **THR-R03** | 跨线程通信仅允许：Job 依赖、SPSC/MPSC 消息队列、双缓冲交换；禁止无界共享可变状态 | [AUTO+ARB] |
+| **THR-R04** | IO 线程禁止触碰 ECS/Renderer；其产物（解码后的 Blob）经消息队列交主线程装配 | [ARB] |
+| **THR-R05** | Renderer 读 ECS 通过帧提取（Frame Extract）产生的只读渲染数据，渲染线程禁止回写 ECS | [ARB] |
+| **THR-R06** | 游戏系统不得自行 `std::thread`；并行只能通过 Job System 提交（避免线程失控与优先级混乱）。**v1.5 修订（ARB-D06，工单包 ⑪~⑲，2026-11-29）**：增补「模块自建线程白名单」三个登记目录（系 C-ARB-6 资源模块先例的**性质扩展**——登记主体为模块专属线程、白名单封闭逐条登记、不得泛化）：`src/audio/`（AU-ARB-1 路线①，AudioMixerThread 专用混音线程，设备回调驱动）、`src/network/`（NW-ARB-1 路线①，NetworkIOThread 专用收发线程，socket 收发/分片/心跳）、`src/profiler/`（PF-ARB-2 路线B，ProfilerSamplerThread 专属采样线程）；登记依据工单 AU-1①/NW-1①/PF-2B，Network 的登记已含 NW-1 决议（C-ARB-6 先例不外溢 Network 之疑点由 NW-1 决议覆盖）。白名单外自行建线程仍一律违规 | [AUTO](符号扫描) |
+| **THR-R07** | 物理步进回调内禁止直接修改任意 ECS 状态；事件经队列在同步点投递 | [ARB] |
+| **THR-R08** | 主循环内禁止无限等待：任何 `Wait` 必须有超时或依赖闭环证明（防死锁评审项）。关停调用保留模块内有界等待，由 Core 平台层独立 watchdog 监督 App 各关停步骤的 5 秒截止时间。到期由 watchdog 直接执行进程级终止 | [ARB] |
+| **THR-R09** | 关停顺序固定：停止产帧 → 排空队列 → 撤销 Job → 销毁 GPU 资源 → 关设备 → 关窗口；模块不得偏离此序自毁。正常设备的 GPU 完成状态须经确认方可销毁，纯账本残留可告警后继续。已确认 DeviceLost 按短路路径处置 | [ARB] |
+
+## 第 5 章 GPU 同步规则（GPU）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **GPU-R01** | 帧并发（in-flight）固定 N=2（可经仲裁调至 3）；CPU 永远不等待第 N 帧之前的 fence（除非显式 Flush 白名单） | [AUTO](运行时断言) |
+| **GPU-R02** | 队列分族：Transfer 队列负责上传、Graphics 队列负责渲染、Compute 队列负责异步计算；跨队列同步只用 semaphore，同队列内只用 barrier | [ARB] |
+| **GPU-R03** | 资源屏障由 FrameGraph 自动推导；手写 barrier 必须出现在 RAHI 的显式屏障 API 且带注释 | [AUTO+ARB] |
+| **GPU-R04** | 每个提交的命令缓冲必须绑定 fence 并在完成回调中回收其帧池资源 | [AUTO](RAHI 内部断言) |
+| **GPU-R05** | 上传必须经 RAHI UploadQueue 分块执行，单次上传块 ≤ 16MB（移动端友好），上传完成回调不得做重活 | [ARB] |
+| **GPU-R06** | Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建。**v1.4 实施细则修订（ARB-D06，工单包 ⑧，2026-11-28）**：重建=全局事件不变；池化目标（RenderTargetPool 管辖）**不随 swapchain/Device 重建随建随毁**，重建期池化目标句柄经**代际失效语义**处理（对齐 MEM-R04）；非池化目标随建随毁口径不变（原 v1.0~v1.3 细则原文=「Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建（渲染目标随建随毁）」，保留于 §10 修订记录作历史记录）。**v1.6 重建执行点与失效语义修订（2026-11-29 架构收口修订批，用户直接授权，待 guardian 事后复核）**：① 重建**执行点 = 帧边界安全点**（Pass 边界检查点仅承担发现与推迟——发现后当前帧若可自洽则完成，否则本帧中止收口：未提交命令 Reset、已获取交换链图像作废、本帧同步状态废弃，fg_execute §4.1）；② 重建完成后**禁止沿用任何引用旧附件句柄的命令/旧 CompiledFrame/旧屏障表/旧池租借计划**（编译计划全量失效，fg_compile §4）；③ **兼容池项复用三条件 = 同一逻辑设备 + 设备仍有效 + GPU 完成条件满足（在飞 fence 确认零引用）**；④ **DeviceLost = 进入明确终止路径（App 优雅关停 → 重启装配），不做运行中完整设备热重建**，跨设备池化复用为零；⑤ 三类重建处置边界（同设备交换链重建/Surface 丢失/逻辑设备丢失更换）落定于 fg_execute §4.1 | [ARB] |
+
+## 第 6 章 ECS 规则（ECS）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **ECS-R01** | 存储结构：Archetype + 稀疏集索引；chunk 大小 16KB（可调但改动须回归性能测试） | [AUTO](结构断言) |
+| **ECS-R02** | 组件是纯数据 POD/值类型；**禁止组件内裸指针、`std::unique_ptr`、引用**；对外引用一律 `Handle<T>` | [AUTO] |
+| **ECS-R03** | 实体是代际句柄；悬垂访问返回空且告警，禁止通过索引直访 | [AUTO](API 层面封死) |
+| **ECS-R04** | 组件指针仅在本帧同步点内有效；结构变更（增删组件）经命令队列在同步点执行 | [AUTO+ARB] |
+| **ECS-R05** | System 必须声明读写组件集（用于调度排序与未来并行）；读写冲突的 System 串行化。**v1.6 校验边界修订（2026-11-29 架构收口修订批，用户直接授权，待 guardian 事后复核）**：启动期校验**仅覆盖声明层**（引用组件 ID 已注册、单例漏纳入、闭包相交/串行组划分——仅凭 SystemDecl 可判定项）；**实际访问与声明的一致性不在启动期判定**（条件分支中的未声明访问启动时不可见），由**受限访问接口 + DEBUG 观测面**承接：并行执行前系统组件写访问必须经声明派生的 QueryView 访问面（越界写无接口入口，RELEASE 在违规访问发生前即不可达），DEBUG 下经 ObserveRwsetAccess 断言拦截；系统经受限接口外入口访问 World = 违规（world_facade 对系统上下文暴露受限 WorldView）——rwset_validator §2.6 为权威细则 | [AUTO](调度器校验) |
+| **ECS-R06** | 组件类型全局注册，禁止局部静态重复注册；类型 ID 稳定（序列化依赖） | [AUTO] |
+
+## 第 7 章 资源规则（ASSET）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **ASSET-R01** | 一切资源以 GUID 引用；禁止以路径/文件名跨模块引用资源 | [AUTO](扫描字符串字面量) |
+| **ASSET-R02** | 加载 API 一律异步语义；同步加载仅限启动关键路径白名单（编译期登记） | [ARB] |
+| **ASSET-R03** | 资源生命周期三态：临时（引用计数）/常驻（Pinned）/预加载（Warmup）；LRU 只驱逐临时态 | [AUTO](状态机检查) |
+| **ASSET-R04** | 依赖加载必须拓扑排序，禁止循环依赖的资产引用 | [AUTO] |
+| **ASSET-R05** | 热重载以资产为单位原子替换；持有旧句柄的使用方经句柄代际感知替换 | [ARB] |
+| **ASSET-R06** | 主线程每帧等待 IO 完成的累计时间 ≤ 1ms（超限即回调改异步/分帧） | [AUTO](运行时打点) |
+
+## 第 8 章 性能红线（PERF）
+
+性能红线详见 [06 性能红线](06_performance_redlines.md)；宪法收录其硬红线子集（PERF-R01~R06），语义同源，此处不重复列值。**红线被突破时的流程**：构建标签警告 → 连续 3 个构建超线升级为构建失败 → 豁免须仲裁（ARB-D02）。
+
+## 第 9 章 静态可校验 vs 人工仲裁的分界原则
+
+- **[AUTO] 判据**：规则可以表达为"结构/符号/数值"层面的可判定条件（include 图、符号扫描、打点阈值、状态机检查）→ 交给校验 Agent。
+- **[ARB] 判据**：规则需要理解意图、上下文或权衡（接口演进、豁免审批、线程交互正确性、结构变更时序）→ 人工评审；静态工具仅提供**辅助证据**（标注、启发式警告）。
+- 机读清单中 `[AUTO]` 条目必须给出 `check_type`（include_graph / symbol_scan / runtime_metric / pattern）；`[ARB]` 条目只需 `evidence_hints`。
+
+## 第 10 章 修订记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.0 | 2026-11-27 | 首次颁布：DEP×9 / API×6 / MEM×8 / THR×9 / GPU×6 / ECS×6 / ASSET×6 条规则 |
+| v1.1 | 2026-11-28 | THR-R02 修订（ARB-D06，人工决议 E-ARB-5⊃E-ARB-4）：主句「ECS World 状态仅主线程可变；其他线程只读快照」→「结构变更（archetype 迁移/增删组件）仅主线程可变；组件值按 System 声明读写集可并行写」（原句保留于此作历史记录，UE Mass FMassProcessor 读写集口径为对标依据）；同步修订 engine_rules.yaml 与 docs/04 §2.3。E-ARB-4（单例非 Game 线程只读访问）作为子集一并落定：GetSingletonRead [Any] 只读语义保留 |
+| v1.2 | 2026-11-28 | DEP-R03 修订（ARB-D06，人工决议 APP-DEP-R03-1）：allowed_dirs 白名单增补 `src/app/platform_entry/`（原句保留于此作历史记录：平台适配只能出现在 Core 的平台子层与 RAHI 后端子层，其余模块禁止出现平台条件编译；仅增补此单目录，措辞限定不得泛化；UE 独立 Launch 模块 + 分平台编译单元为同构对标依据）。同步采纳方案 A 工程实践为强制写法约束：app 平台入口采用分平台编译单元（每平台一个 main_*.cpp，构建系统按平台选择性编译，源码内零平台宏）。方案 B（薄壳迁入 Core 平台子层）否决；EXEMPT 永续豁免路线不采纳。同步修订 engine_rules.yaml DEP-R03 allowed_dirs |
+| v1.3 | 2026-11-28 | 9 模块 DAG 追加（animation/input/audio/ui/network/profiler/navigation/localization/streaming）+ DEP-R10/R11 新增（同源人工输入 2026-11-28，合并登记为一条修订，不拆分）：DEP-R10 登记 Network 禁直连 ecs/scene、网络到实体映射经上层 App/Scene 适配层转发、引擎不做内置网络快照/自动复制；DEP-R11 登记 audio/navigation/localization 禁反向依赖 scene/renderer、profiler 不依赖任何业务模块。同步修订 engine_rules.yaml（banned_edges 正式编号落定、dag_edges 业务→Profiler 13 条显式允许边）与 docs/01 §3.1/§3.2/§5.1 |
+| v1.4 | 2026-11-28 | GPU-R06 实施细则修订 + RenderView/多 View ABI 修订（ARB-D06，人工决议=同源批次 2 叶子评审工单包 ⑧+⑨ 合并登记，2026-11-28，**不拆两行**；归档 docs/arbitration_records/LEAF-BATCH2-ARB6-10.md）。工单包 ⑧（RD-L-04+09，路线①，UE 池化口径支持）：GPU-R06 原细则「重建=全局事件、帧图任意 Pass 边界处理重建、渲染目标随建随毁」修订为——重建=全局事件不变，池化目标（RenderTargetPool 管辖）不随 swapchain/Device 重建随建随毁，池化目标句柄经代际失效语义处理（对齐 MEM-R04）；非池化目标随建随毁口径不变；连带 stats 显存记账口径变更（renderTargetBytes 按池化持有量记账）与 lifecycle Destroy 序重排（池化目标释放序列置于 swapchain 销毁之后）。工单包 ⑨（RD-L-12+RD-L-21-camera，路线①，UE FSceneViewFamily 同构）：RenderView 单结构→RenderViewSet（views 数组承载）、Camera API 由 MainCamera 唯一改为激活相机集（注册返回句柄、激活集由 App/Editor 维护）、ExtractFrame 签名由 out-of-band Result 通道修订为 Result\<RenderViewSet\>（原 v1-frozen 表述保留于 §2 注记及各归属文档加 v1.4 注记）。同步修订 engine_rules.yaml（GPU-R06 evidence_hints、abi_pending_freeze 三项挂起清账注记「v1.4 已修订（多 View 化）」）与 renderer 各叶详设 |
+| v1.5 | 2026-11-29 | 合并登记工单包 ⑪~⑲（ARB-D06 同批一次性决议，2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）：① MemTag 枚举 v1.1→v1.2 九 Tag 增补（Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming，11→20 值，u8 位段不变；工单 AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2；⑥ 决议「维持 11 值紧凑」结论保留，UE LLM tag 独立注册口径沿用）；② THR-R06 allowed_dirs 三增补（src/audio/ AU-ARB-1 路线①专用混音线程、src/network/ NW-ARB-1 路线①专用收发线程、src/profiler/ PF-ARB-2 路线B专属采样线程；模块自建线程白名单性质 = C-ARB-6 资源模块先例扩展，C-ARB-6 先例不外溢 Network 的登记已含 NW-1 决议）；③ 04 §2.1 三线程角色增补（AudioMixerThread/NetworkIOThread/ProfilerSamplerThread，创建权=模块自建 v1.5 登记白名单，关停序归 lifecycle 模块关停段联动）；④ Core 详设 §1.2 线程创建权封闭面修订（扩展为 ARB-D06 登记白名单：资源模块 C-ARB-6 + Audio 混音 + Network 收发 + Profiler 采样，工单 AU-1①/NW-1①/PF-2B）。同步修订 engine_rules.yaml（mem_tag_enum v1.2 九值、THR-R06 allowed_dirs 三行） |
+| v1.6 | 2026-11-29 | 架构收口修订批（用户直接授权修订批，**待 guardian 事后复核**——不属 ARB-D06 通道既有批处理，生效口径以本行登记为准）：① **GPU-R06 重建执行点与失效语义细化**：重建执行点=帧边界安全点（Pass 边界仅发现与推迟）、录制中止收口语义（未提交命令 Reset/已获取图像作废/同步状态废弃，fg_execute §4.1）、重建后禁止沿用旧附件命令与旧编译计划（fg_compile §4 全量失效边界）、兼容池项复用三条件（同设备+设备有效+GPU 完成零在飞）、DeviceLost=终止路径不做运行中热重建；既有 v1.4 池化细则不取代、叠加生效。② **ECS-R05 校验边界修订**：启动期校验范围收窄至声明层可判定项（取代 rwset_validator 既有"任意漏声明均在启动时捕获"表述与 M2 验收项同措辞——原因：条件分支中的未声明访问仅凭 SystemDecl 不可判定，原表述不可兑现）；访问级一致性由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言 + RELEASE 接口封闭承接（rwset_validator §2.6 权威细则）。③ 跨模块 GPU 关停统一时序（renderer/lifecycle §4.5 权威节）与 App 四段关停状态机 + 进程级终止兜底 ProcessTerminate(3)（App §4.5、THR-R09 v1.6 注记）登记。同步修订 engine_rules.yaml（GPU-R06/ECS-R05 evidence_hints、THR-R09 v1.6 注记、build_profiles 新增） |
+| v1.7 | 2026-11-29 | ARB-D06 同批裁决 1A / 2B / 3A / 4A。THR-R08 登记 Core 平台独立关停 watchdog，THR-R09 明确正常设备销毁前的 GPU 完成证明。Profiler 裁剪及导出完成条件见 09 裁决记录。 |
+| v1.8 | 2026-12-01 | DEP-R12 新增（人工直接指令，工程目录分层规则）：`include/` 公共头禁止引用 `src/` 下任何头文件（含同模块契约头）；被公共头消费的契约头必须物理落于 `include/`。同步修复既有违规两处：`rahi_abi.h` 由 `src/rahi/` 迁至 `include/rahi/`（src/rahi 14 处 include 改为 `rahi/rahi_abi.h`）、`ecs_public_types.h` 由 `src/ecs/` 迁至 `include/ecs/`（src/ecs 9 处 include 改为 `ecs/ecs_public_types.h`）；`docs/rahi/split_L1.md` §2 契约头归属路径同步。guardian 批次 2 意见记档「ecs_public_types.h/scene_errors.h 模块级头物理位置口径」由此落定。同步修订 engine_rules.yaml（symbol_bans 增 DEP-R12 条目） |
+===== 已知陷阱清单（逐字 · sha256:3488ac5d53cfebae · rules/known_pitfalls.md；测试侧陷阱（10~14 条）编码前通读，命中即按正确做法写）=====
+# 已知陷阱清单（编码/测试期前置注入）
+
+登记口径（2026-11-30 v1.10）：math/core 各簇返修实录机械归集（源：docs/pipeline_events.jsonl
+各簇 tested 条目）。消费方式：pipeline_runner.py 派发 implementer / test-writer 时
+将本文件全文逐字注入提示词（附 sha256 前16位哈希守卫）。命中任意一条即按"正确做法"
+编码，禁止重现同类缺陷；新增返修类别由主会话在簇收官时增补维护。
+
+## 编码陷阱（implementer 侧）
+
+1. **类内 static constexpr 常量在自身类型未完整处非法**（math 簇 #M1，跨 5 叶同模式）
+   → 改用同名静态成员函数形式（`Vec2::Zero()`、`Mat4::Identity()` 等），语义不变。
+2. **vexing parse**：`T p(args);` 被解析为函数声明（platform 簇连带 5 错误）
+   → 用花括号初始化或多加一对括号。
+3. **construct_at 返回指针**：调用表达式不能直接当对象使用（chan.hpp:106 先例）；
+   辅助类型在 `engine::core` 下时禁写冗余 `detail::` 限定（containers DenseIterator 先例）。
+4. **MemAlloc 对齐契约是 16**，不是 8（platform/binser/containers 三处同犯）。
+5. **跨叶同名类型冲突**（binser/platform 双 `OwnedBuffer` → binser 改名 `BinaryBuffer`）：
+   叶内类型严格用详设指定名；无指定名时加叶前缀，禁与已知叶类型重名。
+6. **owned 数据指针为 const 时不可 MemFree**（BinaryReader 增 `owned_` 成员先例）。
+7. **libc++ 缺 clock_cast** → 手写可移植换算；`directory_iterator` 成员访问用 `->`；
+   `std::deque` 无 `remove_if` → erase-remove 惯用法。
+8. **lambda 跨线程捕获**：worker/线程参数一律按值捕获，禁引用捕获悬垂
+   （geometry worker 按值捕获 t 先例）。
+9. **超限行数**：预估 >500 行须在拆分期申请豁免并登记，禁编码后补票（jobs 豁免先例）。
+
+## 测试陷阱（test-writer 侧）
+
+10. **Catch2 v3.11 默认执行序为随机序**（eventbus/platform 实测确认）：单实例
+    生命周期/结构依赖声明序的用例必须 `--order decl` 运行，且把该口径写进测试文件头
+    注释；每用例自持状态（用例内自建自毁，守卫类清理），禁跨用例隐式依赖。
+11. **测试名/标签禁用 `&&`**（macOS clang 语义陷阱，fix_catch_and.py 机械修复先例）。
+12. **超大分配压力用例**：≥2^40 字节的分配在 macOS overcommit 下会"成功"，随后
+    memset 挂死（containers 4TB 先例）→ 触发失败路径用 2^45+ 量级，或改用失败
+    注入而非真实分配；所有等待/轮询必须带 steady_clock 截止时间。
+13. **观测 NDEBUG 防御路径**需显式 `-DKESTREL_ASSERT_LEVEL=0`（memory RELEASE 档先例）；
+    RELEASE 态编译口径为 `-DNDEBUG`。
+14. **压力分档**：压力/压测类用例加 `[stress]` 标签，迭代规模做成文件内常量
+    `STRESS_SCALE`（调试档默认千级——并发缺陷千次级迭代即可复现），并支持
+    `-DSTRESS_FULL` 切全量档；快闸门跑调试档，终局全闸门 `-DSTRESS_FULL` 跑全量。

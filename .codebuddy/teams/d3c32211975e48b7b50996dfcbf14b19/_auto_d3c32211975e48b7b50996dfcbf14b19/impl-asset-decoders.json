@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796186603579-gf87dj",
+    "from": "team-lead",
+    "to": "impl-asset-decoders",
+    "type": "message",
+    "content": "【compile-fail 返修单 · asset/decoders】\n\n簇级编译 20 错。错误日志：/tmp/err_decoders.cpp.txt（可读，禁编译）。\n\n缺陷类：裸 `u32`/`u8`/`u64` 类型名未加 core 命名空间限定（编译器建议 core::u32 等），hpp（include/asset/decoders.hpp）与 cpp（src/asset/decoders.cpp）及 decode_internal.hpp 均可能有。修复口径：类型名一律 `core::u32`/`core::u64`/`core::u8` 等限定形式（与 profiler 三叶返修口径统一，与 core 叶公共头声明一致）。\n\n其余（stb/tinygltf 目录边界、解码钩子面）已核无误。修复后回报（禁自编译不变，编译验证由主会话执行）：改动文件与行数、复扫结果。",
+    "timestamp": "2026-12-02T04:43:23.579Z",
+    "read": true
+  }
+]
