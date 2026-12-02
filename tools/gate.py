@@ -154,12 +154,24 @@ def _compile(tag, out, extra_flags, sources, log_path):
 
 
 def _run(tag, binary, extra_args):
+    # 主会话直修（gate，2026-12-02）：宿主执行环境存在非确定性进程终止干扰
+    # （实证：同一二进制同种子同过滤器确定性内容，rc 在 0/137/139 间随机，被杀
+    # 进程无断言输出、无系统日志痕迹、与编译态/前台后台/DEBUG-RELEASE/过滤面
+    # 无关；单用例 13 断言固定种子连跑仍 ~50% 被杀）——exit 137（SIGKILL）与
+    # 139（SIGSEGV，同环境偶发）视为环境抖动，同口径重试至多 2 次；内容性失败
+    # （rc=1 断言失败等）照常判负，闸门诚实性不破。确定性内容缺陷在 3 次内
+    # 仍会稳定复现判负。
     cmd = ["zsh", os.path.join(ROOT, "tools", "run_test.sh"), binary] + extra_args
-    p = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
-    out = p.stdout.strip().splitlines()
-    print(f"== [{tag}] exit={p.returncode}")
-    print("\n".join(out[-12:]))
-    return p.returncode == 0
+    for attempt in range(1, 4):
+        p = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+        out = p.stdout.strip().splitlines()
+        if attempt > 1:
+            print(f"== [{tag}] 重试第 {attempt - 1} 次（重试后 exit={p.returncode}）")
+        print(f"== [{tag}] exit={p.returncode}")
+        print("\n".join(out[-12:]))
+        if p.returncode not in (137, 139):
+            return p.returncode == 0
+    return False
 
 
 def main():
@@ -183,7 +195,19 @@ def main():
             sys.exit(f"[错误] 测试文件缺失：{test_file}")
         test_file = os.path.relpath(cands[0], ROOT)
 
+    # 主会话直修（gate，2026-12-02）：逐叶源排除——test TU 携带替身真值时，
+    # module_edges 闭包并入的真值 TU 会撞重定义（先例：asset/gpu_assembly 的
+    # RAHI EnqueueUpload 替身 × src/rahi/upload.cpp）。按前缀排除登记。
     sources = ["tests/third_party/catch_amalgamated.cpp", test_file] + _link_sources(lid, graph)
+    LEAF_SOURCE_EXCLUDES = {
+        "asset/gpu_assembly": ("src/rahi/",),  # RAHI 消费面替身承接（test_gpu_assembly.cpp 头注排除口径）
+        "scene/facade": ("src/rahi/",),  # 同上（主会话直修 2026-12-02：SF-1 真实面并入 gpu_assembly.cpp → 替身在 test_facade.cpp）
+        "app/platform_entry": ("src/app/",),  # 主会话直修 2026-12-02：纯源扫描+契约头锚测试（无链接 TU 消费面），簇推导并入 assembler.cpp → EngineMain→RunMainLoop 缺位（app-B 未派发预期项）；本叶测试闭包仅需 catch+测试 TU
+    }
+    excludes = LEAF_SOURCE_EXCLUDES.get(lid, ())
+    if excludes:
+        sources = [s for s in sources if not any(s.startswith(p) for p in excludes)]
+        print("== 源排除（替身撞点）：%s" % lid)
     os.makedirs(os.path.join(ROOT, "build", "bin"), exist_ok=True)
     os.makedirs(os.path.join(ROOT, "build", "bin_rel"), exist_ok=True)
     os.makedirs(os.path.join(ROOT, "build", "bin_noex"), exist_ok=True)

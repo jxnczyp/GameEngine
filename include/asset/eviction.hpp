@@ -120,7 +120,8 @@ public:
     [[nodiscard]] std::span<const RecordRef> SelectEvictionCandidates(core::u32 max_count,
                                                                       core::FrameArena* arena) noexcept;
 
-    // -- 驱逐执行编排（§4.3 全链，见实现 D-1 步序偏差登记）------------------------
+    // -- 驱逐执行编排（§4.3 全链字面序；D-1 步序偏差已撤销——t15 竞争实测证伪
+    //    无观察者前提，经 R-S7 RevalidateByIndex 票据重铸缝承载，见实现头注）-----
     // 失败：kErrorAssetEvictFailed（钩子不可用——Record 保持 Evicting，§5 下帧
     // 重试一次）或 Transition Conflict（from 不匹配/失效票据/Evicting→Load
     // 中断重入仲裁位）。成功 = 全链完成且账本已出账。

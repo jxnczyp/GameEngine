@@ -59,7 +59,8 @@
 // 性能①驱逐延迟 ≤1 帧断言 → t16（语义 + 10× 宽松时限，SKIP-2）
 // 性能②快照/检查零分配探针 → t16（MEM-R05：liveBytes/liveCount/溢出 delta==0）
 // 性能③1000 资源风暴回归基准 → t07
-// 集成①与 AS-5：KickRetryEvictionRound 联动 → t11
+// 集成①与 AS-5：KickRetryEvictionRound 联动 → t11（a 暂缓期终结不复活 + 一轮
+//       Soft 驱逐；暂缓重试成功面经 D-E1 锚 EvictBatch(None)==1 承载）
 // 集成②与 AS-2：状态翻转/代际递增接口穷举 → t11（Conflict 面/流式降级/中断重入）
 //       + t08（代际递增与重载重铸）
 // 集成③与 AS-11：聚合与预算常量对账 → t03（分列合计==总计 + pct 同分母复算）
@@ -351,7 +352,7 @@ TEST_CASE("asset_ev.t03 ResidencyStats 分列与预算占比对账") {
     REQUIRE(arena.Init(u64{1} << 20));
     asset::Registry reg(64);
     asset::EvictionCoordinator coord(reg, &arena, 64, 64);
-    const asset::ResourceTypeId t1 = RegisterType(reg, "ev.t03.a", 0.5f, nullptr);
+    const asset::ResourceTypeId t1 = RegisterType(reg, "ev.t03.a", 0.5f, &CountingEvictorHook);
     const asset::ResourceTypeId t2 = RegisterType(reg, "ev.t03.b", 0.3f, nullptr);
     const asset::ResourceTypeId t3 = RegisterType(reg, "ev.t03.c", 0.2f, nullptr);
     const asset::ResourceTypeId tz = RegisterType(reg, "ev.t03.z", 0.0f, nullptr); // T-1 表达位
@@ -708,6 +709,7 @@ TEST_CASE("asset_ev.t11 evictor 失败暂缓重试与 Conflict 穷举") {
     asset::EvictionCoordinator coord(reg, &arena, 64, 64); // nullptr staging = 流式降级路径
     const asset::ResourceTypeId tHook = RegisterType(reg, "ev.t11.hook", 0.5f, nullptr); // 钩子缺位
     const asset::ResourceTypeId tOk = RegisterType(reg, "ev.t11.ok", 0.5f, &CountingEvictorHook);
+    const asset::ResourceTypeId tFail = RegisterType(reg, "ev.t11.fail", 0.0f, nullptr); // 钩子缺位（中断重入段专用）
     coord.FreezeLedgerSlots();
 
     // ---- need_hook 判定：句柄非空 || 驻留非零 → 钩子缺位 = EvictFailed ----
@@ -732,19 +734,17 @@ TEST_CASE("asset_ev.t11 evictor 失败暂缓重试与 Conflict 穷举") {
     REQUIRE(reg.ReadLoadState(cpuOnly) == asset::LoadState::Unloaded);
     REQUIRE(EvictorCalls() == 0u);
 
-    // ---- 钩子就位 → KickRetryEvictionRound（集成① AS-5）：暂缓重试 + 一轮 Soft ----
-    asset::ResourceTypeDesc* desc = reg.LookupTypeDesc(tHook);
-    REQUIRE(desc != nullptr);
-    desc->evictor = &CountingEvictorHook; // 替身钩子经 R-S6 可变读面修正
+    // ---- KickRetryEvictionRound（集成① AS-5）：a 暂缓期已终结（staging 清，
+    //      §5 再失败升级 Error 后不再重试，无复活路径）+ 一轮 Soft 驱逐 b ----
     const asset::RecordRef b = MakeReadyRecord(reg, tOk, MakeGuid(3), 0);
     coord.Touch(b, 100);
     coord.KickRetryEvictionRound();
-    REQUIRE(reg.ReadLoadState(a) == asset::LoadState::Unloaded); // 暂缓重试成功
-    REQUIRE(reg.ReadLoadState(b) == asset::LoadState::Unloaded); // 一轮 Soft 顺带驱逐
-    REQUIRE(EvictorCalls() == 2u);
-    REQUIRE(coord.LedgerSnapshot(nullptr).gpuBytesTotal == 0u);  // 出账守恒
-    coord.KickRetryEvictionRound();                              // 仅一轮语义：无暂缓/无候选零扰动
-    REQUIRE(EvictorCalls() == 2u);
+    REQUIRE(reg.ReadLoadState(a) == asset::LoadState::Evicting);  // 暂缓面已清，无静默复活
+    REQUIRE(reg.ReadLoadState(b) == asset::LoadState::Unloaded);  // 一轮 Soft 顺带驱逐
+    REQUIRE(EvictorCalls() == 1u);                                // 仅 b（a 暂缓期已终结）
+    REQUIRE(coord.LedgerSnapshot(nullptr).gpuBytesTotal == 500u); // a 账本未出账持续保留（无泄漏持续态）
+    coord.KickRetryEvictionRound();                               // 仅一轮语义：无暂缓/无候选零扰动
+    REQUIRE(EvictorCalls() == 1u);
 
     // ---- 契约锚（D-E1）：EvictBatch(None) 返回含暂缓重试成功数 ----
     const asset::RecordRef c = MakeReadyRecord(reg, tHook, MakeGuid(4), 0);
@@ -752,7 +752,7 @@ TEST_CASE("asset_ev.t11 evictor 失败暂缓重试与 Conflict 穷举") {
     reg.WriteGpuHandles(c, h4); // need_hook 置位（钩子缺位）
     coord.Touch(c, 100);
     REQUIRE(coord.EvictOne(c) == asset::kErrorAssetEvictFailed);
-    desc = reg.LookupTypeDesc(tHook);
+    asset::ResourceTypeDesc* desc = reg.LookupTypeDesc(tHook); // R-S6 可变读面：D-E1 重试成功路径前置
     REQUIRE(desc != nullptr);
     desc->evictor = &CountingEvictorHook;
     REQUIRE(coord.EvictBatch(asset::ThresholdDirective::None) == 1u); // 【D-E1】契约：重试成功计入返回
@@ -765,7 +765,8 @@ TEST_CASE("asset_ev.t11 evictor 失败暂缓重试与 Conflict 穷举") {
     REQUIRE(coord.EvictOne(unl) == asset::kErrorAssetStateConflict); // Unloaded 源 CAS 冲突
     REQUIRE(reg.ReadLoadState(unl) == asset::LoadState::Unloaded);
     // Evicting→Load 中断重入：重试面放弃已迁移记录（CAS 仲裁位，§5）
-    const asset::RecordRef d = MakeReadyRecord(reg, tHook, MakeGuid(6), 0);
+    // （tFail 零钩子：tHook 钩子已在 D-E1 段经 R-S6 置位，此处需独立缺位类型）
+    const asset::RecordRef d = MakeReadyRecord(reg, tFail, MakeGuid(6), 0);
     const std::vector<u64> h6{8u};
     reg.WriteGpuHandles(d, h6);
     coord.Touch(d, 100);

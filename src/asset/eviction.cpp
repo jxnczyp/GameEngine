@@ -9,10 +9,14 @@
 //       API-R04（不静默）· A-ARB-7（分母常量单点 = asset/eviction.hpp）。
 // 线程：账本累计 [Game 提交点] 多写者原子；时间轮/驱逐编排/重试 [Game 提交点]
 //       单线程；快照账本读 [Any] 原子（arena 承载须在绑定线程）。
-// 【D-1 承载偏差登记】§4.3 时序「BumpGeneration → Transition(Evicting→Unloaded)」
-//       两步互换执行：registry 单代际票据语义下 Bump 后原票据失效（Transition/
-//       字段写面必 Conflict/断言），冻结字面序不可执行；净效应等价（终态
-//       Unloaded + 代际已 bump + 旧双票据失效），[Game] 单线程窗口无观察者。
+// 【D-1 撤销（2026-12-02 主会话裁定，t15 Phase C 50 轮上传 vs 驱逐 CAS 竞争实测
+//       证伪「无观察者」前提——Bump 与终态翻转两步窗口内，持旧票据的外部观察者
+//       （真实系统 = RAHI 上传完成回调线程的 Unloaded→Ready CAS，D-G4 同场景）可
+//       成功翻转，随后 Bump 落地 → Record 终态 Ready 但 GPU 句柄已被钩子销毁，
+//       契约危害非净效应等价）】恢复详设 §4.3 字面序：BumpGeneration 先行，经
+//       registry R-S7 票据重铸缝 RevalidateByIndex 重铸票据后执行
+//       Transition(Evicting→Unloaded)；窗口闭合 = Bump 先行后状态仍为 Evicting，
+//       旧票据 Unloaded→Ready CAS 因代际失效 + 状态不匹配双重失败（双保险）。
 // =============================================================================
 #include "asset/eviction.hpp"
 
@@ -331,14 +335,20 @@ core::ErrorCode EvictionCoordinator::EvictBody(RecordRef record, bool already_ev
     }
     registry_.FreeCpuBlob(record);         // cpuBlob 释放步（R-2 写侧 AS-4 指定步）
     registry_.NoteGpuResidency(record, 0); // 清账面（R-S6；Bump 前票据有效）
-    // 【D-1 步序偏差】冻结字面序 Bump→Transition 在单代际票据语义下不可执行（见头注）：
-    // 先翻转终态、后 Bump，净效应等价（终态 Unloaded + 代际已 bump + 旧双票据失效）。
-    const core::ErrorCode uerr = registry_.Transition(record, LoadState::Evicting, LoadState::Unloaded); // 留存元数据
-    if (uerr != core::kErrorOk) {
+    registry_.BumpGeneration(record);      // 双票据旧句柄全部失效（§4.3 字面序先行；窗口闭合：状态仍 Evicting，旧票据 Unloaded→Ready CAS 因代际失效+状态不匹配双重失败）
+    // R-S7 票据重铸缝（D-1 撤销裁定）：Bump 后原票据失效，重铸后执行终态翻转
+    const RecordRef rec2 = registry_.RevalidateByIndex(record.index);
+    if (rec2.IsValid()) {
+        const core::ErrorCode uerr = registry_.Transition(rec2, LoadState::Evicting, LoadState::Unloaded); // 留存元数据（字面序终态步）
+        if (uerr != core::kErrorOk) {
+            core::Log(core::LogLevel::Error, "asset.eviction",
+                      "Evicting→Unloaded 翻转失败（index={}，err={:#x}）——不静默（API-R04）", rec2.index, uerr);
+        }
+    } else {
+        // 防御面越界（正常数据链不可达）：记 Error 不静默，跳过翻转（记录已由 Shutdown/异常路径处理）
         core::Log(core::LogLevel::Error, "asset.eviction",
-                  "Evicting→Unloaded 翻转失败（index={}，err={:#x}）——不静默（API-R04）", record.index, uerr);
+                  "RevalidateByIndex 重铸 Null（index={}）——跳过终态翻转（不静默）", record.index);
     }
-    registry_.BumpGeneration(record); // 双票据旧句柄全部失效（MEM-R04；GUID 仍可重载，D-R1）
     if (type != kResourceTypeInvalid || gpu_bytes != 0) {
         LedgerApplyGpuDelta(type, -static_cast<std::int64_t>(gpu_bytes)); // LedgerApply 释放对账（负 = 出账，守恒）
     }
@@ -411,7 +421,7 @@ core::u32 EvictionCoordinator::EvictBatch(ThresholdDirective directive) noexcept
 }
 
 void EvictionCoordinator::KickRetryEvictionRound() noexcept { // [Game]（AS-5 上传失败触发）
-    RetryStagedOnce();
+    (void)RetryStagedOnce(); // 重试面照常执行（编排面无返回消费——腾预算语义，D-E1 计数仅 EvictBatch 消费）
     (void)RunEvictRound(); // 一轮 Soft 驱逐腾预算（仅一轮；重试编排归 AS-5）
 }
 

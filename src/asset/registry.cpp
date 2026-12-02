@@ -42,6 +42,15 @@ core::u64 GuidKeyHash(const GuidKey& k) noexcept {
     return a.guid.hi == b.guid.hi && a.guid.lo == b.guid.lo;
 } // operator!= 经 C++20 相等运算符重写合成
 
+// R-S8 打包位工具（registry.cpp 内部；位布局契约见 registry.hpp Record 注记）：
+// 低 8 位 = LoadState，高位 = 票据代际（0 保留 Null）。
+constexpr core::u64 kStateGenStateMask = 0xFFu;
+inline core::u32 GenOf(core::u64 w) noexcept { return static_cast<core::u32>(w >> 8); }
+inline core::u8 StateOf(core::u64 w) noexcept { return static_cast<core::u8>(w & kStateGenStateMask); }
+inline core::u64 PackStateGen(core::u32 gen, core::u8 st) noexcept {
+    return (core::u64{gen} << 8) | static_cast<core::u64>(st);
+}
+
 } // namespace engine::asset
 
 namespace std {
@@ -105,7 +114,7 @@ Registry::Record* Registry::Resolve(RecordRef record) const noexcept {
         return nullptr;
     }
     Record& r = RecordAt(record.index);
-    return r.generation.load(std::memory_order_acquire) == record.generation ? &r : nullptr;
+    return GenOf(r.state_gen.load(std::memory_order_acquire)) == record.generation ? &r : nullptr;
 }
 
 // ---- Record 生命周期与状态翻转（详设 §2 逐字）-----------------------------------
@@ -146,20 +155,27 @@ RecordRef Registry::RecordCreate(asset::Guid guid, std::span<const asset::Guid> 
 }
 
 core::ErrorCode Registry::Transition(RecordRef record, LoadState from, LoadState to) { // [Game]/[IO 回调线程]
-    Record* r = Resolve(record);
-    if (r == nullptr) {
+    if (!record.IsValid() || record.index >= record_count_) {
         return kErrorAssetStateConflict; // 失效票据 = Conflict 承载（空值域无崩溃）
     }
-    if (to == LoadState::Failed && !r->failure_published.load(std::memory_order_acquire)) {
+    Record& r = RecordAt(record.index);
+    core::u64 w = r.state_gen.load(std::memory_order_acquire);
+    if (GenOf(w) != record.generation) {
+        return kErrorAssetStateConflict; // 失效票据（旧句柄——R-S8 单字：代际校验与状态 CAS 同原子）
+    }
+    if (to == LoadState::Failed && !r.failure_published.load(std::memory_order_acquire)) {
         // 发布契约违例：PublishFailure→Failed 严格配对（详设 §4/§5 行 2——
         // DEBUG 断言拦截；RELEASE 按"先发布后翻转"硬拒绝保证）。
         KASSERT(false, "Transition→Failed 前未 PublishFailure（顺序违例，index={}）", record.index);
         return kErrorAssetStateConflict;
     }
-    core::u8 expected = static_cast<core::u8>(from);
-    if (!r->state.compare_exchange_strong(expected, static_cast<core::u8>(to),
-                                          std::memory_order_acq_rel, std::memory_order_acquire)) {
-        return kErrorAssetStateConflict; // from 不匹配 CAS 失败路径（Evicting→Load 中断重入仲裁位）
+    if (StateOf(w) != static_cast<core::u8>(from)) {
+        return kErrorAssetStateConflict; // from 不匹配（Evicting→Load 中断重入仲裁位等）
+    }
+    const core::u64 nw = (w & ~kStateGenStateMask) | static_cast<core::u8>(to);
+    if (!r.state_gen.compare_exchange_strong(w, nw,
+                                             std::memory_order_acq_rel, std::memory_order_acquire)) {
+        return kErrorAssetStateConflict; // 并发迁移/代际递增（R-S8 单字 CAS 仲裁位）
     }
     return core::kErrorOk;
 }
@@ -178,14 +194,14 @@ void Registry::PublishFailure(RecordRef record, FailureInfo info) { // [Game]/[I
 
 LoadState Registry::ReadLoadState(RecordRef record) const noexcept { // [Any] O(1) 原子读零分配
     const Record* r = Resolve(record);
-    return r != nullptr ? static_cast<LoadState>(r->state.load(std::memory_order_acquire))
+    return r != nullptr ? static_cast<LoadState>(StateOf(r->state_gen.load(std::memory_order_acquire)))
                         : LoadState::Unloaded; // 失效票据 → Unloaded（空值域承载）
 }
 
 FailureInfo Registry::ReadFailure(RecordRef record) const noexcept { // [Any]；未 Failed → 空可选值
     const Record* r = Resolve(record);
     if (r == nullptr ||
-        static_cast<LoadState>(r->state.load(std::memory_order_acquire)) != LoadState::Failed) {
+        static_cast<LoadState>(StateOf(r->state_gen.load(std::memory_order_acquire))) != LoadState::Failed) {
         return FailureInfo{};
     }
     return r->failure; // 发布契约配对：state==Failed（acquire）→ failure 写可见
@@ -196,14 +212,14 @@ FailureInfo Registry::ReadFailure(RecordRef record) const noexcept { // [Any]；
 AssetHandle<void> Registry::AllocHandle(RecordRef record) { // [Game]
     const Record* r = Resolve(record);
     KASSERT(r != nullptr, "AllocHandle 失效票据（index={}）", record.index);
-    return r != nullptr ? AssetHandle<void>{record.index, r->generation.load(std::memory_order_acquire)}
+    return r != nullptr ? AssetHandle<void>{record.index, GenOf(r->state_gen.load(std::memory_order_acquire))}
                         : AssetHandle<void>::Null();
 }
 
 ErasedLoadHandle Registry::AllocErasedHandle(RecordRef record) { // [Game] 同表代际，票据位区分
     const Record* r = Resolve(record);
     KASSERT(r != nullptr, "AllocErasedHandle 失效票据（index={}）", record.index);
-    return r != nullptr ? ErasedLoadHandle{record.index, r->generation.load(std::memory_order_acquire)}
+    return r != nullptr ? ErasedLoadHandle{record.index, GenOf(r->state_gen.load(std::memory_order_acquire))}
                         : ErasedLoadHandle::Null();
 }
 
@@ -211,7 +227,7 @@ RecordRef Registry::ValidateTicket(core::u32 index, core::u32 generation) const 
     if (generation == 0 || index >= record_count_) {
         return RecordRef::Null();
     }
-    const core::u32 cur = RecordAt(index).generation.load(std::memory_order_acquire);
+    const core::u32 cur = GenOf(RecordAt(index).state_gen.load(std::memory_order_acquire));
     return cur == generation ? RecordRef{index, cur} : RecordRef::Null(); // 代际不符 → 旧句柄失效
 }
 
@@ -219,7 +235,7 @@ RecordRef Registry::CoinTicket(core::u32 index) const noexcept { // internal 重
     if (index >= record_count_) {
         return RecordRef::Null();
     }
-    const core::u32 cur = RecordAt(index).generation.load(std::memory_order_acquire);
+    const core::u32 cur = GenOf(RecordAt(index).state_gen.load(std::memory_order_acquire));
     return cur != 0 ? RecordRef{index, cur} : RecordRef::Null(); // 代际 0 保留 Null 语义
 }
 
@@ -235,13 +251,30 @@ void Registry::BumpGeneration(RecordRef record) noexcept { // [Game]（驱逐序
     Record* r = Resolve(record);
     KASSERT(r != nullptr, "BumpGeneration 失效票据（index={}）", record.index);
     if (r == nullptr) { return; }
-    const core::u32 cur = r->generation.load(std::memory_order_relaxed);
-    if (cur == 0xFFFFFFFFu) { // 代际回绕：0 保留 Null 语义，重置为 1（告警不中断）
-        core::Log(core::LogLevel::Warn, "asset.registry", "记录代际回绕（index={}）", record.index);
+    // R-S8 单字 CAS：代际 +1 与状态保持合并为单原子——与 Transition 的单字 CAS
+    // 配对后，「票据校验（代际）」与「状态翻转」对并发观察者恒为同一原子时刻，
+    // 调用方 TOCTOU 幻影态（旧代际 × 新状态）彻底不可构造。
+    core::u64 w = r->state_gen.load(std::memory_order_acquire);
+    for (;;) {
+        const core::u32 cur = GenOf(w);
+        if (cur == 0xFFFFFFFFu) { // 代际回绕：0 保留 Null 语义，重置为 1（告警不中断）
+            core::Log(core::LogLevel::Warn, "asset.registry", "记录代际回绕（index={}）", record.index);
+        }
+        const core::u64 nw = PackStateGen(cur == 0xFFFFFFFFu ? 1u : cur + 1u, StateOf(w));
+        if (r->state_gen.compare_exchange_weak(w, nw,
+                                               std::memory_order_acq_rel, std::memory_order_acquire)) {
+            break; // 状态位原样保留（并发 Transition 的最新态胜出承接）
+        }
     }
-    r->generation.store(cur == 0xFFFFFFFFu ? 1u : cur + 1u, std::memory_order_release); // 代际 0 保留 Null
     // 主索引不回写：索引位仅承载身份位，代际以记录单点承载；查找路径经 CoinTicket
     // 重铸（D-R1）——"两种票据旧句柄全部失效；GUID 仍可重载"（详设 §2）。
+}
+
+RecordRef Registry::RevalidateByIndex(core::u32 index) noexcept { // [Game] R-S7 票据重铸缝
+    if (index >= record_count_) {
+        return RecordRef::Null(); // 越界 → Null（空值域承载，无 KASSERT——防御面）
+    }
+    return RecordRef{index, GenOf(RecordAt(index).state_gen.load(std::memory_order_acquire))};
 }
 
 // ---- 引用计数与 RefDelta（详设 §2.4/§2.5 语义逐字）-------------------------------
@@ -372,7 +405,7 @@ RecordRef Registry::LookupTypeByGuid(asset::Guid guid) noexcept { // [Game] 主�
                           : RecordRef::Null();      // 未登记 → 空可选值承载
 }
 
-ResourceTypeDesc* Registry::LookupTypeDesc(ResourceTypeId type) noexcept { // [Game] Hook 指针读面
+ResourceTypeDesc* Registry::LookupTypeDesc(ResourceTypeId type) noexcept { // [Any]（LP-S8 放宽，口径见 hpp 注记）Hook 指针读面
     return (type == kResourceTypeInvalid || type > type_count_) ? nullptr
                                                                 : &types_[type - 1]; // 当次调用语义
 }

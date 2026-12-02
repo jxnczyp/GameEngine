@@ -43,5 +43,41 @@
     "content": "【簇级编译返修 · asset/gpu_assembly.cpp+hpp 12 错】簇级全闭包编译（39 TU，37 通过）你的 TU 失败。错误清单（clang 实测）：\n\nhpp：\n1. :228 `no type named 'EventId' in namespace 'engine::core'`\n\ncpp：\n2. :50 `no member named 'RegisterEvent'`；:51 `kInvalidEventId`\n3. :277 `invalid use of member 'mutex_' in static member function`；:283/:287 静态成员函数内调非静态成员\n4. :387 `no type named 'Event'`；:392 `no member named 'Publish'`\n5. :410/:421 `unknown type name 'InFlightEntry'`；:415/:427 返回类型不匹配\n\n真值 API 面（已取证，勿再猜）：\n- eventbus 全部符号就在 `namespace engine::core`（include/core/eventbus.hpp:30-111）：`EventId`（u32 别名）、`kInvalidEventId=0`、`struct Event{EventId id; ...}`、`EventId RegisterEvent(std::string_view name)` [Game 装配期]、`void Publish(Event event)` [Any→Game 投递；主线程同步广播，非主线程入队帧界派发]、`SubToken Subscribe(EventId, std::function<void(const Event&)>, u8 group=0)`。错误 1/2/4 根因 = 漏 `#include \"core/eventbus.hpp\"`（hpp 用 EventId 处必须 hpp 内 include）。\n- Event 结构字段（:38 起）请直接读 eventbus.hpp:38-62 对齐载荷承载（你设计为 8B ErasedLoadHandle 票据——按 Event 实际字段布局承载，勿自造 Event 字段）。\n- 错误 3：RAHI 回调 trampoline 声明为 static 却用实例成员（mutex_/OnUploadComplete/OnUploadFailed）——正确形态 = userData 携带实例指针（你 GA-5 方案 A 的稳定槽位指针口径），trampoline 从 userData 取 `GpuAssembly*` 后调实例方法；或 trampoline 保持 static、仅做一次转发到实例入口。依你现有 userData 配对机制选择，改后自洽。\n- 错误 5：类外定义嵌套类型须限定——`GpuAssembly::InFlightEntry* GpuAssembly::FindInFlight(...)`（返回类型同样要限定），4 处同修。\n\n纪律更新：**本次返修放开单 TU 自编译权**——hpp+cpp 修复后自跑 `clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread -Iinclude -Itests/third_party -c src/asset/gpu_assembly.cpp -o /dev/null` 至零错误（warning 清零目标），再回报。行数预算 ≤500 业务行（当前 500，无余量——如需增量请以收敛措辞/合并行消化，禁超）。一次性 write 纪律不变；D 编号新增（回调 trampoline userData 转发形态）登记。主会话簇级重编译收口。",
     "timestamp": "2026-12-02T14:05:19.666Z",
     "read": true
+  },
+  {
+    "id": "msg-1796227177077-utgcp7",
+    "from": "team-lead",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "【D-GA-1 返修单 + D-GA-2 裁定（gpu_assembly）】\n\n■ D-GA-1（返修，契约序）：OnUploadComplete 现行序「:304 Push 转投 → :312 Transition(Loading→Ready)」与详设 §2「登记销毁→Ready 翻转→转投」相反。裁定修法：**翻转先行**——先 Transition(record, Loading→Ready) CAS；CAS 成功 → Push 转投；CAS 失败（记录已迁移：驱逐/失效票据）→ **不 Push**，Warn 不静默（该句柄账本丢弃路径 = 既有 D-G4 登记承接，AS-11 对账）。注意翻转成功但 Push 失败（容量极端）仍按 D-G4 Warn 口径。改完单 TU 自编译双档零警后回报。\n\n■ D-GA-2（裁定，无需动 registry）：你申请的「registry Failed→Loading 重入复位 failure_published」不采纳——registry PublishFailure「此后不可变」是冻结契约（详设 §4），asset-B 已 tested 不动。裁定依据 gpu_assembly 冻结详设 §4 失败行逐字原文：「**再失败保持 Failed{UploadFailed}**」——二次失败**本就不该重发布**。修法在你叶：\n1. OnUploadFailed 增加重试链上下文区分（判别源 = 重试去重位 per-Record 已重试标记：位已置 ⇒ 本次失败属于再提交通道的二次失败）。\n2. 首败（位未置）：现行链保持——PublishFailure{UploadFailed} → Transition(Loading→Failed) → Kick（投递语义）→ 武装重试去重位 + AS-3 再提交恰 1 次。\n3. 再败（位已置）：**跳过 PublishFailure**（不可变契约），仅 Transition(record, Loading→Failed)（合法性：failure_published 已置位，registry :153 配对守卫满足——Failed 翻转不要求新发布）+ Error 日志不静默（API-R04：二次失败不静默吞，原因链保持首发布 UploadFailed 语义 = 详设「保持 Failed{UploadFailed}」逐字）+ **不再 Kick、不再武装重试**（重试恰 1 次契约）。\n4. 头注登记 D-GA-2 裁定条目（依据详设 §4 行 91 原文 + registry 不可变契约双锚）。\n\n■ 附：cluster gate 闭包已由主会话加逐叶源排除机制（asset/gpu_assembly 排除 src/rahi/**，与你的文件头排除口径一致），你无需处理闸门装载问题。\n",
+    "timestamp": "2026-12-02T15:59:37.077Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796233719811-sy48xo",
+    "from": "team-lead",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "【impl-asset-gpu-assembly · 主会话代修两处通报（D-G6/D-GA-7，你免动码，仅知会+头注登记义务）】\n\n快闸门第一轮发现的你叶代码缺陷，为保持闸门节奏已由主会话直修并注记：\n\n1.【D-G6】Init 仅 `entries_.Reserve(max_in_flight_)` 未构造实体——Reserve 不增 Size，AcquireInFlight 经 free_slots_ 弹槽后 `entries_[slot]` 索引空 Size 容器（KASSERT index 0 size 0，t02 首执行暴露，lldb 回溯实锤）。直修：Init 期 `for i<max_in_flight_: entries_.Push(InFlightEntry{})`（默认成员初始化 in_use=false/owner=nullptr），注记已写明「槽位池=固化 Size 实体数组」。教训：Reserve≠Size，槽位池模式（eviction 时间轮同构）请自查你叶其余 Reserve 点——pending_/free_slots_ 经 Push 增长无此问题，仅 entries_ 是固化池。\n\n2.【D-GA-7】AssemblyCommitOne 排队失败路径原样返回 RAHI 域码（如 kErrorRhiOutOfDeviceMemory 0x3'0002）——提交面应统一资产域失败码。裁定：PublishFailure{UploadFailed} 是失败事实唯一资产域承载 → commit 返回 kErrorAssetUploadFailed，RAHI 原始码仅诊断（OnUploadFailed 参数 + Log，不静默）。已直修 `return err` → OnUploadFailed 后 `return kErrorAssetUploadFailed`。\n\n你侧动作：把 D-G6/D-GA-7 两条登记进 hpp 头注缝注记块（口径照抄上述），随后回报行数终态。t02/t08/t08b/t10/t14 已快闸门转绿；余 t05/t12/t13/t15 为 tw 侧缺陷（另单已发），你无需动作。\n",
+    "timestamp": "2026-12-02T17:48:39.811Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796234495377-moyc6e",
+    "from": "team-lead",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "【R-S8 通报 + 你叶头注登记提醒】\n\nregistry 已由主会话完成 R-S8 单字打包直修：Record 的 state+generation 合并为 `std::atomic<core::u64> state_gen`（低 8 位 state，高位 gen），Transition/BumpGeneration 单字 CAS——票据校验与状态翻转原子化，外部持票者 TOCTOU 幻影态彻底不可构造。公开 API 零变化。回归全绿（registry 三态 + eviction 全闸门 + t15 加压 12/12 + 簇级 41 TU 收口）。\n\n你侧：D-G6/D-GA-7 头注登记义务不变（前单已发）；如 hpp 头注/行内注释有「state/generation 双原子」表述顺手校正为 R-S8 单字口径。tw 四处测试结构缺陷（t05/t12/t13/t15）返修单在飞，回报后主会话跑 gpu_assembly 全闸门收官 asset-C。\n",
+    "timestamp": "2026-12-02T18:01:35.377Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796234765689-ayh8nj",
+    "from": "team-lead",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "【impl-asset-gpu-assembly · asset-C 收官通报】\n\n头注登记验收通过（D-G6/D-GA-7 条目口径逐字核对无误），行数终态 498≤500 达标。快闸门 23/23 → 全闸门三态全绿 + trap 2/2；asset-C 簇级收口完成（27/27 编译 + rahi 边闭合复验，EnqueueUpload 依赖边经 rahi 真值解析确认）。本叶实现侧关闭。下一波次 asset-D 派发将另行通知，待命。\n",
+    "timestamp": "2026-12-02T18:06:05.689Z",
+    "read": true
   }
 ]

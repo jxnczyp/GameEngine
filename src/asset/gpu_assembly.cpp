@@ -45,6 +45,15 @@ core::ErrorCode GpuAssembly::Init(const GpuAssemblyConfig& config) {
         !free_slots_.Reserve(max_in_flight_)) {
         return kErrorAssetOutOfMemory;
     }
+    // 【D-G6】entries_ 槽位实体构造（主会话直修 2026-12-02，t02 首执行暴露）：Reserve
+    // 仅扩容不增 Size——AcquireInFlight 经 free_slots_ 弹槽后 entries_[slot] 索引
+    // 空 Size 容器（KASSERT index 0 size 0）。槽位池 = 固化 Size 的实体数组，Init 期
+    // 默认构造满员（in_use=false 起步），Shutdown 复位复用。
+    for (core::u32 i = 0; i < max_in_flight_; ++i) {
+        if (!entries_.Push(InFlightEntry{})) { // 默认成员初始化（in_use=false/owner=nullptr）
+            return kErrorAssetOutOfMemory;
+        }
+    }
     for (core::u32 i = max_in_flight_; i > 0; --i) { free_slots_.Push(i - 1); } // 空闲链：尾弹出槽位复用
 
     asset_loaded_event_id_ = core::RegisterEvent(kAssetLoadedEventName); // [Game]（仅装配期）
@@ -129,9 +138,7 @@ AssemblyConsumeReport GpuAssembly::ProcessAssemblyBudget(const GpuAssemblyFrameC
 // ---- 单消息编排（详设 §2/§4.2）-------------------------------------------------
 
 core::ErrorCode GpuAssembly::AssemblyCommitOne(GpuAssemblyMessage& message) {
-    if (!message.record.IsValid()) {
-        return kErrorAssetStateConflict; // 失效票据（O(1) 校验，零分配）
-    }
+    if (!message.record.IsValid()) { return kErrorAssetStateConflict; } // 失效票据（O(1) 校验，零分配）
     const LoadState state = registry_->ReadLoadState(message.record);
     if (state == LoadState::Failed) {
         // 重试再提交链（§4 失败行）：Failed → Loading 重入（PublishFailure 已发布不可变）
@@ -178,17 +185,16 @@ core::ErrorCode GpuAssembly::AssemblyCommitOne(GpuAssemblyMessage& message) {
             std::memcpy(entry->gpuHandles, hook_out.gpuHandles, sizeof(core::u64) * hook_out.handleCount);
         }
     }
-    if (entry == nullptr) {
-        return PublishHookFailure(message.record, "上传在途登记表耗尽（max_in_flight 不足）");
-    }
+    if (entry == nullptr) { return PublishHookFailure(message.record, "上传在途登记表耗尽（max_in_flight 不足）"); }
 
     rahi::UploadDesc upload = hook_out.upload;
     upload.srcData = registry_->ViewCpuBlob(message.record); // 上传源数据 = 解码产物（§3）
     const core::ErrorCode err = EnqueueAndArmUpload(message.record, upload);
     if (err != core::kErrorOk) {
         OnUploadFailed(message.record, err); // 排队失败视同上传失败（OOM/队满同径，§5）
+        return kErrorAssetUploadFailed; // 【D-GA-7】提交面统一资产域失败码（主会话裁定 2026-12-02，t08/t08b/t10 暴露）：PublishFailure{UploadFailed} 是失败事实唯一资产域承载，RAHI 原始码仅诊断（OnUploadFailed 参数 + Log，不静默）不跨域直传
     }
-    return err;
+    return core::kErrorOk;
 }
 
 // ---- CPU-only 直通（T-1 表达位，详设 §5 结论①②）--------------------------------
@@ -289,7 +295,6 @@ void GpuAssembly::UploadTrampoline(rahi::UploadTicket ticket, core::ErrorCode re
 
 void GpuAssembly::OnUploadComplete(RecordRef record) {
     PendingReady item{};
-    bool queued = false;
     {
         const std::lock_guard<std::mutex> guard(mutex_);
         InFlightEntry* entry = FindInFlight(record);
@@ -300,20 +305,20 @@ void GpuAssembly::OnUploadComplete(RecordRef record) {
         item.ticket = entry->ticket;
         item.handleCount = entry->handleCount;
         std::memcpy(item.gpuHandles, entry->gpuHandles, sizeof(core::u64) * entry->handleCount);
-        ReleaseInFlight(entry); // 登记随完成销毁（§3）
-        queued = pending_.Push(item);
-        if (!queued) {
-            core::Log(core::LogLevel::Warn, "asset.gpu_assembly",
-                      "待发布队列推入失败（句柄账本归 AS-4 evictor，不静默）");
-        }
+        ReleaseInFlight(entry); // 登记销毁先行（D-GA-1 契约序：登记销毁 → Ready 翻转 → 转投）
         retry_bits_.Remove(RetryKey(record)); // 成功 → 重试去重位清除（§3 随终态清除）
     }
-    // 翻转经 AS-2 原子 CAS（GA-5 方案 A：回调线程翻转，Ready 可见性提前）
-    const core::ErrorCode err = registry_->Transition(record, LoadState::Loading, LoadState::Ready);
-    if (err != core::kErrorOk) {
-        // CAS from 态不匹配（关停/驱逐竞争）：待发布项静默丢弃（§5 关停行）
+    // D-GA-1 翻转先行：CAS 成功才转投；失败（驱逐/失效票据竞争）不 Push，D-G4 承接（AS-11 对账）
+    if (registry_->Transition(record, LoadState::Loading, LoadState::Ready) != core::kErrorOk) {
+        core::Log(core::LogLevel::Warn, "asset.gpu_assembly",
+                  "上传完成翻转失败（驱逐/失效票据竞争）——句柄账本丢弃（D-G4，不静默）");
+        return;
+    }
+    {
         const std::lock_guard<std::mutex> guard(mutex_);
-        RemovePendingFor(record);
+        if (!pending_.Push(item)) { // 翻转成功后转投（GA-5 方案 A：[Game] 帧界排水执行）
+            core::Log(core::LogLevel::Warn, "asset.gpu_assembly", "待发布队列推入失败——句柄账本丢弃（D-G4，不静默）");
+        }
     }
 }
 
@@ -328,29 +333,43 @@ void GpuAssembly::OnUploadFailed(RecordRef record, core::ErrorCode rahi_error) {
     if (registry_->ReadLoadState(record) == LoadState::Unloaded) {
         return; // 失效票据（关停/驱逐后代际失效）：静默丢弃（§5 关停行）
     }
-    // PublishFailure 先行（Transition to==Failed 顺序契约，registry §2）；原因链不静默（API-R04）
+    // D-GA-2 重试链上下文判别（判别源 = 重试去重位）：位已置 ⇒ 再提交通道的二次失败
+    bool already_retried = false;
+    {
+        const std::lock_guard<std::mutex> guard(mutex_);
+        already_retried = retry_bits_.Find(RetryKey(record)) != nullptr;
+    }
+    if (already_retried) {
+        // 再败（D-GA-2 裁定 3）：跳过 PublishFailure（registry「此后不可变」冻结契约）；
+        // 仅 Failed 翻转（failure_published 已置位，配对守卫满足）+ Error 不静默（API-R04）；
+        // 不再 Kick、不再武装重试（重试恰 1 次；详设 §4 行 91「再失败保持 Failed{UploadFailed}」逐字）
+        if (registry_->Transition(record, LoadState::Loading, LoadState::Failed) != core::kErrorOk) {
+            core::Log(core::LogLevel::Warn, "asset.gpu_assembly", "二次失败翻转未生效（CAS 丢弃语义，不静默）");
+        }
+        core::Log(core::LogLevel::Error, "asset.gpu_assembly",
+                  "上传重试二次失败（rahi={:#x}）——保持 Failed{{UploadFailed}} 首发布语义（D-GA-2）", rahi_error);
+        return;
+    }
+    // 首败（D-GA-2 裁定 2）：现行链保持——PublishFailure 先行（Transition to==Failed 顺序契约，registry §2）
     FailureInfo info{};
     info.code = kErrorAssetUploadFailed;
     char text[160];
     std::snprintf(text, sizeof(text), "UploadFailed: rahi=0x%08X（驱逐一轮+AS-3 再提交 1 次）",
                   static_cast<core::u32>(rahi_error));
     info.message.Set(text);
-    registry_->PublishFailure(record, info);
-    const core::ErrorCode err = registry_->Transition(record, LoadState::Loading, LoadState::Failed);
-    if (err != core::kErrorOk) {
-        core::Log(core::LogLevel::Warn, "asset.gpu_assembly", "失败翻转未生效（code={:#x}，CAS 丢弃语义）", err);
+    registry_->PublishFailure(record, info); // 原因链不静默（API-R04）
+    if (registry_->Transition(record, LoadState::Loading, LoadState::Failed) != core::kErrorOk) {
+        core::Log(core::LogLevel::Warn, "asset.gpu_assembly", "失败翻转未生效（CAS 丢弃语义，不静默）");
     }
     if (kick_eviction_ != nullptr) {
-        kick_eviction_(kick_user_data_); // AS-4 KickRetryEvictionRound 一轮（§4 失败行）
+        kick_eviction_(kick_user_data_); // AS-4 投递语义（[Game] 帧界代执行，§4 失败行）
     }
-    // 重试去重位：未重试 → 置位 + AS-3 再提交通道重试 1 次；已重试 → 保持 Failed（§5 防循环）
-    bool first_failure = false;
     {
         const std::lock_guard<std::mutex> guard(mutex_);
-        first_failure = retry_bits_.Insert(RetryKey(record), 1);
+        retry_bits_.Insert(RetryKey(record), 1); // 武装重试去重位（前置 Find 已排除已置位，必成功）
     }
-    if (first_failure && retry_resubmit_ != nullptr) {
-        retry_resubmit_(record, retry_user_data_); // 回调线程可调（AS-3 通道侧承接线程契约）
+    if (retry_resubmit_ != nullptr) {
+        retry_resubmit_(record, retry_user_data_); // AS-3 再提交通道恰 1 次（投递语义，[Game] 帧界代执行）
     }
 }
 
@@ -430,19 +449,6 @@ auto GpuAssembly::AcquireInFlight() noexcept -> InFlightEntry* {
 void GpuAssembly::ReleaseInFlight(InFlightEntry* entry) noexcept {
     entry->in_use = false;
     free_slots_.Push(static_cast<core::u32>(entry - entries_.Data())); // 容量=容量池，必成功
-}
-
-void GpuAssembly::RemovePendingFor(RecordRef record) noexcept {
-    for (core::u64 i = pending_.Size(); i > 0; --i) {
-        PendingReady& item = pending_[i - 1];
-        if (item.record.index == record.index && item.record.generation == record.generation) {
-            if (i - 1 != pending_.Size() - 1) {
-                item = pending_[pending_.Size() - 1]; // 尾换位（密集语义，零分配）
-            }
-            pending_.Pop();
-            return;
-        }
-    }
 }
 
 core::u64 GpuAssembly::RetryKey(RecordRef record) noexcept {

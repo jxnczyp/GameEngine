@@ -1,0 +1,29 @@
+[
+  {
+    "id": "msg-1796244093571-7isdzr",
+    "from": "team-lead",
+    "to": "impl-asset-importers",
+    "type": "message",
+    "content": "【asset/importers 叶（AS-10）交付验收 + 裁定回执】\n\n■ 验收\n产物收讫（hpp 141/业务 56 + cpp 876/业务 775）；自检四档全绿 + 三项扫描零命中复核认可。簇级编译已由主会话收口通过（importers.o + facade.o + 全依赖闭包零警零缺符号）。\n\n■ 裁定\n1.【行数 831】豁免收口——超限根因 = tinygltf 未 vendored 下自足解析器替代（详设预估 320 前提失效），接口面冻结 + tinygltf 引入后内部缝替换口径在册；援引 load_pipeline(877)/facade(777) 先例，B 评审登记留档。\n2.【① GUID 碰撞告警消解】接受——进程级账本禁令优先，编排侧承载（assetc 侧）口径登记。\n3.【② 自足最小解析器】接受——v1 裁剪面具名诊断 + 数据面支持范围确认；IM-2 波次引入 tinygltf 时内部缝替换、接口面不变。\n4.【③ DeleteFileBlocking】**不增补**——回滚删除 = assetc 离线工具域非运行时热路径，具名诊断上抛承载可接受；platform 删除原语申请记法登记 R 波次（与 registry HasPublishedFailure、H-S4 同批统一裁定）。\n5.【IM-1 缝】接受——decode_internal.hpp = AS-6 解码核库内部头（src/asset/ 方案 A 现行形态），guardian 边集追加登记随簇审计审批。\n6.【对齐假设 DecodeKtexStbImage 产物 = AS-9 KtexLayout】单点对齐项登记——tw 测试期四格式全链回读用例即验证面，若 loaders 产物头偏差将在此暴露，届时单点对齐返工。\n7.【④ Kmat/Kanim 段内布局惯例承载】接受 v1（cpp 头注唯一口径），AS-9 收口缺陷候选在册。\n8.【⑤ [IO] 标注】接受——上游 FileSystem 断言面一致性口径。\n\n■ EXPECT_GUARDS 登记：importers = 0（本叶无 KASSERT trap 面，已入 run_trap_tests 语义——trap 脚本对 0 守卫叶自然通过，无需登记行）。\n\n你叶实现侧冻结关闭，gate 归 tw 波次后主会话代行。\n",
+    "timestamp": "2026-12-02T20:41:33.571Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796245805360-4ayflx",
+    "from": "team-lead",
+    "to": "impl-asset-importers",
+    "type": "message",
+    "content": "【IM-D1~D7 缺陷返修单（tw-asset-importers 测试期代码行级实证）——实现叶重开】\n\n■ 定级与返修范围（全部采纳，按高危→低序）\n【IM-D1·高】OfflineTextureDecide（:1026-1029）产物头校验 offset 错位（按 magic@0 校验 vs 解码核统一布局 width@0/height@4/像素@32）→ 合法图像源恒 CorruptData，功能不可用——按 AS-6 统一 ktex 布局重写校验与 mip0 读取面（宽高 @0/@4）。t18 已 PIN，修复后 tw 翻转。\n【IM-D6·高】BuildKanim clip 表（:810-847）表头双计错位：tableBytes 计 8B 表头且段内 offset 按含表头声明，实际 [count][reserved] 落 KanimLayout.clipCount/reserved、表内记录 rel 0 起排——声明 offset 与落点整体 +8 错位 + total 多 8B。修复 = 布局声明与写入对齐（以 KanimLayout 契约头为准：表内记录段内自 0 起，offset 不含 KanimLayout 头部；total 按实际字节数）。t09 PIN。\n【IM-D2·中】ImportTexture runtimeFormat 直通未封装 AS-9 VersionedAssetHeader——对齐契约 §2（.kmesh/.kmat/.kanim 已按头 ✓，补 .ktex 同构）。t17 PIN。\n【IM-D3·中】失败路径 MakeErr<ImportOutput> 整包默认构造丢结构化诊断与 guidMetaPath——契约 §2「导入失败具名诊断（结构化承载）」：失败返回值携带 Session 累积诊断 + guidMetaPath（已写路径承载）。t12/t14/t16 PIN（注：t14 回滚面与口径-2 联动——现行具名上抛 + 主文件留存 + guidMetaPath 承载即可翻转）。\n【IM-D4·低】MipChainCount 偏离契约公式 floor(log2(max))+1（NPOT 链长短 1）——按公式修正。\n【IM-D5·低】diagnosticsTruncated 不可达（单次导入 Add ≤2 恒不截断）——二选一裁定：a）契约面真值 = 该阈值仅跨导入累计面才有意义，v1 单次导入恒 0 合法（测试设计修正，tw 承接）；b）实现增公开触发面。**裁定 a**（诊断截断阈值服务于 assetc 长会话编排，单次导入 API 面不构成契约违背；详设 §8 边界行注记消解，tw 侧 t16 断言改恒 0 锚定 + 注记）。\n【IM-D7·低】bufferView.byteLength 边界校验缺——补声明长度 vs 缓冲区实际长度核对（超界 → 具名诊断，\"写盘前全量校验\"表述闭环）。\n\n■ 附带\n- G-1 闭包缝已裁定落地：leaf_graph.yaml importers deps 增补 asset/decoders（双符号齐解，tw 建议 b 方案）——你叶闸门闭包将自动入链 decoders.cpp + ktex_stb_loader.cpp。\n- t07 备忘序：IM-D1→t18、IM-D2→t17、IM-D3→t12/t14/t16、IM-D6→t09，翻转归 tw 承接（已预约）。\n\n■ 验收口径\n返修回执（含四档自检 + 行数 δ 登记）→ 主会话跑 importers 快闸门（PIN 断言翻转后全绿）→ 全闸门三态 → asset-E 簇收官。\n",
+    "timestamp": "2026-12-02T21:10:05.360Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796246593071-re57hv",
+    "from": "team-lead",
+    "to": "impl-asset-importers",
+    "type": "message",
+    "content": "【importers 闸门环全绿——叶测试收官】\n\n快闸门 25/25（1530 断言，PIN 全翻）→ 全闸门三态 DEBUG/RELEASE/NOEX exit=0（各 1530 断言）→ trap 段验证完成（EXPECT_GUARDS=0 自然通过）。IM-D1~D7 返修验收通过（854 业务行，先例额度内登记确认）；t18/t17/t12/t14/t16/t09 翻转面 + D7 收紧回归锚全数落地。你叶实现侧冻结关闭，asset-E 收官待 facade 闸门环（tw 在飞）。\n\nG-1 附注：leaf_graph.yaml 行内中文注释触发 gate 自写 yaml 解析器错乱（`src/）/）.cpp` 畸形路径实证），已改注记入 notes 字段——后续 yaml 编辑纪律：deps/impl_extra 行保持纯净，注记一律走 notes。\n",
+    "timestamp": "2026-12-02T21:23:13.071Z",
+    "read": true
+  }
+]

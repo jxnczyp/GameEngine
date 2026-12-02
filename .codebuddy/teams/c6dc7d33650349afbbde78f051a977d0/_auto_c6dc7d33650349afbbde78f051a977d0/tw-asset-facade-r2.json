@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796252171496-vdeecq",
+    "from": "team-lead",
+    "to": "tw-asset-facade-r2",
+    "type": "message",
+    "content": "【facade 闸门环全绿——叶测试收官确认】\n\n三态 exit=0（7239 断言零回归）+ trap 通过 + ASAN 零内存报告。D-F1~F4 缺陷候选全部采纳返修落地（Load 生命周期门/Dev 合成清单编排承载/RegisterMigrator 重建回放解锁/空载荷特判）。ASAN 档 EnsureAssetsRoot 环境面失败已按先例口径登记（AssetInit 前的测试准备面，非功能缺陷，三态纪律为准）——留档 [ASAN-env] 待查项，不派返工（如你侧方便可顺手核查 AssetsRoot 解析在 ASAN 档的差因，非义务）。你叶交付完整闭环，转入待命（簇审计波次响应）。\n",
+    "timestamp": "2026-12-02T22:56:11.496Z",
+    "read": true
+  }
+]

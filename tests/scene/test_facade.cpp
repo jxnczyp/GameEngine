@@ -181,6 +181,7 @@
 #include <vector>
 
 #include "asset/asset.h"
+#include "asset/facade.hpp" // SF-1 真实面（asset-E facade 叶契约头，主会话直修 2026-12-02）
 #include "core/base_types.hpp"
 #include "core/binser.hpp"
 #include "ecs/ecs.hpp"
@@ -190,6 +191,18 @@
 #include "scene/scene_errors.h"
 #include "scene/scene_hierarchy.h"
 #include "scene/transition.hpp"
+
+// ---- RAHI EnqueueUpload 最小拒用替身（主会话直修 2026-12-02，asset-E facade 叶闭包）----
+// scene/facade 叶闭包经 module_edges 并入 src/asset/gpu_assembly.cpp（SF-1 真实面），
+// 其 rahi::EnqueueUpload 依赖需替身承接 + gate 排除 src/rahi/**（test_gpu_assembly
+// :51 头注同口径）。scene 用例零上传触发路径（v1 CPU-only，S-6-ARB-1 空 assembler 直
+// 通）——替身恒具名拒绝，被调用即显式暴露（零静默吞用）。
+namespace engine::rahi {
+Result<UploadTicket> EnqueueUpload(RhiDevice* /*device*/, const UploadDesc& /*desc*/) {
+    return core::MakeErr<UploadTicket>(kErrorRhiInvalidHandle,
+                                       "stub: scene facade 测试面不应触发 RAHI 上传");
+}
+} // namespace engine::rahi
 
 namespace ecs = engine::ecs;
 namespace scene = engine::scene;

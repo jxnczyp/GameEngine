@@ -35,20 +35,125 @@
       "name": "tw-asset-migrator",
       "role": "编写 asset/migrator 叶测试",
       "sessionId": "0750be9130e24f5c808c4c8617348699",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-asset-gpu-assembly@_auto_c6dc7d33650349afbbde78f051a977d0",
       "name": "tw-asset-gpu-assembly",
       "role": "编写 asset/gpu_assembly 叶测试",
       "sessionId": "ac744c5e4b074c10b5110156db628f45",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-asset-eviction@_auto_c6dc7d33650349afbbde78f051a977d0",
       "name": "tw-asset-eviction",
       "role": "编写 asset/eviction 叶测试",
       "sessionId": "4c06fe2b13a4464b8d4a6e3c088feb46",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-load-pipeline@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-asset-load-pipeline",
+      "role": "实现 asset/load_pipeline 叶",
+      "sessionId": "09b1ab6a6d8048d19b089437f2020a71",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-hot-reload@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-asset-hot-reload",
+      "role": "实现 asset/hot_reload 叶",
+      "sessionId": "78f7d80dbd994a9290b5a28db3dde6cc",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-asset-load-pipeline@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-load-pipeline",
+      "role": "编写 load_pipeline 叶测试",
+      "sessionId": "bad3161a67a14070a00219a26a3bc777",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-asset-hot-reload@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-hot-reload",
+      "role": "编写 hot_reload 叶测试",
+      "sessionId": "c988f5bdefe348f0adeea563f5b78357",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-importers@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-asset-importers",
+      "role": "实现 asset/importers 叶",
+      "sessionId": "4f6015970300411a9521ff0c8b368385",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-facade@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-asset-facade",
+      "role": "实现 asset/facade 叶",
+      "sessionId": "c9308b4ddab84753a9feccdfc24977c3",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-asset-importers@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-importers",
+      "role": "编写 asset/importers 叶测试",
+      "sessionId": "6df81257b7104fec8569506dce65daf2",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-asset-facade@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-facade",
+      "role": "编写 asset/facade 叶测试",
+      "sessionId": "94d5875c64fd4f6788add3dba91fc989",
+      "status": "cancelled"
+    },
+    {
+      "memberId": "tw-asset-facade-r2@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-facade-r2",
+      "role": "重派 facade 叶测试编写（别名）",
+      "sessionId": "b7ce290240374f1abf8e154f2708f343",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-app-config-source@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-app-config-source",
+      "role": "实现 app/config_source 叶",
+      "sessionId": "80a104c8ce8048d0a8c14ecfb9470f7e",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-app-assembler@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-app-assembler",
+      "role": "实现 app/assembler 叶",
+      "sessionId": "906a27b825ab46728d8b9ad70a9d8d8e",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-app-platform-entry@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-app-platform-entry",
+      "role": "实现 app/platform_entry 叶",
+      "sessionId": "1e015fc33b964b778d3478cc2cf4c013",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-app-config-source@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-app-config-source",
+      "role": "编写 app/config_source 叶测试",
+      "sessionId": "384ce9919656488d80e2b9c5d35f5e82",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-app-assembler@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-app-assembler",
+      "role": "编写 app/assembler 叶测试",
+      "sessionId": "db6dbdae16ec47ed93193141f578c4a3",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-app-platform-entry@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-app-platform-entry",
+      "role": "编写 app/platform_entry 叶测试",
+      "sessionId": "34e5f975730e43e8853bd37f15685eaa",
       "status": "running"
     }
   ]

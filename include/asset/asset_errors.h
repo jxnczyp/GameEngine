@@ -61,5 +61,6 @@ inline constexpr core::ErrorCode kErrorAssetStateConflict     = 0x0005'000B;
 inline constexpr core::ErrorCode kErrorAssetTypeDuplicateName = 0x0005'000C;
 inline constexpr core::ErrorCode kErrorAssetTypeBudgetInvalid = 0x0005'000D;
 inline constexpr core::ErrorCode kErrorAssetTypeInvalidParam  = 0x0005'000E;
+inline constexpr core::ErrorCode kErrorAssetCancelled         = 0x0005'000F;
 
 }  // namespace engine::asset

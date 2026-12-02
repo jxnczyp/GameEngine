@@ -401,7 +401,11 @@ leaves:
     notes: AS-8 热重载（Watch 消费/重走管线/原子替换/AssetReloaded 唯一发布点）；模块级 Core
   - id: asset/importers
     module: asset
-    deps: [asset/guid, asset/persistence]
+    deps: [asset/guid, asset/persistence, asset/decoders]
+    est_lines: 320
+    design_doc: docs/asset/importers_detailed_design.md
+    exempt: false
+    notes: AS-10 assetc 导入工具支撑库（离线/运行时分离，零运行时入边）；G-1 闭包缝主会话增补 deps asset/decoders（decode_internal.hpp 直调 DecodeKtexStbImage，唯一定义点 = decoders 叶 impl_extra ktex_stb_loader.cpp + FixedStr256::Set，2026-12-02）；DEP-R08 tinygltf 限 src/asset/importers/；模块级 Core/Math
     est_lines: 320
     design_doc: docs/asset/importers_detailed_design.md
     exempt: false

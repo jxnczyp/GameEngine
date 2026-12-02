@@ -7,5 +7,14 @@
     "content": "D-E1 返修完成，测试文件未触碰：\n\n【改动面】\n1. include/asset/eviction.hpp：私有声明 `void RetryStagedOnce()` → `[[nodiscard]] core::u32 RetryStagedOnce()`（注记 D-E1 契约计数）。公开面零改动（EvictBatch/KickRetryEvictionRound 签名不变）。\n2. src/asset/eviction.cpp 两处：\n   - RetryStagedOnce：计数化——EvictBody(r, true)==kErrorOk 时 ++retried，返回本帧重试成功数（放弃/再失败不计，语义：返回值 = 本帧实际驱逐数组成部分）。\n   - EvictBatch：`const core::u32 retried = RetryStagedOnce();`；None 分支 `return retried`（D-E1 锚点 t11 红→绿路径）；非 None 分支 `return retried + RunEvictRound()`（计数合并口径；每帧上限 N 继续作用于新选批量，重试面为存量暂缓的既有义务不计入新选上限——与 t11 其余断言兼容）。\n   - KickRetryEvictionRound 的 `(void)RetryStagedOnce()` 维持（编排面无返回消费）。\n\n【口径注记知悉】登记-1（typeId 无效 && gpuResidencyBytes>0 数据不变式违例下丢出账——正常数据链不可达的防御缺口）与登记-2（阈值整数域 vs budgetUsagePct 浮点不同域）知悉，无返修动作；如后续 guardian/仲裁要求补防御，按裁定执行。\n\n【自查】read_lints 双文件零诊断。请复跑 t11（预期 D-E1 锚点转绿，其余 15 用例不回归）。",
     "timestamp": "2026-12-02T14:32:53.537Z",
     "read": true
+  },
+  {
+    "id": "msg-1796227164039-6uf56y",
+    "from": "team-lead",
+    "to": "tw-asset-eviction",
+    "type": "message",
+    "content": "【tw-asset-eviction · t03/t11 断言矛盾返修单（两处均为测试侧错误，实现无缺陷）】\n\neviction 快闸门首轮 3 失败，其中两处为你 TU 内部自相矛盾，请返修：\n\n1.【t03 :395】`EvictOne(rec)` 返回 0x0005'000A——根因：t03 的 t1 类型注册 evictor=nullptr（:351），而 :392 的记录带 GPU 句柄+驻留字节（need_hook=true），按 §5 行 3 必然 EvictFailed+暂缓。这是你「分列守恒」段的装配疏漏。修法（最小）：:392 段前经 `reg.LookupTypeDesc(t1)->evictor = &CountingEvictorHook;` 就位（R-S6 可变读面，t11 同款），或 t1 注册时直接挂钩（早段只有 LedgerSnapshot 断言，钩子计数不受影响）。\n\n2.【t11 :742】`KickRetryEvictionRound` 后期望 a==Unloaded——与你早段自己的注释矛盾：:729 你已断言「暂缓面已清，无静默复活」，而 §5 定案语义 = 下帧重试恰 1 次、再失败升级 Error 后记录保持 Evicting 不再重试（RetryStagedOnce 末尾 Clear 是实现正确承载）。修法：钩子就位后的断言块改为——a 保持 Evicting（staging 已清，无复活路径）；b（新 Ready+钩子）被 Soft 轮驱逐 → Unloaded；EvictorCalls()==1（仅 b，a 的暂缓期已终结）；LedgerSnapshot.gpuBytesTotal==500（a 账本未出账持续保留——「账本未出账（无泄漏）」语义的持续态）。文件头 D-E1 登记块如涉及同步更新。\n\n3.【t15 :1055】okCount==2 非 tw 缺陷——是 D-1 步序偏差的真缺口（已裁定撤销，impl 按 R-S7 恢复字面序后此断言应自然转绿），你无需改动 t15；待 impl 回报后我重跑闸门验收。\n\n修完回报（read_lints 零诊断 + 行数），主会话合并 impl 的字面序返修后统一重跑闸门。\n",
+    "timestamp": "2026-12-02T15:59:24.039Z",
+    "read": true
   }
 ]

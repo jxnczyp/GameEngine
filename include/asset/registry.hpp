@@ -157,6 +157,7 @@ public:
     [[nodiscard]] RecordRef ValidateHandle(AssetHandle<void> handle) const noexcept;       // [Any] 代际不符 → Null
     [[nodiscard]] RecordRef ValidateErasedHandle(ErasedLoadHandle handle) const noexcept;  // [Any] 同一代际表
     void BumpGeneration(RecordRef record) noexcept; // [Game] 两种票据旧句柄全部失效；GUID 仍可重载
+    [[nodiscard]] RecordRef RevalidateByIndex(core::u32 index) noexcept; // [Game]（R-S7 票据重铸缝，主会话裁定 2026-12-02：D-1 步序偏差撤销——驱逐恢复详设 §4.3 字面序 Bump 先行，Bump 后经本缝重铸票据做终态翻转；越界 → Null）
 
     // -- 引用计数与 RefDelta（详设 §2.4/§2.5 语义逐字）----------------------------
 
@@ -176,7 +177,7 @@ public:
     // [Game] 合计==1.0（f32 容差 1e-4）终验（§4 Init「失败=启动失败」编排位，R-S4）。
     [[nodiscard]] bool ValidateBudgetTotal() const noexcept;
     [[nodiscard]] RecordRef LookupTypeByGuid(asset::Guid guid) noexcept; // [Game] 主索引；未登记 → Null 票据；命中按记录当前代际重铸（D-R1）
-    [[nodiscard]] ResourceTypeDesc* LookupTypeDesc(ResourceTypeId type) noexcept; // [Game] Hook 指针读面（AS-3/AS-5/AS-4）；当次调用语义
+    [[nodiscard]] ResourceTypeDesc* LookupTypeDesc(ResourceTypeId type) noexcept; // [Any]（LP-S8 放宽，主会话裁定 2026-12-02：[Game]→[Any]——类型表 Init 期写入、读者启动前完成（AS-11 编排序），固定数组不迁移指针稳定；AS-3 [IO] 段经此取 Hook）Hook 指针读面（AS-3/AS-5/AS-4）；当次调用语义
     [[nodiscard]] float LookupTypeShare(ResourceTypeId type) const noexcept; // [Game] 份额读面（AS-4 账本按 share>0 过滤，T-1 联动位）；无效 → 0.0f
 
     // -- Record 字段细粒度写/读面（R-2 方案 A：细粒度 + 写侧叶归属登记）------------
@@ -205,8 +206,13 @@ private:
     struct Record {
         Record() noexcept : deps(core::MemTag::Asset, 0), gpuHandles(core::MemTag::Asset, 0) {}
 
-        std::atomic<core::u8> state{static_cast<core::u8>(LoadState::Unloaded)}; // 原子 u8（THR-R03）
-        std::atomic<core::u32> generation{1};   // 句柄票据代际（0 保留 Null 语义，MEM-R04）
+        // 【R-S8 单字打包（主会话直修 2026-12-02，t15 Phase C 并发竞争实测暴露）】
+        // state 与 generation 拆分双原子存在调用方 TOCTOU 窗口：外部持票者「读旧
+        // 代际 → 晚 CAS 状态」两步跨变量无原子序（arm64 可观测「Unloaded 且旧代际」
+        // 幻影态，Bump 先行步序亦封不住）——打包单字后票据校验与状态翻转合并为
+        // 单 CAS，窗口彻底闭合。位布局：低 8 位 state，高位 generation（0 保留
+        // Null 语义，MEM-R04；默认字 = gen1|Unloaded）。
+        std::atomic<core::u64> state_gen{(core::u64{1} << 8) | static_cast<core::u64>(LoadState::Unloaded)};
         std::atomic<bool> failure_published{false}; // 发布契约守卫（二次写入拒绝）
         std::atomic<std::int32_t> refcount{0};  // [Any] 读 / [Game] 写
         FailureInfo failure{};                  // 发布契约：Failed 前写入、此后不可变
@@ -237,6 +243,7 @@ private:
     void Mutate(RecordRef record, const char* api, Fn&& fn) {
         Record* r = Resolve(record);
         KASSERT(r != nullptr, "{} 失效票据（index={}）", api, record.index);
+        (void)api; // NDEBUG 档 KASSERT 退化为空 → 形参未用告警消除（主会话直修 2026-12-02，hot_reload 叶回报）
         if (r != nullptr) { fn(*r); }
     }
 

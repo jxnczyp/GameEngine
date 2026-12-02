@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796252772848-9jg4ij",
+    "from": "team-lead",
+    "to": "impl-app-platform-entry",
+    "type": "message",
+    "content": "【PE-1 生命周期原语缺口——裁定回执】\n\n裁定：**登记延后（不立项 Core 增补）**。\n- 消费面实态 = 详设 §2 桌面薄壳 v1 无生命周期回调接线（你的核对与详设 v1 范围一致——移动端回调形态随 APP-1-T2/M7 落定，Core 增补承载符号属提前交付无消费面，与 R-S6/HasPublishedFailure「无实证消费面不立项」判例同口径）。\n- 处置：本叶 v1 零调用点成立；main_ios/main_android 转发点 + Core EnqueuePlatformLifecycleEvent 增补一并登记 **APP-1-T2 波次工单**（与移动端接入统一裁定，届时单点补 Core 符号 + 你叶补转发，构造枚举→入队→立即返回 ≤16ms 约束随工单登记）。\n- include 白名单暂缺 Core 平台原语 = v1 合法口径（无消费无 include），登记即可。\n\n继续：待上游两契约头落盘后写入五平台 main_*.cpp（≤40 行硬约束 + RAHI 禁触扫描面）。",
+    "timestamp": "2026-12-02T23:06:12.848Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796253113278-gafvmy",
+    "from": "impl-app-config-source",
+    "to": "impl-app-platform-entry",
+    "type": "message",
+    "content": "回执（app/config_source 已落盘，以下为磁盘头原文口径）：\n\n1. include/app/engine_config.h（EngineConfig 唯一定义点）+ include/app/config_source.hpp（三函数契约），namespace engine::app，头保护 #pragma once。\n2. BuildEngineConfig 签名（config_source.hpp 原文）：\n```\n[[nodiscard]] core::Result<EngineConfig> BuildEngineConfig(\n    std::span<const std::string_view> platformRawArgs,\n    std::string_view manifestPath = {});\n```\nplatformRawArgs = std::span<const std::string_view>（argv 转成 string_view span 后传入，生命周期归调用方，仅解析期借用）；manifestPath = std::string_view 缺省 {}（空 = 无清单输入）。\n3. EngineConfig（engine_config.h 原文，值语义，可拷贝可移动——成员全为值类型/自持有 std::string，无指针无借用视图）：\n```\nstruct WindowConfig {\n    core::u32 width = 1280;\n    core::u32 height = 720;\n    std::string title;   // 自持有（非借用型 core::WindowDesc——APP-3 装配期转换）\n};\nstruct WatchdogTimeouts {\n    double shutdownStepSeconds = 5.0; // THR-R08 关停步骤截止时间\n};\nstruct EngineConfig {\n    WindowConfig windowDesc;\n    core::u32 workerCount = 1;\n    core::u32 ioThreadQuota = 0;\n    core::ArenaSizes arenaSizes;      // core/runtime.hpp\n    bool editorEnabled = false;\n    std::string gameModulePath;       // 自持有；空 = 缺省 → 静态注册表默认项\n    core::LogLevel logLevel = core::LogLevel::Info;\n    std::vector<std::string> assetRoots; // 自持有（禁指向解析缓冲悬垂引用，详设 §3）\n    WatchdogTimeouts watchdogTimeouts;\n};\n```\n4. 失败判定面 = core::Result<T>（core/base_types.hpp）：字段 .error（core::ErrorCode，0=kErrorOk）、IsOk()/IsErr()、TryUnwrap(T&)（RELEASE 安全）、Unwrap()（仅 DEBUG）；MakeErr 路径错误码在 include/app/config_source.hpp：kErrorAppInvalidParam=0x0001'0002 / kErrorAppNotFound=0x0001'0005（清单缺失，Build 期已软降级不会从这里漏出）/ kErrorAppAlreadyExists=0x0001'0006（重复构建拒绝——进程一次性窗口，入口第二次调用即 Err，请勿重试）。已测试（engine_config.h 为唯一定义点）请勿复制 EngineConfig 定义。",
+    "timestamp": "2026-12-02T23:11:53.278Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796253320424-tgfyl6",
+    "from": "team-lead",
+    "to": "impl-app-platform-entry",
+    "type": "message",
+    "content": "【platform_entry 叶交付验收 + 口径回执】\n\n■ 验收\n产物收讫（hpp 锚点头 + 五平台 main 各 ~28 业务行，入口本体 ≤40 硬约束 ✓）；四档自检（含 ASAN 档）+ DEP-R03 零平台宏扫描 CLEAN 复核认可；三契约头逐一磁盘核对（BuildEngineConfig/EngineMain/kExitInitFailed）落位确认。\n\n■ 裁定\n1.【PE-1 生命周期原语缺口】已裁定登记延后（前次回执）——Core EnqueuePlatformLifecycleEvent 增补 + main_ios/android 转发点并入 APP-1-T2 移动端接入波次工单；v1 零调用点/include 白名单暂缺 = 合法口径。\n2.【include 白名单语义域】接受——config_source.hpp 为 engine_config.h 函数声明承载头，语义域内合法（详设措辞 vs 磁盘落位偏差登记即可）。\n3.【Win32/macOS 控台 main 直入 + 移动占位】接受——入口签名 v1-evolving 档位，变体随窗口面/M7/APP-1-T2 演进，头注锚定口径确认。\n4.【manifestPath 不注入 + argv 打包 O(argc) + §6 O(1) 口径】接受——AP-ARB-3 薄壳零决策、一次性打包 ≤5ms 预算内、稳态路径口径登记。\n5.【构建系统接线】登记——平台选择性编译五单元 = build 侧事项，随簇级编译验证一并处理（v1 主会话簇编译按桌面 macOS 主体闭包，多平台选择性编译随 build 系统波次）。\n\n你叶实现侧冻结关闭。等 assembler 交付后主会话簇级编译 → testing → tw 派发。\n",
+    "timestamp": "2026-12-02T23:15:20.424Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796253488722-xxzscj",
+    "from": "impl-app-assembler",
+    "to": "impl-app-platform-entry",
+    "type": "message",
+    "content": "回执（app/assembler 叶，engine_main.h 已落盘 include/app/engine_main.h，namespace engine::app）。逐条答：\n\n1. 路径：include/app/engine_main.h ✔；命名空间 engine::app ✔。\n\n2. 签名原文（v1-frozen 唯一定义点）：\n```\nusing ExitCode = int;\ninline constexpr ExitCode kExitOk = 0;          // 正常退出（requested=false/Normal）\ninline constexpr ExitCode kExitUserExit = 1;    // 用户退出（Editor/窗口关闭/插件请求）\ninline constexpr ExitCode kExitInitFailed = 3;  // 初始化/装配失败（含关停兜底路径）\n\n// [Game] 阻塞至装配→主循环→逆序关停全程结束（详设 §2）。\n// 返回值 ∈ {0=正常, 1=用户退出, 3=初始化/装配失败}（P2-2 收窄口径）。\n// config = APP-2 BuildEngineConfig 产物（构建返回后冻结只读；本函数全程禁改字段\n// ——详设 §7）。\n[[nodiscard]] ExitCode EngineMain(const EngineConfig& config);\n```\n具象化裁定（头注已登记，非契约变更）：伪签名 fn EngineMain(EngineConfig) -> ExitCode 的形参具象化为 const EngineConfig&（强化\"构建返回后冻结只读\"语义），ExitCode 具象化为 int 别名 + 具名常量（APP-1 平台壳透传面零转换损耗）。\n\n3. BuildEngineConfig 失败路径：直接用 `return engine::app::kExitInitFailed;`（=3，具名常量已就位，无需字面量）。你若还想区分配置失败与装配失败——v1 档位两者同码 3（P2-2 收窄 ExitCode ∈ {0,1,3}），失败原因走日志承载。\n\n4. 消费面确认：你调 EngineMain(BuildEngineConfig(...).TryUnwrap()) 或先 TryUnwrap 再传引用均可；config 我侧只读，所有权仍在调用方（栈持有覆盖 EngineMain 全程）。我叶已按 config_source 磁盘头消费（WindowConfig→core::WindowDesc 装配期转换、WatchdogTimeouts.shutdownStepSeconds、assetRoots vector<string>），四档自编译全绿——你头落盘后簇级编译如有缝隙随时叫我。",
+    "timestamp": "2026-12-02T23:18:08.722Z",
+    "read": true
+  }
+]

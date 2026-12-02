@@ -1,1 +1,29 @@
-[]
+[
+  {
+    "id": "msg-1796227184746-nvjmwe",
+    "from": "team-lead",
+    "to": "tw-asset-gpu-assembly",
+    "type": "message",
+    "content": "【tw-asset-gpu-assembly · D-GA-2 裁定通知（影响 t08b/trap03/SKIP-4 对齐）】\n\n主会话已裁定 D-GA-2：**采纳详设 §4 失败行逐字原文「再失败保持 Failed{UploadFailed}」**——二次失败不重发布（registry PublishFailure 不可变契约不动，asset-B 零改动）。实现侧将按此返修（OnUploadFailed 以重试去重位判别：首败全链 / 再败仅 Transition(Loading→Failed)+Error 日志，跳过 PublishFailure/Kick/重试武装——Failed 翻转合法性 = failure_published 已置位满足 registry :153 配对守卫）。\n\n你的测试对齐项（等 impl 回报后一并验收，先行自查）：\n1. t08b（RELEASE-only）与 trap03 若按「同一 Record 再失败 → PublishFailure 二次写入 KASSERT」承载，需改为「再失败 → 不调用 PublishFailure、状态 Failed 恒持、原因链保持首发布 UploadFailed」口径（trap03 若原为「二次 PublishFailure 触发 registry KASSERT」语义则该用例作废或改锚「再败路径零 PublishFailure 调用」的行为面——以非 trap 用例黑盒承接即可）。\n2. t08 主档「逐 Record 独立去重恰 1 次」断言与新裁定兼容性自查（首次失败链不变，应兼容）。\n3. SKIP-4（Shutdown 清重试位观测面）维持随 D-GA-2 后补测。\n4. t14 为 D-GA-1 契约忠实断言维持；D-GA-1 返修（翻转先行）落地后 t14 预期转绿。\n\n主会话将在 impl 回报后跑 gpu_assembly 闸门（gate.py 已加逐叶源排除：src/rahi/**，与你的文件头口径一致）。\n",
+    "timestamp": "2026-12-02T15:59:44.746Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796233712390-auwzig",
+    "from": "team-lead",
+    "to": "tw-asset-gpu-assembly",
+    "type": "message",
+    "content": "【tw-asset-gpu-assembly · 快闸门第二轮 5 失败返修单（全部测试侧，impl 侧已由主会话直修两处：D-G6 entries_ 槽位构造缺失 / D-GA-7 提交面资产域失败码——t08/t08b/t10 已转绿）】\n\n快闸门现状 23 用例 18 过 5 红，五处均为你 TU 的测试结构缺陷，请返修：\n\n1.【t05 :862 eventName>=1 得 0】扫描口径 bug：`kAssetLoadedEventName = \"asset.asset_loaded\"` 字面量在 include/asset/gpu_assembly.hpp:81，而 src/asset/gpu_assembly.cpp:59 经常量名引用——你的扫描若只喂 .cpp 则恒 0。修法：扫描文件集并入 .hpp（isLeaf 判定与计数对 hpp 一体适用），或对 cpp 额外计数 \"kAssetLoadedEventName\" 引用 ≥1。\n\n2.【t12 :617 RegType 的 RegisterTypeStorage 失败】根因 = Registry 跨用例共存（EB-DEF-2 单 fixture 口径）下逐用例注册非零 share 类型，累计 share 和越顶 → 合计校验拒绝（registry §4 Init「合计=1.0」单笔越顶同径）。修法（择一，建议 A）：A = 全 TU 非零 share 统一用微小值（如 0.001f）保证任意叠加不越顶（需复核全 TU 的 share 断言是否依赖具体值——t12 的「非零份额」语义只需 >0）；B = CaseGuard 尾部对本用例注册的非零 share 类型做注销/对冲面（若 registry 无注销面则不可行，勿自造 API）。\n\n3.【t13 :1253 readyPublished==0】竞争结构缺陷：你在奇数 iter 仍无条件 `Transition(rec, Loading→Evicting)`（if 只护了第二段 Ready→Evicting）——主线程在 launch 后立即 CAS，cb 线程尚在启动，Loading→Evicting 以 ~100% 胜率吃掉全部奇数轮 → 回调翻转永不成功。修法：奇数 iter 完全不碰 record（纯回调翻转路径），偶数 iter 保持现有双段竞争（那正是 evictDropped 覆盖源）；若你还需要「回调胜出后驱逐接管」覆盖，可在偶数 iter 的第二段前插入有界等待（如轮询 ReadLoadState==Ready 至多 N ms）替代无条件竞争。\n\n4.【t15 :1373 handles[0]==handleBases[i] 展开值差 14】根因 = 你的 fake poll 桩按 LIFO 消费 pollQueue（后 7 条先提交），而 handleBases 按入队序捕获 → 逆序提交使 record i 的钩子分配基址 = base_0 + 2*(7-i)。修法：handleBases 改为提交后回读对账（提交完成统一收集每个 record 实际 handles 基址建 map，事件阶段按 rec.index 反查），或把 poll 桩改为 FIFO 弹出（若改桩，请确认无其他用例依赖 LIFO 消费序）。\n\n5. 附带观察（不阻塞，自行判断）：t13 大轮次循环中出现「AssetLoaded 载荷环溢出」Error 日志——帧界计数复位在 ProcessAssemblyBudget 入口，你的循环若单帧多轮发布需复核是否为预期覆盖告警路径（t19 已有承载）或测试自身把多帧并成一帧。\n\n修完回报（read_lints 零诊断 + 行数 + 用例数），主会话重跑快/全闸门。t08b/trap03 对齐与 t14 已验收通过，不再动。\n",
+    "timestamp": "2026-12-02T17:48:32.390Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796234763763-xxrvbd",
+    "from": "team-lead",
+    "to": "tw-asset-gpu-assembly",
+    "type": "message",
+    "content": "【tw-asset-gpu-assembly · 快闸门第三轮收官通报（asset-C 三叶全绿）】\n\n1. 你四处返修验收通过：快闸门 23/23（19155 断言）→ 全闸门三态全绿 + trap 2/2 守卫 OK。asset/migrator + asset/eviction + asset/gpu_assembly 三叶全部全闸门 GREEN，asset-C 簇级收口完成（27/27 编译 + rahi 边闭合复验）。\n2.【主会话直修一处，知悉】t08 :1028 `chunks.size()==3` → `==1`：D-GA-7 直修解锁后首达此行，暴露潜伏算术矛盾——stub 仅成功入队才捕获（FixedErr/QueueFull 先于 push_back 返回），①②零捕获 + ③ 1 块 = 1，与同行注释语义一致、与断言值矛盾。行内已注记。\n3.【open_flag 关闭】t15 根因矛盾结案：你观察正确——poll 桩 FIFO、impl 批消费 FIFO、t06 次序断言绿三者一致；我第一轮\"逆序提交\"的推断系误归因（真根因是 D-G6 entries_ 空 Size + D-GA-7 前的返回码错位，两者直修后链路无任何逆序）。t15 现为提交序无关口径，契约忠实（仅要求句柄忠实拷贝），维持现状为终态。\n4. 附带观察⑤采纳：t19 归因噪声结论成立，闸门日志中 t13 区段的载荷环溢出 Error 为 decl 序混流，非缺陷。\n5. 本叶测试侧关闭。下一波次 asset-D 派发将另行通知，待命。\n",
+    "timestamp": "2026-12-02T18:06:03.763Z",
+    "read": true
+  }
+]

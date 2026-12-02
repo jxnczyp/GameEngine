@@ -33,6 +33,28 @@
 //        static、经 userData（稳定槽位指针）反查 owner 实例后转发实例编排入口
 //        （OnUploadComplete/OnUploadFailed）；InFlightEntry.owner 反查位由提交期
 //        写入；零全局态、零新增对外面。
+//   D-GA-1（返修裁定）：OnUploadComplete 契约序 = 登记销毁 → Ready 翻转（CAS 先行）
+//        → Push 转投；CAS 失败（驱逐/失效票据竞争）不 Push，Warn 不静默（D-G4 承接，
+//        AS-11 对账）；翻转成功但 Push 失败（容量极端）仍 D-G4 Warn 口径。
+//   D-GA-2（裁定）：重试链双径——首败（去重位未置）保持全链；再败（位已置）跳过
+//        PublishFailure（registry「此后不可变」冻结契约，asset-B tested 不动），仅
+//        Transition(Loading→Failed)（failure_published 已置位，配对守卫满足）+
+//        Error 不静默；不再 Kick、不再武装重试（重试恰 1 次；详设 §4 行 91「再失败
+//        保持 Failed{UploadFailed}」逐字 + registry 不可变契约双锚）。
+//   D-G6（主会话直修，2026-12-02）：Init 期槽位池须固化 Size 实体数组——Reserve 不增
+//        Size，仅 Reserve 时 AcquireInFlight 经 free_slots_ 弹槽索引空 Size 容器
+//        越界（t02 首执行暴露，lldb 实锤）；直修为 Init 循环 Push(InFlightEntry{})
+//        默认初始化（in_use=false/owner=nullptr），注记「槽位池=固化 Size 实体数组」；
+//        pending_/free_slots_ 经 Push 增长无此问题（教训：Reserve≠Size，槽位池模式
+//        固化池必须实体化——eviction 时间轮同构口径）。
+//   D-GA-7（主会话直修裁定，2026-12-02）：AssemblyCommitOne 排队失败路径统一资产域
+//        失败码——PublishFailure{UploadFailed} 是失败事实唯一资产域承载，commit 返回
+//        kErrorAssetUploadFailed（RAHI 原始域码仅诊断：OnUploadFailed 参数 + Log，
+//        不静默）。
+//   R-S8 对齐（主会话直修通报，2026-12-02）：Record state+generation 合并单字
+//        atomic<u64>（低 8 位 state/高位 gen），Transition/BumpGeneration 单字 CAS
+//        ——本叶翻转/CAS 失败丢弃语义（D-GA-1）与失效票据防护（OnUploadFailed
+//        Unloaded 读）在单字口径下不变；本叶无「state/generation 双原子」表述残留。
 // 线程（THR-R01）：ProcessAssemblyBudget/AssemblyCommitOne/钩子调用/直通判定/
 //           在途登记写面 [Game]；OnUploadComplete/OnUploadFailed [RAHI 回调线程]
 //           （翻转经 AS-2 原子 CAS；AssetLoaded 发布转投 [Game] 队列——详设 §9
@@ -159,12 +181,14 @@ public:
     // 视同上传失败（§5 上传失败行同径）。
     [[nodiscard]] core::ErrorCode EnqueueAndArmUpload(RecordRef record, const rahi::UploadDesc& upload);
 
-    // [RAHI 回调线程] 上传完成编排（详设 §2/§4）：在途登记销毁 → Ready 翻转（经
-    // AS-2 原子 CAS，GA-5 方案 A）→ 句柄/发布转投 [Game] 队列（本帧排水执行）。
+    // [RAHI 回调线程] 上传完成编排（D-GA-1 契约序）：在途登记销毁 → Ready 翻转（经
+    // AS-2 原子 CAS，GA-5 方案 A；翻转先行，CAS 失败不转投——D-G4 承接）→ 句柄/
+    // 发布转投 [Game] 队列（本帧排水执行）。
     void OnUploadComplete(RecordRef record);
 
-    // [RAHI 回调线程] 上传失败编排（详设 §5 失败行）：PublishFailure{UploadFailed}
-    // → Failed 翻转 → AS-4 驱逐一轮 → 重试去重位判定 + AS-3 再提交 1 次。
+    // [RAHI 回调线程] 上传失败编排（D-GA-2 双径）：首败 = PublishFailure{UploadFailed}
+    // → Failed 翻转 → AS-4 驱逐一轮（投递）→ 武装去重位 + AS-3 再提交恰 1 次；再败 =
+    // 跳过 PublishFailure（registry 不可变冻结契约）仅翻转 + Error 不静默。
     void OnUploadFailed(RecordRef record, core::ErrorCode rahi_error);
 
     // [Game] CPU-only 直通判定（T-1 表达位，§5 结论①）：双条件数据驱动（空
@@ -206,7 +230,6 @@ private:
     [[nodiscard]] InFlightEntry* FindInFlight(RecordRef record) noexcept; // 前置：持锁
     [[nodiscard]] InFlightEntry* AcquireInFlight() noexcept;           // 前置：持锁；耗尽 → nullptr
     void ReleaseInFlight(InFlightEntry* entry) noexcept;               // 前置：持锁
-    void RemovePendingFor(RecordRef record) noexcept;                  // 前置：持锁（CAS 丢弃语义）
     static void UploadTrampoline(rahi::UploadTicket ticket, core::ErrorCode result, void* user_data) noexcept;
     static core::u64 RetryKey(RecordRef record) noexcept;              // 重试去重位键（index+generation 复合）
 

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796236455669-tkt5l5",
+    "from": "team-lead",
+    "to": "tw-asset-hot-reload",
+    "type": "message",
+    "content": "【H-S2 注入口径变更传递（tw-asset-hot-reload 专属注入，覆盖派发单内联源码的时效差）】\n\n实现侧在派发单生成后完成了一处 H-S2 对齐改造（已簇级复验 42/42 + 自有符号零缺位）：HotReloadConfig **新增 `LoadPipeline* pipeline` 缝**（ResubmitForReload 为 LoadPipeline 类成员函数，按实例注入；未注入 → ResubmitBridge 具名 InvalidParam 失败不静默）。AS-11 装配口径：HotReloadConfig 需同时注入 registry + pipeline 两指针。\n\n你的 fixture 装配 HotReloadConfig 时请按现行头文件（include/asset/hot_reload.hpp 为唯一真值，磁盘为准）构造；派发单内联的实现源码若与磁盘头有出入（如 HotReloadConfig 字段面），一律以磁盘文件为准——此为标准漂移条款，非再读纪律豁免。其余注入义务（MPSC 同线程绑定 / KESTREL_HOT_RELOAD_DISABLED 档 / AbortReload 双发布隔离必测）不变。\n",
+    "timestamp": "2026-12-02T18:34:15.669Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796237371142-ns8w17",
+    "from": "team-lead",
+    "to": "tw-asset-hot-reload",
+    "type": "message",
+    "content": "状态探测：请回报当前进度（一行即可）——若已在编码请继续，回报后无需中断工作；若会话已中断/无法继续，请立即回报以便主会话重新派发。\n",
+    "timestamp": "2026-12-02T18:49:31.142Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796241709303-8kja9k",
+    "from": "team-lead",
+    "to": "tw-asset-hot-reload",
+    "type": "message",
+    "content": "【t07 断言翻转派单（SKIP-4 预约义务，按你侧注释自拟方向）+ LP-S13 关联提示】\n\n■ H-1 已按修法 a 返修落地（Sweep 终态三径：Unloaded/Failed/票据失效）——t07 :1006-1017 段按你预留注记翻转：\n- :1010 `ResubmitBridge(guidBad)` 现返回 Ok（不再 StateConflict）——断言翻转为重走成功面（建议 `IsOk()` + 注记 H-1 修法 a）。\n- 后续 OnEvent → Pump：不再永久排队——`rep2` 断言翻转为 `triggered == 1`（重建重载链）、`deferred == 0`。\n- ⚠ 你注释预警的「queued 项再触发管线二次失败发布 abort」已定性为 **LP-S13（load_pipeline 侧 PublishAndFlip 二次 PublishFailure）**，返修单已下 impl——但注意：ResubmitBridge 调用本身即触发重走再败，在 LP-S13 落地前 t07 全量跑会 abort（此即当前闸门 5/5 SIGABRT 根因）。你侧翻转完成后先勿跑全量闸门（纪律本就主会话代行），回报即可。\n- 翻转后 t07 语义 = 「H-1 修法 a：终态清除后可重建」+「LP-S13：再败不双发、首发失败信息保留」——可在翻转段加一条 `ReadFailure(rec).code == kErrorAssetVersionMismatch` 保持断言（首发信息不可变锚定）。\n\n完成后回报产物变更点，主会话等 LP-S13 落地后统一直修复验双叶闸门 + asset-D 簇收官。\n",
+    "timestamp": "2026-12-02T20:01:49.303Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796242046691-kgsisd",
+    "from": "team-lead",
+    "to": "tw-asset-hot-reload",
+    "type": "message",
+    "content": "【t07 翻转验收通过——asset-D 簇 tested 收官】\n\nLP-S13 落地 + 你侧翻转段统一直修复验：hot_reload 19/19（4780 断言）三态全绿，t07 全段（H-1 重走重建 + LP-S13 再败不双发 + 首发失败信息锚定）通过；load_pipeline 26/26 零回归。你侧的时序确定性加固（Failed 归位锚 + sweep2 清残留）质量高，已实证避开桥接竞态误报。\n\nasset-D 簇状态已置 tested——触发条件②（簇收官审计）待主会话启动 integration-checker 簇审计波次时知会。当前你叶待命。\n",
+    "timestamp": "2026-12-02T20:07:26.691Z",
+    "read": true
+  }
+]

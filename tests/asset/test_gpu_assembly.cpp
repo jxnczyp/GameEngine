@@ -29,9 +29,12 @@
 // 3. 压力分档（v1.10 强制）：并发/性能用例加 [stress] 标签，迭代规模经文件内
 //    常量 STRESS_SCALE（调试档 = 千级并发迭代基准 ×1；全量档 -DSTRESS_FULL
 //    ×16 含 1GB 资产集）；快闸门跑调试档，终局全闸门 -DSTRESS_FULL 跑全量。
-// 4. RELEASE-only 用例：t08b（#if defined(NDEBUG)）——同一 Record 二次失败路径在
-//    DEBUG 触发 registry PublishFailure 二次写入 KASSERT（见缺陷登记 D-GA-2），
-//    仅 RELEASE 档编译运行；DEBUG/NOEX 档经 trap03 以 abort 佐证同一契约缝。
+// 4. t08b 全档用例（D-GA-2 已裁定收口，2026-12-02）：再失败保持 Failed{UploadFailed}
+//    ——零 PublishFailure / 零 Kick / 零重试武装（impl 以重试去重位判别：首败全链 /
+//    再败仅 Transition(Loading→Failed)+Error 日志；registry PublishFailure 不可变
+//    契约不动，asset-B 零改动）。DEBUG 档以「零二次写入不 abort + 原因链保持首发布」
+//    黑盒承载，Kick/重试武装经 G-S2/G-S3 替身计数锚定；D-GA-2 返修落地前，旧实现
+//    （二次 PublishFailure）在本用例 DEBUG 档预期红（abort）。
 //
 // ============================ 编译命令（主会话执行） =========================
 // 派发契约命令（逐字）：
@@ -77,7 +80,7 @@
 // 边界②上传单块 16MB 对齐边界 → t07（=16MB 单块 / +1 字节双块 16MB+1；每块
 //   ≤ rahi::kUploadMaxChunkBytes 且分块字节和 == 载荷）
 // 边界③重试去重位边界（恰好 1 次）→ t08（逐 Record 独立去重 + 重试链成功终态）
-//   + t08b（RELEASE：同一 Record 再失败不再重试，保持 Failed）+ trap03（DEBUG abort）
+//   + t08b（同一 Record 再失败保持 Failed：零重发布/零 Kick/零重试武装，D-GA-2 裁定口径）
 // 边界④上传完成晚于关停（CAS 丢弃）→ t09（trampoline in_use=false 静默 +
 //   OnUploadComplete 直调静默）+ t20（Shutdown 待发布队列丢弃）
 // 异常①RAHI OOM 注入 → Failed{UploadFailed}+一轮驱逐+重试 1 次 → t10
@@ -121,18 +124,19 @@
 //   （完备性违约；下游凭事件取 ViewGpuHandles，漏发=资源卡死）。
 //   建议返修：翻转先行（CAS 成功后再 Push；CAS 失败路径不 Push）——与详设 §2
 //   顺序逐字一致，且排水非 Ready 分支回归「CAS 丢弃后到达」本义。
-// 【缺陷候选 D-GA-2（高，跨 AS-2/AS-5 契约缝，trap03 DEBUG abort 佐证）】重试链
-//   二次失败路径与 registry 发布契约冲突：
-//   详设 §4/§5 失败行：失败 → PublishFailure{UploadFailed}+Failed → AS-3 再提交
-//   1 次；再失败 → 保持 Failed（重试去重位）。再提交通道重入 AssemblyCommitOne
-//   （Failed→Loading 重入，gpu_assembly.cpp:439-444）→ 再失败 → OnUploadFailed →
-//   registry_->PublishFailure 二次写入——registry.cpp:171-173 发布契约「此后不可变，
-//   二次写入 DEBUG KASSERT」→ DEBUG 档 abort；RELEASE 静默拒绝（原因链停留首次，
-//   契约「失败原因链不静默」在重试轮失效）。
-//   需主会话裁定收口：①registry Failed→Loading 重入复位 failure_published（推荐，
-//   重试轮原因链可更新），或 ②失败行改承载（二次失败跳过 PublishFailure）。
-//   t08 主档以「逐 Record 独立去重」承载恰好 1 次断言（DEBUG 安全）；t08b
-//   （RELEASE-only）+ trap03 承载同一 Record 再失败面。
+// 【缺陷 D-GA-2（已裁定收口，2026-12-02）】重试链二次失败路径与 registry 发布契约：
+//   发现：再提交通道重入 AssemblyCommitOne（Failed→Loading 重入）→ 再失败 →
+//   OnUploadFailed → registry_->PublishFailure 二次写入——registry.cpp:171-173 发布
+//   契约「此后不可变，二次写入 DEBUG KASSERT」→ DEBUG 档 abort；RELEASE 静默拒绝。
+//   裁定：采纳详设 §4 失败行逐字「再失败保持 Failed{UploadFailed}」——再败不重发布
+//   （registry 不可变契约不动，asset-B 零改动）；impl 返修方向 = OnUploadFailed 以
+//   重试去重位判别：首败全链（PublishFailure+Failed+Kick+重试武装）/ 再败仅
+//   Transition(Loading→Failed)+Error 日志（Failed 翻转合法性 = failure_published 已
+//   置位，满足 registry :153 配对守卫）。
+//   测试承载（本文件已按裁定对齐）：t08 主档「逐 Record 独立去重恰 1 次」（首败链
+//   不变，兼容）；t08b 全档承载再败面（零 PublishFailure/零 Kick/零重试武装 + 状态
+//   Failed 恒持 + 原因链保持首发布）；原 trap03（二次 PublishFailure 触发 KASSERT
+//   佐证）随裁定作废删除，行为面由全档 t08b 黑盒承接。
 // 登记-1（口径注记，非缺陷）：PublishHookFailure 对「在途登记表耗尽」复用
 //   kErrorAssetDecodeFailed（D-G2 终态锚定同径，§5 钩子失败行承载）——语义映射
 //   口径照写，编号增补权归 AS-11/asset_errors.h 通道。
@@ -156,7 +160,7 @@
 //     device 指针不可逐例置空；该路径与「排队失败视同上传失败」（§5）同径，由
 //     t10/t08 替身拒绝入队等价承接。
 //   SKIP-4 Shutdown 清重试去重位（§3 随终态清除）的行为面：观测需同一 Record
-//     二次失败（D-GA-2 DEBUG abort 阻塞）——随 D-GA-2 返修后补测。
+//     Shutdown 后再失败且重试重新武装——随 D-GA-2 返修落地后补测（t08b 已全档化）。
 // =============================================================================
 
 #include <catch_amalgamated.hpp>
@@ -187,6 +191,7 @@ namespace rahi = engine::rahi;
 using core::u32;
 using core::u64;
 using core::u8;
+using core::u16; // 主会话直修（gate）：ReceivedEvent.typeTag 字段类型缺别名
 
 // =============================================================================
 // 冻结面编译期镜像（比对基准 = 派发裁定 + asset_errors.h 唯一真值头 + 实现 hpp）
@@ -552,7 +557,7 @@ struct CaseGuard {
         arena.Shutdown();
     }
 
-    asset::GpuAssemblyFrameCtx FrameCtx() const {
+    asset::GpuAssemblyFrameCtx FrameCtx() { // 主会话直修（gate）：去 const——ctx.frame 为非 const 指针
         asset::GpuAssemblyFrameCtx ctx{};
         ctx.frame = &arena;
         return ctx;
@@ -591,8 +596,9 @@ asset::RecordRef MakeRecord() { // 管线口径：Unloaded→Loading 后供入�
     return rec;
 }
 
-// 类型注册（fixture Registry 跨用例共存 → 名称全局唯一；份额预算：非 0 份额仅
-// t12 的 0.5+0.5=1.0 两笔，其余类型一律 0.0 份额——T-1 表达位/直通判定数据源）
+// 类型注册（fixture Registry 跨用例共存 → 名称全局唯一；份额预算：全 TU 非零 share
+// 统一取微小值 0.001f（合计 0.003，任意叠加不越顶——registry §4 合计校验同径），
+// 其余类型一律 0.0 份额——T-1 表达位/直通判定数据源；「非零份额」语义仅需 >0）
 asset::ResourceTypeId RegType(HookKind kind, float share, std::string_view tag) {
     asset::ResourceTypeDesc d{};
     static std::atomic<u32> typeSeq{0};
@@ -844,17 +850,26 @@ TEST_CASE("asset_ga.t05 合规扫描：AssetLoaded 唯一发布点全模块扫�
     REQUIRE(files.size() >= 10); // asset 模块 TU 面（防扫描面意外收窄）
 
     // AssetLoaded 唯一发布点（全模块扫描）：发布符号/事件名字面量仅 gpu_assembly 两文件命中
+    // 口径（hpp/cpp 分治）：字面量 "asset.asset_loaded" 唯一定义点 = hpp（cpp 经常量名
+    // kAssetLoadedEventName 引用）；core::Publish( 唯一调用点 = cpp。
     for (const fs::path& p : files) {
         const std::string text = ReadTextFile(p);
         REQUIRE_FALSE(text.empty());
-        const bool isLeaf = p.filename().string().find("gpu_assembly") != std::string::npos;
+        const bool isLeafHpp = p.filename() == "gpu_assembly.hpp";
+        const bool isLeafCpp = p.filename() == "gpu_assembly.cpp";
         const u32 publishSym = CountOccurrences(text, "PublishAssetLoaded");
         const u32 publishCall = CountOccurrences(text, "core::Publish(");
         const u32 eventName = CountOccurrences(text, "asset.asset_loaded");
-        if (isLeaf) {
+        if (isLeafHpp || isLeafCpp) {
             REQUIRE(publishSym >= 1); // 声明（hpp）+ 定义（cpp）
-            REQUIRE(publishCall == 1); // 唯一 core::Publish 调用点（§8 合规断言）
-            REQUIRE(eventName >= 1);
+            if (isLeafCpp) {
+                REQUIRE(publishCall == 1);  // 唯一 core::Publish 调用点（§8 合规断言）
+                REQUIRE(eventName == 0);    // cpp 无字面量（经常量名引用）
+                REQUIRE(CountOccurrences(text, "kAssetLoadedEventName") >= 1); // 常量名引用 ≥1
+            } else {
+                REQUIRE(publishCall == 0);
+                REQUIRE(eventName >= 1); // 字面量唯一定义点（hpp）
+            }
         } else {
             REQUIRE(publishSym == 0);
             REQUIRE(publishCall == 0);
@@ -1010,7 +1025,7 @@ TEST_CASE("asset_ga.t08 重试去重位恰 1 次与 AS-4 驱逐联动", "[asset]
     gRahi.mode = RahiStub::Mode::Ok;
     asset::GpuAssemblyMessage ma2 = MakeMessage(recA, gpuType, 128, 3);
     REQUIRE(Fx().ga.AssemblyCommitOne(ma2) == core::kErrorOk);
-    REQUIRE(gRahi.chunks.size() == 3); // ①② 拒绝入队零捕获 + ③ 1 块
+    REQUIRE(gRahi.chunks.size() == 1); // ①② 拒绝入队零捕获（stub 仅成功入队才捕获，FixedErr 先于 push_back 返回）+ ③ 1 块【主会话直修 2026-12-02：断言算术错（==3 与同行注释/stub 语义矛盾，D-GA-7 解锁后首达此行暴露）】
     FireAllChunks(core::kErrorOk);
     (void)Fx().ga.ProcessAssemblyBudget(guard.FrameCtx());
     REQUIRE(Fx().registry.ReadLoadState(recA) == asset::LoadState::Ready);
@@ -1019,34 +1034,51 @@ TEST_CASE("asset_ga.t08 重试去重位恰 1 次与 AS-4 驱逐联动", "[asset]
     REQUIRE(Fx().kickCount.load() == 2);
 }
 
-#if defined(NDEBUG)
-// ---- t08b（RELEASE-only）同一 Record 再失败：重试去重位不再触发，保持 Failed ------
-// DEBUG 档该路径触发 registry PublishFailure 二次写入 KASSERT（缺陷登记 D-GA-2，
-// trap03 佐证）——仅 NDEBUG 档编译运行。
-TEST_CASE("asset_ga.t08b RELEASE 同一 Record 再失败保持 Failed（重试去重位不再触发）",
-          "[asset][gpu_assembly][stress]") {
+// ---- t08b 同一 Record 再失败：不重发布，仅保持 Failed（D-GA-2 裁定口径，全档）----
+// 裁定（2026-12-02）：详设 §4 失败行逐字「再失败保持 Failed{UploadFailed}」——再败
+// 路径零 PublishFailure / 零 Kick / 零重试武装（impl 以重试去重位判别）。黑盒承载：
+// DEBUG 档 registry PublishFailure 不可变契约不被二次触发（不 abort 即证明零二次写入）
+// + 原因链保持首发布；Kick/重试武装经 G-S2/G-S3 替身计数间接锚定。
+// 注：D-GA-2 返修落地前，旧实现（二次 PublishFailure）在本用例 DEBUG 档预期红（abort）。
+TEST_CASE("asset_ga.t08b 同一 Record 再失败保持 Failed（零重发布零 Kick 零重试武装）",
+          "[asset][gpu_assembly]") {
     CaseGuard guard;
     (void)guard;
     const asset::ResourceTypeId gpuType = RegType(HookKind::Handles2, 0.0f, "t08bgpu");
     gRahi.mode = RahiStub::Mode::FixedErr;
     gRahi.fixedErr = rahi::kErrorRhiOutOfDeviceMemory;
 
+    // 首次失败链（不变）：PublishFailure{UploadFailed} → Failed → Kick 恰 1 → 重试武装恰 1
     asset::RecordRef rec = MakeRecord();
     asset::GpuAssemblyMessage m = MakeMessage(rec, gpuType, 128, 1);
     REQUIRE(Fx().ga.AssemblyCommitOne(m) == asset::kErrorAssetUploadFailed);
     REQUIRE(Fx().retryCount.load() == 1);
+    REQUIRE(Fx().kickCount.load() == 1);
     const asset::FailureInfo first = Fx().registry.ReadFailure(rec);
+    REQUIRE(first.code == asset::kErrorAssetUploadFailed);
+    REQUIRE(first.message.View().find("UploadFailed") != std::string_view::npos);
 
-    // 再失败（RAHI 回调线程重入 OnUploadFailed）：去重位已置位 → 不再重试
-    Fx().ga.OnUploadFailed(rec, rahi::kErrorRhiOutOfDeviceMemory);
-    REQUIRE(Fx().retryCount.load() == 1); // 恰 1 次（防循环，§5）
-    REQUIRE(Fx().kickCount.load() == 2);  // 驱逐一轮每次失败均触发（投递语义）
-    REQUIRE(Fx().registry.ReadLoadState(rec) == asset::LoadState::Failed); // 保持 Failed
+    // AS-3 再提交通道重入（Failed→Loading）→ 再失败 ×2：保持 Failed{UploadFailed}，
+    // 零重发布 / 零 Kick / 零重试武装（重试去重位判别，防循环 §5）
+    asset::GpuAssemblyMessage m2 = MakeMessage(rec, gpuType, 128, 2);
+    REQUIRE(Fx().ga.AssemblyCommitOne(m2) == asset::kErrorAssetUploadFailed);
+    asset::GpuAssemblyMessage m3 = MakeMessage(rec, gpuType, 128, 3);
+    REQUIRE(Fx().ga.AssemblyCommitOne(m3) == asset::kErrorAssetUploadFailed);
+
+    REQUIRE(Fx().retryCount.load() == 1); // 再败不再武装（恰 1 次，防循环）
+    REQUIRE(Fx().kickCount.load() == 1);  // 再败不再 Kick（驱逐轮仅首败触发）
+    REQUIRE(Fx().registry.ReadLoadState(rec) == asset::LoadState::Failed); // 恒持
     const asset::FailureInfo again = Fx().registry.ReadFailure(rec);
     REQUIRE(again.code == first.code);
-    CHECK(again.message.View() == first.message.View()); // RELEASE 发布契约：此后不可变
+    CHECK(again.message.View() == first.message.View()); // 原因链保持首发布（DEBUG 档零二次写入=未 abort）
+
+    // 直调 OnUploadFailed 再败（RAHI 回调线程路径）同口径：零重发布/零 Kick/状态恒持
+    Fx().ga.OnUploadFailed(rec, rahi::kErrorRhiOutOfDeviceMemory);
+    REQUIRE(Fx().retryCount.load() == 1);
+    REQUIRE(Fx().kickCount.load() == 1);
+    REQUIRE(Fx().registry.ReadLoadState(rec) == asset::LoadState::Failed);
+    CHECK(Fx().registry.ReadFailure(rec).message.View() == first.message.View());
 }
-#endif // NDEBUG
 
 // ---- t09 上传完成晚于关停（边界④ CAS 丢弃）--------------------------------------
 TEST_CASE("asset_ga.t09 上传完成晚于关停（CAS 丢弃）", "[asset][gpu_assembly]") {
@@ -1132,7 +1164,7 @@ TEST_CASE("asset_ga.t11 钩子失败原因链可查与在途登记耗尽", "[ass
     }
     // ③ GA-1 歧义组合（非 0.0 份额 + 空 assembler）= 类型装配配置缺陷 → 失败行
     {
-        const asset::ResourceTypeId t = RegType(HookKind::None, 0.5f, "t11amb");
+        const asset::ResourceTypeId t = RegType(HookKind::None, 0.001f, "t11amb");
         asset::RecordRef rec = MakeRecord();
         asset::GpuAssemblyMessage m = MakeMessage(rec, t, 128, 13);
         REQUIRE_FALSE(Fx().ga.IsCpuOnlyPassthrough(t)); // 直通判定不命中（异常③联动）
@@ -1170,9 +1202,9 @@ TEST_CASE("asset_ga.t12 直通判定对非零份额与空 assembler 组合不命
     CaseGuard guard;
     (void)guard;
     const asset::ResourceTypeId cpuType = RegType(HookKind::None, 0.0f, "t12cpu");       // 0.0 + 空
-    const asset::ResourceTypeId ambType = RegType(HookKind::None, 0.5f, "t12amb");       // 0.5 + 空
+    const asset::ResourceTypeId ambType = RegType(HookKind::None, 0.001f, "t12amb");     // 非零 + 空
     const asset::ResourceTypeId gpuType0 = RegType(HookKind::Handles2, 0.0f, "t12gpu0"); // 0.0 + 非空
-    const asset::ResourceTypeId gpuType5 = RegType(HookKind::Handles2, 0.5f, "t12gpu5"); // 0.5 + 非空
+    const asset::ResourceTypeId gpuType5 = RegType(HookKind::Handles2, 0.001f, "t12gpu5"); // 非零 + 非空
 
     REQUIRE(Fx().ga.IsCpuOnlyPassthrough(cpuType));   // 唯一直通命中组合（T-1）
     REQUIRE_FALSE(Fx().ga.IsCpuOnlyPassthrough(ambType));   // GA-1 歧义组合不命中
@@ -1202,13 +1234,24 @@ TEST_CASE("asset_ga.t13 RAHI 回调翻转与 Game 驱逐竞争（CAS 保护）",
         const u64 chunkIdx = gRahi.chunks.size() - 1;
         const u32 eventsBefore = EventCount();
 
-        // 回调线程翻转（Loading→Ready CAS）× [Game] 驱逐仲裁竞争
+        // 双路径竞争覆盖（奇偶分治，覆盖确定性不依赖竞争时序）：
+        // · 偶数 iter：[Game] 驱逐 CAS 仲裁竞争（CAS 丢弃覆盖源）——launch 后立即
+        //   Transition(Loading→Evicting)；驱逐败方（回调先翻转）再有界等待 Ready 可见
+        //   （≤50ms，超时置败不阻塞）后驱逐接管（Ready→Evicting 合法驱逐序）。
+        // · 奇数 iter：完全不碰 record——纯回调翻转路径（Loading→Ready → 发布）。
         std::thread cb([chunkIdx]() noexcept { FireChunkUnchecked(chunkIdx, core::kErrorOk); });
-        const bool evictedWhileLoading =
-            Fx().registry.Transition(rec, asset::LoadState::Loading, asset::LoadState::Evicting) == core::kErrorOk;
-        if (!evictedWhileLoading && (iter % 2 == 0)) {
-            // 回调先翻转 → Ready 可见 → [Game] 驱逐接管（Ready→Evicting 合法驱逐序）
-            (void)Fx().registry.Transition(rec, asset::LoadState::Ready, asset::LoadState::Evicting);
+        if (iter % 2 == 0) {
+            const bool evictedWhileLoading =
+                Fx().registry.Transition(rec, asset::LoadState::Loading, asset::LoadState::Evicting) == core::kErrorOk;
+            if (!evictedWhileLoading) {
+                const Deadline rd = Deadline::After(0.05);
+                while (Fx().registry.ReadLoadState(rec) != asset::LoadState::Ready && !rd.Hit()) {
+                    std::this_thread::yield();
+                }
+                if (Fx().registry.ReadLoadState(rec) == asset::LoadState::Ready) {
+                    (void)Fx().registry.Transition(rec, asset::LoadState::Ready, asset::LoadState::Evicting);
+                }
+            }
         }
         cb.join();
 
@@ -1216,14 +1259,14 @@ TEST_CASE("asset_ga.t13 RAHI 回调翻转与 Game 驱逐竞争（CAS 保护）",
         REQUIRE((s == asset::LoadState::Ready || s == asset::LoadState::Evicting));
         REQUIRE(s != asset::LoadState::Failed); // Ready 不被 Evicting 覆盖后亦无 Failed 串扰
 
-        guard.arena.Reset();
+        guard.arena.Reset(); // 帧界独立：每迭代单帧排水（≤1 发布/帧，载荷环无溢出面）
         (void)Fx().ga.ProcessAssemblyBudget(guard.FrameCtx()); // 排水
         const u32 published = EventCount() - eventsBefore;
         if (s == asset::LoadState::Ready) {
             REQUIRE(published == 1);
             ++readyPublished;
         } else {
-            REQUIRE(published == 0); // CAS 丢弃/驱逐竞争 → 待发布项静默丢弃（§5）
+            REQUIRE(published == 0); // CAS 丢弃/驱逐接管 → 待发布项静默丢弃（§5）
             ++evictDropped;
         }
     }
@@ -1312,12 +1355,11 @@ TEST_CASE("asset_ga.t15 回调发布转投排水次序与 D-G3 批内序", "[ass
 
     constexpr u32 kRecs = 8;
     std::vector<asset::RecordRef> recs;
-    std::vector<u64> handleBases;
+    const u64 baseWindowStart = gNextFakeHandle.load(); // 钩子句柄分配窗口起点（偶数，步进 2）
     for (u32 i = 0; i < kRecs; ++i) {
         asset::RecordRef rec = MakeRecord();
         Fx().pollQueue.push_back(MakeMessage(rec, gpuType, 64, i));
         recs.push_back(rec);
-        handleBases.push_back(gNextFakeHandle.load());
     }
     (void)Fx().ga.ProcessAssemblyBudget(guard.FrameCtx());
     REQUIRE(gRahi.chunks.size() == kRecs);
@@ -1336,27 +1378,27 @@ TEST_CASE("asset_ga.t15 回调发布转投排水次序与 D-G3 批内序", "[ass
     const asset::AssemblyConsumeReport rep = Fx().ga.ProcessAssemblyBudget(guard.FrameCtx());
     REQUIRE(rep.consumed == 0);
     REQUIRE(EventCount() == kRecs); // 单排水批全量发布
-    // D-G3 硬性序：同一排水批内先 WriteGpuHandles 再 AssetLoaded 发布——订阅回调
-    // 时点句柄集非空且与钩子产出对账；逐 Record 恰 1 次（次序集合完备，登记-2）。
+    // D-G3 硬性序：同一排水批内先 WriteGpuHandles 再 AssetLoaded 发布——订阅回调时点
+    // 句柄集非空。钩子产出忠实拷贝对账（提交序无关——钩子基址按提交实际顺序分配，
+    // 不锚定逐 Record 具体基址；锚定：偶基址配对 / 窗口内 / 两两相异 / 恰 8 对，
+    // 配合逐 Record 恰 1 次（登记-2 集合完备）——零串写 = 忠实拷贝黑盒充分条件）。
     std::unordered_set<u32> seen;
+    std::unordered_set<u64> basesSeen;
     for (const ReceivedEvent& ev : Fx().events) {
         REQUIRE(ev.rec.IsValid());
         REQUIRE(ev.state == asset::LoadState::Ready);
         REQUIRE(ev.gpuHandleCount == 2);
         const std::span<const u64> handles = Fx().registry.ViewGpuHandles(ev.rec);
         REQUIRE(handles.size() == 2);
-        bool matched = false;
-        for (u32 i = 0; i < kRecs; ++i) {
-            if (ev.rec.index == recs[i].index) {
-                REQUIRE(handles[0] == handleBases[i]);
-                REQUIRE(handles[1] == handleBases[i] + 1);
-                matched = true;
-            }
-        }
-        REQUIRE(matched);
+        REQUIRE(handles[0] >= baseWindowStart);
+        REQUIRE(handles[0] < baseWindowStart + 2ull * kRecs); // 窗口内（恰 kRecs 对）
+        REQUIRE(handles[0] % 2 == 0);                          // 钩子偶基址配对分配
+        REQUIRE(handles[1] == handles[0] + 1);                 // 配对性（零串写）
+        basesSeen.insert(handles[0]);
         seen.insert(ev.rec.index);
     }
-    REQUIRE(seen.size() == kRecs);
+    REQUIRE(seen.size() == kRecs);      // 逐 Record 恰 1 次
+    REQUIRE(basesSeen.size() == kRecs); // 句柄对两两相异（钩子产出零丢失零重复）
 }
 
 // ---- t16 1GB 资产集装配均值 <0.5ms（性能① [stress]）------------------------------
@@ -1507,7 +1549,7 @@ TEST_CASE("asset_ga.t20 关停清账：未发布完成项丢弃", "[asset][gpu_a
     (void)Fx().ga.ProcessAssemblyBudget(guard.FrameCtx());
     REQUIRE(EventCount() == 0);                       // 未发布完成项不补偿发布（§4 销毁行）
     REQUIRE(Fx().registry.ReadLoadState(rec) == asset::LoadState::Ready); // Record 状态不动
-    // 注：Shutdown 清重试去重位行为面归 SKIP-4（D-GA-2 DEBUG abort 阻塞二次失败路径）。
+    // 注：Shutdown 清重试去重位行为面归 SKIP-4（随 D-GA-2 返修落地后补测）。
 }
 
 // ---- t21 非法提交与无效票据丢弃面（§5 非法提交行）---------------------------------
@@ -1577,7 +1619,10 @@ TEST_CASE("asset_ga.t22 预算计时面：空帧低于 1ms 与慢 poll 超预算
 
 // =============================================================================
 // DEBUG 断言陷阱段（独立编译档：-DGPU_ASSEMBLY_TEST_ASSERT_TRAP；期望 SIGABRT
-// 退出码 134 / 信号 -6 = 通过；默认档不参与编译）
+// 退出码 134 / 信号 -6 = 通过；默认档不参与编译）。
+// trap 用例 2 条（trap01/trap02，run_trap_tests.py EXPECT_GUARDS gpu_assembly=2）；
+// 原 trap03（同一 Record 二次 OnUploadFailed → PublishFailure 二次写入 KASSERT 佐证）
+// 已随 D-GA-2 裁定作废删除——裁定后该路径零 PublishFailure，行为面由全档 t08b 承接。
 // =============================================================================
 #if defined(GPU_ASSEMBLY_TEST_ASSERT_TRAP)
 
@@ -1596,23 +1641,9 @@ TEST_CASE("trap: Init max_in_flight=0 → KASSERT（在途登记容量非法）"
     asset::GpuAssembly ga;
     asset::GpuAssemblyConfig cfg{};
     cfg.registry = &reg;
+    cfg.device = reinterpret_cast<rahi::RhiDevice*>(gDummyDevice);
     cfg.max_in_flight = 0; // → KASSERT(config.max_in_flight > 0)
     (void)ga.Init(cfg);
-}
-
-TEST_CASE("trap: 同一 Record 二次 OnUploadFailed → registry PublishFailure 二次写入 KASSERT"
-          "（缺陷登记 D-GA-2 契约缝佐证）",
-          "[asset][gpu_assembly][trap]") {
-    CaseGuard guard;
-    (void)guard;
-    const asset::ResourceTypeId gpuType = RegType(HookKind::Handles2, 0.0f, "trapgpu");
-    gRahi.mode = RahiStub::Mode::FixedErr;
-    gRahi.fixedErr = rahi::kErrorRhiOutOfDeviceMemory;
-    asset::RecordRef rec = MakeRecord();
-    asset::GpuAssemblyMessage m = MakeMessage(rec, gpuType, 128, 1);
-    REQUIRE(Fx().ga.AssemblyCommitOne(m) == asset::kErrorAssetUploadFailed); // 首次失败（发布合法）
-    // 二次失败 → PublishFailure 二次写入 → registry KASSERT（发布契约：此后不可变）
-    Fx().ga.OnUploadFailed(rec, rahi::kErrorRhiOutOfDeviceMemory);
 }
 
 #endif // GPU_ASSEMBLY_TEST_ASSERT_TRAP

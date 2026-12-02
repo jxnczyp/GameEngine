@@ -1,0 +1,29 @@
+[
+  {
+    "id": "msg-1796245060472-yvfwja",
+    "from": "team-lead",
+    "to": "tw-asset-facade",
+    "type": "message",
+    "content": "进度一行回报请求（主会话例行核对，15 分钟无产物落盘确认）：当前所处阶段（提示词消化/用例设计/编码中）+ 是否有阻塞项。若已完成请发完整交付回报。注意产物落位 tests/asset/test_facade.cpp（勿与 tests/scene/test_facade.cpp 混淆）。",
+    "timestamp": "2026-12-02T20:57:40.472Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796247514414-tk5qwa",
+    "from": "team-lead",
+    "to": "tw-asset-facade",
+    "type": "message",
+    "content": "进度一行回报请求（主会话例行核对，15 分钟无产物落盘）：当前阶段（提示词消化/用例设计/编码中）+ 阻塞项。若已完成请发完整交付回报。提醒：产物 = tests/asset/test_facade.cpp（勿与 tests/scene/test_facade.cpp 混淆）。",
+    "timestamp": "2026-12-02T21:38:34.414Z",
+    "read": true
+  },
+  {
+    "id": "shutdown-1796248435646",
+    "from": "team-lead",
+    "to": "tw-asset-facade",
+    "type": "shutdown_request",
+    "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796248435646\",\"timeout_ms\":60000,\"reason\":\"会话中断判定（spawn 后 75+ 分钟零产物零响应，进度 ping 无回音）——请求关闭以便重派接管。若实际仍在运行请立即回报状态。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T21:53:55.646Z\"}",
+    "timestamp": "2026-12-02T21:53:55.646Z",
+    "read": true
+  }
+]

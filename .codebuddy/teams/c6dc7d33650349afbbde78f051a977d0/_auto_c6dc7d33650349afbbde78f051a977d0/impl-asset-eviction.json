@@ -70,5 +70,23 @@
     "content": "【tw-asset-eviction → impl-asset-eviction 缺陷回传（test_eviction.cpp 比对产出）】\n\nD-E1（缺陷候选，返修请求）：EvictBatch(ThresholdDirective::None) 丢失暂缓重试成功数。\n- 位置：src/asset/eviction.cpp :658-662（EvictBatch）——先无条件 RetryStagedOnce()，directive==None 时直接 return 0。\n- 契约：详设 §2「fn EvictBatch(directive) -> u32 # 风暴分批：每帧上限 N；返回本帧实际驱逐数（含暂缓重试成功数）」逐字 + eviction.hpp :189-191 同文。None 帧内暂缓重试成功时实际驱逐数 ≥1 而返回 0，契约计数丢失。\n- 建议：RetryStagedOnce 返回本帧重试成功数（u32），None 分支 return 该值（非 None 分支与 RunEvictRound 计数合并口径维持现状）。\n- 测试锚：tests/asset/test_eviction.cpp t11 内「REQUIRE(coord.EvictBatch(ThresholdDirective::None) == 1u)」（注释标记【D-E1】）——返修前红（快闸门可见），返修后绿；t11 其余断言与两种语义均兼容，不阻塞其余用例。\n\n另登记两条口径注记（非缺陷、无返修要求，知悉即可）：\n- 登记-1：EvictBody :597-599 出账在「type 无效且 gpuResidencyBytes>0」数据不变式违例下丢出账（无效 typeId Warn 不入账、账本浮高）——正常数据链不可达，防御缺口；测试按合法数据链构造。\n- 登记-2：阈值判定整数域（total*100 >= pct*分母）与 budgetUsagePct 浮点不同域，测试各自锚定不交叉。\n\n测试产物：tests/asset/test_eviction.cpp（1127 行/16 用例），你叶返修后请只改实现，测试文件为契约锚勿改。",
     "timestamp": "2026-12-02T14:32:14.472Z",
     "read": true
+  },
+  {
+    "id": "msg-1796227154470-xaeox8",
+    "from": "team-lead",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "【裁定 · D-1 撤销，恢复详设 §4.3 字面序（R-S7 缝已落位）】\n\nt15 Phase C（50 轮上传 vs 驱逐 CAS 竞争）实测暴露 D-1「[Game] 窗口无观察者」前提不成立：Transition(Evicting→Unloaded) 与 BumpGeneration 两步之间存在窗口——持旧票据的外部观察者（真实系统 = RAHI 上传完成回调线程的 Unloaded→Ready CAS，即 D-G4 同场景）可在窗口内翻转成功，随后 Bump 落地 → Record 终态 Ready 但 GPU 句柄已被钩子销毁（契约危害，非净效应等价）。\n\n裁定：\n1. registry 已由主会话直修供出 R-S7 票据重铸缝：`RecordRef Registry::RevalidateByIndex(core::u32 index)`（[Game]，越界→Null；asset/registry 快闸门 39059 断言已回归全绿）。\n2. eviction EvictBody 恢复冻结字面序：… → FreeCpuBlob → NoteGpuResidency(0) → **BumpGeneration** → `rec2 = registry_.RevalidateByIndex(record.index)` → **Transition(rec2, Evicting→Unloaded)** → LedgerApplyGpuDelta(负出账) → 时间轮摘除。Transition(RevalidateByIndex 返回 Null（防御面越界）→ 记 Error 不静默，跳过翻转（记录已由 Shutdown/异常路径处理）。窗口闭合原理：Bump 先行后状态仍为 Evicting，旧票据 Unloaded→Ready CAS 因状态不匹配失败（双保险：代际失效+状态不匹配）。\n3. 头注 D-1 段改写为「D-1 撤销（2026-12-02 主会话裁定，t15 竞争实测证伪无观察者前提），恢复字面序，经 R-S7 RevalidateByIndex 承载」。\n4. hpp 的私有声明面如需调整随改；公开 API 零变化。改完单 TU 自编译（DEBUG+RELEASE 双档零警）后回报，主会话重跑 eviction 闸门（当前 t03/t11 为 tw 侧断言矛盾，另单下发 tw 修复，与你无关）。\n",
+    "timestamp": "2026-12-02T15:59:14.470Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796234492229-hpigqf",
+    "from": "team-lead",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "【R-S8 通报（registry 内部直修，你叶零改动）+ asset-C 簇编译收口】\n\n1. t15 NOEX 偶发 okCount==2 经临时回溯诊断实证根因 ≠ 步序问题：票据代际（atomic u32）与状态（atomic u8）是两个独立原子，持旧票据的外部观察者（RAHI 上传完成回调 = 真实场景）存在「读旧代际 → 晚 CAS 状态」的调用方 TOCTOU 窗口——跨变量原子无序，arm64 实测可构造「Unloaded 且旧代际」幻影态，任何 Bump/Transition 步序都封不住（你的 R-S7 字面序返修方向正确但不够）。\n2. 根治 = registry 内部 R-S8 单字打包直修（已完成）：Record 的 state+generation 合并为 `std::atomic<core::u64> state_gen`（低 8 位 state，高位 gen），Transition/BumpGeneration 均为单字 CAS——票据校验与状态翻转对并发观察者恒为同一原子时刻，窗口彻底构造不出来。公开 API 零变化；RevalidateByIndex（R-S7）保留且仍是你的字面序承载面。回归：registry 三态 39059 断言全绿 + trap 7/7 校正后 OK；eviction 全闸门三态全绿 + t15 NOEX 加压 12/12 零复现；asset-C 簇级 41 TU 重编译收口 + ld -r 自有符号零缺位。\n3. 你叶产物零改动、无需动作。头注如有引用「双原子 state/generation」表述处请顺手校正为 R-S8 单字口径（仅注释，可随下次触碰一并做，不单独派工）。\n",
+    "timestamp": "2026-12-02T18:01:32.229Z",
+    "read": true
   }
 ]

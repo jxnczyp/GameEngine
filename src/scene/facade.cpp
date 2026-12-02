@@ -35,31 +35,34 @@
 #include <span>
 
 #include "asset/asset.h"
+#include "asset/facade.hpp" // SF-1 真实面（asset-E facade 叶契约头，主会话直修 2026-12-02）
 #include "asset/decoders.hpp"
 #include "core/memory.hpp"
 #include "ecs/ecs.hpp"
+#include "scene/level_ops.hpp" // 显式实例化锚类型（LevelIR）
+#include "scene/instantiate.hpp" // LevelResource 标记类型
 #include "scene/scene_errors.h"
 #include "scene/scene_hierarchy.h"
 #include "scene/transition.hpp"
 
-// ---- 集成缝 SF-1（Asset 资源类型注册面）——[SF-1 缝，asset_type_hooks.h 落位后删除]----
-// asset_type_hooks.h（LoaderHooks/资源类型注册 Hook 结构，v1-evolving）未随当前
-// 派发批交付——注册面按详设 §4 步骤 2 四位形态（loader/gpuAssembler/evictor/
-// memoryBudgetShare）预声明；函数指针签名约定对齐 asset/decoders.hpp
-// DecodeContext/DecodeResult（LoaderHooks 函数指针集同形）。真实面随 asset-E
-// facade 叶交付，簇级编译对齐；唯一真值归 Asset 模块契约头，scene 侧无定义权。
-// 【层级注记】预声明落全局 engine::asset 命名空间层级（返修单 #1-2：嵌套于
-// engine::scene 会生成 engine::scene::engine::asset 伪命名空间——已移出）。
-namespace engine::asset {
+// ---- 集成缝 SF-1（Asset 资源类型注册面）——【主会话直修 2026-12-02，asset-E facade
+// 叶交付对齐】asset_type_hooks.h 未单独交付；真实面 = asset/facade.hpp 契约头
+// RegisterResourceType(const ResourceTypeDesc&) → Result<ResourceTypeId>（唯一定义点，
+// v1-evolving，详设 §1.2 明示接受 Scene S-6 调用面）——原 5 参预声明撤除，调用点迁移
+// desc 形态（五字段 name/memoryBudgetShare/loader/gpuAssembler/evictor 与本文件原
+// 四位约定逐字同构；ResourceTypeDesc 镜像注记「待 asset_type_hooks.h 对账迁移」即本面）。
 
-[[nodiscard]] core::Result<void> RegisterResourceType(
-    std::string_view typeName,                                        // "Level"/"Prefab"
-    DecodeResult (*loader)(const DecodeContext& ctx),                 // [IO] 文本/二进制反序列化钩子
-    void (*gpuAssembler)(const DecodeContext& ctx, void* record),     // 空实现 = CPU-only 直通
-    void (*evictor)(void* decodedBlock),                              // 释放反序列化块
-    float memoryBudgetShare);                                         // 0.0 合法（S-6-ARB-1）
-
-}  // namespace engine::asset
+// ---- 显式实例化锚（主会话直修 2026-12-02，asset-E facade 叶真模板落位）----------
+// 原「GetLoadState<T>×2 实例化 / Load<LevelResource>」锚由 tests/scene/test_facade.cpp
+// 替身段承载（替身撤除归对账批）——生产消费面（transition.cpp/instantiate.cpp/prefab.cpp）
+// 需外部链接符号，消费者侧职责承载（test_prefab.cpp :257 先例：-O2 隐式实例化 internal 化）。
+namespace scene_ns = engine::scene;
+template engine::asset::LoadState engine::asset::GetLoadState<scene_ns::LevelIR>(
+    engine::asset::AssetHandle<scene_ns::LevelIR>) noexcept;
+template engine::asset::LoadState engine::asset::GetLoadState<scene_ns::LevelResource>(
+    engine::asset::AssetHandle<scene_ns::LevelResource>) noexcept;
+template engine::asset::AssetHandle<scene_ns::LevelResource>
+engine::asset::Load<scene_ns::LevelResource>(engine::asset::Guid, engine::asset::LoadFlags);
 
 namespace engine::scene {
 
@@ -69,6 +72,12 @@ namespace engine::scene {
 // 未含打点产物访问器——消费面签名以 S-4 交付为准，簇级编译对齐（签名冲突/链接缺位
 // 均为预期集成面，替换真值归 S-4）。
 [[nodiscard]] core::u64 GetLastTransitionCommitMs() noexcept;
+
+//【主会话直修 2026-12-02】SF-2 缝 v1 stub 语义承载：transition 详设 v1-frozen 契约未含
+// 打点产物访问器（S-4 未交付）——生产闭包链接缺位实证（tests 替身⑦撤除归对账批后
+// 缺口暴露）。v1 恒 0（与 facade F-S2 统计读面缺口口径同族：v1 恒 0 承载）；S-4 访问器
+// 交付时删本 stub 改链真值（签名以 S-4 交付为准，上方预声明同步撤除）。
+core::u64 GetLastTransitionCommitMs() noexcept { return 0u; }
 
 namespace {
 
@@ -210,19 +219,20 @@ void DestroySubtree(ecs::CommandBuffer& commands, ecs::World& world, ecs::Entity
     }
 
     // ② Asset 资源类型注册（详设 §4 步骤 2；经集成缝 SF-1，真实面随 asset-E 交付）。
+    //【主会话直修 2026-12-02】SF-1 迁移：asset/facade.hpp desc 形态（Result<ResourceTypeId>）。
     //    loader = 文本/二进制反序列化钩子（桥接 S-5b，[IO] 执行）；gpuAssembler =
     //    空实现（CPU-only blob 不入 GPU 账本——S-6-ARB-1 经 AS-5 回填可表达，
     //    "空 assembler 且 share==0.0" 双条件数据驱动直通，显式 TODO 跟踪随
     //    A-ARB-2/6 联动回填）；evictor = 释放反序列化块；memoryBudgetShare = 0.0。
-    const core::Result<void> levelReg =
-        asset::RegisterResourceType("Level", &DecodeSceneBlobHook, nullptr, &EvictSceneBlobHook, 0.0f);
+    const asset::ResourceTypeDesc levelDesc{"Level", 0.0f, &DecodeSceneBlobHook, nullptr, &EvictSceneBlobHook};
+    const core::Result<asset::ResourceTypeId> levelReg = asset::RegisterResourceType(levelDesc);
     if (levelReg.IsErr()) {
         g_facadeState.store(FacadeState::kUninitialized, std::memory_order_release);
         return core::MakeErr<void>(levelReg.error,
                                    "SceneInit 资源类型注册失败：Level（装配中止，详设 §5）");
     }
-    const core::Result<void> prefabReg =
-        asset::RegisterResourceType("Prefab", &DecodeSceneBlobHook, nullptr, &EvictSceneBlobHook, 0.0f);
+    const asset::ResourceTypeDesc prefabDesc{"Prefab", 0.0f, &DecodeSceneBlobHook, nullptr, &EvictSceneBlobHook};
+    const core::Result<asset::ResourceTypeId> prefabReg = asset::RegisterResourceType(prefabDesc);
     if (prefabReg.IsErr()) {
         g_facadeState.store(FacadeState::kUninitialized, std::memory_order_release);
         return core::MakeErr<void>(prefabReg.error,

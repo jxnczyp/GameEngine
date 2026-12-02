@@ -1,12 +1,8 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-02T06:09:04",
+  "updated_at": "2026-12-02T15:19:05",
   "arbitration": {
-    "blocked": {
-      "app-A": [
-        "M13-收官-编排口径:app-A 延后（#M13 收官清账条目裁定，asset-B/C/D/E 优先）"
-      ]
-    }
+    "blocked": {}
   },
   "leaves": [
     {
@@ -163,19 +159,19 @@
     },
     {
       "id": "app/config_source",
-      "status": "frozen"
+      "status": "testing"
     },
     {
       "id": "app/assembler",
-      "status": "frozen"
+      "status": "testing"
     },
     {
       "id": "app/platform_entry",
-      "status": "frozen"
+      "status": "testing"
     },
     {
       "id": "app/mainloop_driver",
-      "status": "frozen"
+      "status": "implementing"
     }
   ],
   "clusters": [
@@ -437,7 +433,7 @@
       "deps": [
         "asset-B"
       ],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "asset-D",
@@ -452,7 +448,7 @@
         "asset-C",
         "scene-C"
       ],
-      "phase": "pending"
+      "phase": "tested"
     },
     {
       "id": "asset-E",
@@ -467,7 +463,7 @@
         "asset-D",
         "scene-C"
       ],
-      "phase": "pending"
+      "phase": "tested"
     },
     {
       "id": "profiler-A",
@@ -502,7 +498,7 @@
       ],
       "est_lines": 760,
       "deps": [],
-      "phase": "pending"
+      "phase": "testing"
     },
     {
       "id": "app-B",

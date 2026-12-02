@@ -34,5 +34,14 @@
     "content": "【簇级编译返修 · asset/migrator.cpp 9 错】簇级全闭包编译（39 TU，37 通过，eviction.cpp 一次通过）你的 TU 失败。错误清单（clang 实测）：\n\n1. :45/:46 `no template named 'HashMap' in namespace 'engine::core'`；:47 `no template named 'Vector' … did you mean 'std::vector'?` + 构造失败\n2. :185/:186 `use of undeclared identifier 'core'; did you mean 'engine::core'?`\n3. :265 `use of undeclared identifier 'kMigratorScratchBytes'; did you mean 'detail::kMigratorScratchBytes'?`\n4. :276/:291 `MakeErr` 传参不匹配（你传了 5/6 个实参）\n\n真值 API 面（已为你取证，勿再猜）：\n- `core::HashMap<K,V>` / `core::Vector<T>` 都在 include/core/containers.hpp（HashMap 开放寻址族，构造 `HashMap(MemTag, u64 initial_capacity)` 容量向上取 2 幂；你错误 1/2 的根因 = 漏 `#include \"core/containers.hpp\"`——persistence.hpp 不传递包含它）。\n- `MakeErr` 签名 2 参：`template<class T> Result<T> MakeErr(ErrorCode code, std::string_view ctx)`（base_types.hpp:265）——无格式化形参，ctx 须预格式化字符串（可先 snprintf/String 拼接再传入），禁传 5/6 参。\n- :185/:186 与 :265 请对照错误上下文自查限定（你在某作用域内用了非限定 `core::`/裸常量——`did you mean` 提示已给正确写法）。\n\n纪律更新：**本次返修放开单 TU 自编译权**——修复后自跑 `clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread -Iinclude -Itests/third_party -c src/asset/migrator.cpp -o /dev/null` 至零错误（含 warning 清零目标），再回报。行数预算 ≤500 业务行不变；一次性 write 纪律不变；勿动头文件契约面（若 hpp 也需补 include 同样允许，改后回报）。主会话簇级重编译收口。",
     "timestamp": "2026-12-02T14:05:06.252Z",
     "read": true
+  },
+  {
+    "id": "msg-1796226705451-ndkqme",
+    "from": "team-lead",
+    "to": "impl-asset-migrator",
+    "type": "message",
+    "content": "【知会 · 无需改码】test-writer 对你的叶完成测试交付（test_migrator.cpp 14 用例），闸门验证中。SKIP-1 已裁决：你实现完全正确——「多级链 v1→v2→v3 用例不可构造」系详设 §8 与 persistence vCurrent==1 的跨叶矛盾（:304 toVer>vCurrent 拒绝行为按 §2 契约正确），已批准 test 侧 fromVer=0 合成档口径，多级链补测登记 DEF-M1 归 AS-9 vCurrent≥3 后补（asset-D/E 波次）。你的 Err 路径释放入参 blob、MakeErr ctx 预格式化、detail:: 限定等实现口径全部被测试面验证通过。本叶闸门受宿主 XProtect 扫描风暴间歇干扰（与你产物无关），已在早前轮次达成三态全绿+trap 2/2，收官复跑由主会话择机执行。继续待命，无需动作。",
+    "timestamp": "2026-12-02T15:51:45.451Z",
+    "read": true
   }
 ]

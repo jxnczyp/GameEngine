@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796243362413-de5ixu",
+    "from": "team-lead",
+    "to": "impl-asset-facade",
+    "type": "message",
+    "content": "【asset/facade 叶（AS-11）交付验收 + 六项裁定回执】\n\n■ 验收\n产物收讫（hpp 210/业务 96 + cpp 752/业务 599）；自检四档全绿 + read_lints 零诊断 + 禁符号/事件发布/错误码私增三项扫描零命中均复核认可。\n\n■ 六项裁定\n1.【scene 签名冲突】**裁定 scene 侧迁移（已由主会话直修落地）**——asset 契约头 :187 唯一定义点 + 详设 §1.2「接受外部（Scene S-6）RegisterResourceType 调用面」= 调用方适配契约头，非门面增兼容重载。ResourceTypeDesc 五字段与 scene 原 5 参逐字同构，scene/facade.cpp 预声明撤除 + 两调用点迁 desc 形态 + 补 include，编译零警。scene/facade 测试闸门回归延至跨簇对账批（其替身段为系统性承载——状态机注入面 + 显式实例化锚 + RAHI 替身，真值迁移需 asset-E 测试语义先定型；gate 已增 LEAF_SOURCE_EXCLUDES[\"scene/facade\"]=(\"src/rahi/\",) 且 test_facade.cpp 已注入最小拒用 RAHI 替身，链接闭包已通，仅替身撤除断言面重构在对账批）。\n2.【替身 TU】同上——登记跨簇对账批（tests/scene/test_facade.cpp 替身段撤除改链真值）。\n3.【LoadSync 非模板 Result<OwnedBuffer>】接受（AS-3 SubmitLoadSync 同源 + LP-S7 注记豁免口径一致）。\n4.【错误码】InvalidParam 承载 Pin 冲突/白名单违规 v1 接受；0x0001'0002 镜像 = core 段既有承接（hot_reload 0x0001'0007 先例同族）。零新码收录。\n5.【引用计数归一】已取证：AS-3 内部零 Retain 写面（load_pipeline.cpp:286 注记「Retain 释放归调用方，LP-S10」）——门面唯一写点成立，无双写。\n6.【asset.h 零逻辑体】接受，双头聚合归对账批。\n\n■ 行数裁定：695 业务行 < 1000 硬上限——援引 load_pipeline 先例豁免收口（触发 B 评审登记留档），不拆叶。\n■ Init 编排序偏差：接受登记（LoadPipelineConfig 快照前置依赖真实，LP-S3/LP-S12 语义优先于 §4.1 字面序；头注在册）。\n■ F-S1~F-S8 集成缝登记全数收讫（F-S1 迁移对账、F-S2 恒 0 读面缺口、F-S3 R-S6 未承载、F-S4 schema 绑定缺口、F-S5 LRU 保守拒绝、F-S6 降级路径、F-S7 白名单 v1、F-S8 元文件直读）——随 integration-checker 簇审计核对。\n\n你叶实现侧冻结关闭，gate 等 tw 波次。importers 叶在飞，齐后主会话做 asset-E 簇级编译收口。\n",
+    "timestamp": "2026-12-02T20:29:22.413Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796243677880-6ky1xw",
+    "from": "team-lead",
+    "to": "impl-asset-facade",
+    "type": "message",
+    "content": "【F-1 漏交付返修单：prefab A/B 缝（#M12 登记的「随 asset-E facade 叶交付」预期面）——实现侧重开】\n\n■ 缺位\n簇级链接实证：src/scene/prefab.cpp :36-48 预声明的两函数零真值定义（scene 生产消费 + #M12 续一登记明示「均为 Asset 门面真实实现面，随 asset-E facade 叶交付」）——你叶 12 项 v1-frozen 清单未含，属漏交付：\n- 缝 A：`[[nodiscard]] core::Result<std::string_view> ReadPrefabRecordPayload(AssetHandle<engine::scene::LevelIR> handle)` [Any] 快照读\n- 缝 B：`[[nodiscard]] core::Result<AssetHandle<engine::scene::LevelIR>> RegisterPrefabRecord(std::string_view payload)` [Game]\n\n■ 语义依据（src/scene/prefab.cpp 头注逐字）\n- \"Prefab\" = CPU-only 直通类型（gpu_assembly 详设 §5 T-1：空 assembler 且 share==0.0 双条件直通）\n- 缝 B：payload 所有权一次性移交 Asset Record——实现 = registry RecordCreate（\"Prefab\" 类型）+ CpuBlob 拷贝写入 + 返回句柄；载荷超限/类型未注册 → 具名失败（NotFound/InvalidParam 承接，零新码）\n- 缝 A：ViewCpuBlob 借用读出（string_view 指向 Record 块；失效句柄 → 具名失败；生命周期随 Record，[Any] 快照读语义）\n- 声明落位 = include/asset/facade.hpp（AS-11 唯一声明点；AssetHandle<LevelIR> 依赖 scene 类型——用 AssetHandle<void> 内部承载 + 头部前置声明或模板形态由你裁定，禁 include scene 头，层级注记登记）\n\n■ 纪律\n同叶既有口径（4 档自检/read_lints/行数并入 695+δ 登记/cpp 头注 F-1 登记）；完成后回执，主会话重跑簇级链接（另含 scene 侧显式实例化锚直修并行推进）。\n",
+    "timestamp": "2026-12-02T20:34:37.880Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796251598293-vuac8o",
+    "from": "team-lead",
+    "to": "impl-asset-facade",
+    "type": "message",
+    "content": "【D-F1~D-F4 缺陷裁定单（tw-asset-facade-r2 测试期实证）——实现叶重开】\n\n■ 逐项裁定与返修范围\n【D-F1·中·返修】typed Load<T> 全链缺生命周期/拒收态门（facade.cpp:482 直解 *g_module，未初始化/已关停态 = 空 optional 解引用 UB；对照 §4.4/§8「Shutdown 后全 API 拒绝」其余全 API 均有门）——返修 = 模板路径补与全 API 同构的门（未初始化 → Null 句柄 + Warn；关停终态/拒收态 → Cancelled 具名拒绝口径与 LoadErased 对齐）。锚：t18 现以 GetLoadState 门面承载不触 UB 域，返修后 tw 可加直呼面锚定。\n【D-F2·中低·返修（facade 侧承载）】AssetConfig.manifestRoot「Dev 缺席降级」注记 vs PipelineStart manifest.IsValid() DEBUG KASSERT（load_pipeline.cpp:39）冲突——**裁定 facade 编排侧承载**：Dev 清单根缺席时 Init 编排合成最小 PS-5 清单落位（EnsureManifestRoot 惯用法入编排面），不动 load_pipeline 冻结契约（KASSERT 语义正当：管线不应接受无效 manifest）。harness 侧惯用法与实现降级承载对齐后测试可简化（tw 后续知会）。\n【D-F3·中·返修】RegisterMigrator 下发面与 AS-7 冻结时序矛盾（Init 步 4 MigratorInit 即冻结 vs 门面 ReadyForSubmit 门须 Init 后调用 → App 迁移器注册 DEBUG 恒 abort，功能面阻塞）——返修方向由你裁定落位（候选：a）Init 编排内迁移器冻结延后至编排尾（注册窗口 = Init 调用期至编排完成，ReadyForSubmit 后冻结）；b）MigratorStorage 解冻重建惯用法入 facade 编排封装（tw t10/t23 已实证可用惯用法）。以 migrator 叶冻结契约最小扰动为准，选型与理由随回执登记。\n【D-F4·低·返修（微）】RegisterPrefabRecord 空载荷 MemAlloc(0)=nullptr → OOM 具名承接，读侧「Ok 空 view」契约面不可达——裁定 impl 特判 size==0 → 合法空 Record（SetCpuBlob 空 + 计数语义不变，读侧空 view 面可达，契约自洽）。1 行级。\n\n■ 验收口径\n回执（四档自检 + 行数 δ 登记 + D-F3 选型理由）→ 主会话 facade 快闸门（7237 断言基线零回归）→ 全闸门三态 + trap（EXPECT_GUARDS=0 已申报，0 守卫叶 trap 脚本自然通过无需登记行）→ asset-E 簇收官。\n",
+    "timestamp": "2026-12-02T22:46:38.293Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796252168516-qhjoez",
+    "from": "team-lead",
+    "to": "impl-asset-facade",
+    "type": "message",
+    "content": "【facade 闸门环全绿——asset-E 簇 tested 收官】\n\nD-F1~F4 返修验收通过：快闸门 18/18（7239 断言）→ 三态 DEBUG/RELEASE/NOEX exit=0（零回归）→ trap 通过（EXPECT_GUARDS=0）→ ASAN 零内存报告。D-F2 实证确认：OpenManifest 缺失 = ReadFileBlocking 失败码直通（core 段 NotFound ≠ CorruptData/VersionMismatch）——你叶合成触发条件命中成立。D-F3 选型 b（解冻重建惯用法编排封装）验收，窗口口径（首次 Load 前 + 幂等 + Shutdown 后重 Init 须重注册）随回执登记。\n\n行数 848（豁免额度内）登记确认。你叶实现侧冻结关闭。asset-E 簇 tested 达成，收官归主会话对账批推进。\n",
+    "timestamp": "2026-12-02T22:56:08.516Z",
+    "read": true
+  }
+]
