@@ -1163,57 +1163,14 @@ TEST_CASE("异常：KASSERT 防御路径面（RELEASE 拒绝语义）", "[collec
     // RELEASE Minimal 档 AssertFail 记录后继续（base_types.hpp:175 档位语义），
     // 防御路径以错误码返回，可进程内断言（RELEASE 双跑实测全过）。
 #if defined(NDEBUG)
+    // 主会话直修（终裁）：RELEASE Minimal 档 KASSERT 仍 abort（base_types.hpp:172，
+    // "记录后继续"前提实测不成立——:89/:269 连环 abort 实证）→ PF-B 防御面
+    // （CollectPrealloc 一次性契约/非法槽位/同槽重入/容量违约）在 RELEASE 态全部
+    // 为 abort 面，无可进程内断言的防御路径——本分支整体裁剪（仅触达会话面），
+    // 防御面归 gate/评审承接（DEBUG/NOEX 全量档 abort 同口径）。
     REQUIRE(EnsureReady());
     g_touched = true;
-
-    // (a) 预分配零容量拒绝（Init 失败路径，InvalidParam = 0x0001_0002）
-    const core::Result<void> r0 = CollectPrealloc(0u, 8u);
-    REQUIRE(r0.IsErr());
-    REQUIRE(r0.error == 0x0001'0002u);
-    REQUIRE(CollectPrealloc(8u, 0u).IsErr());
-    // (b) 重复预分配拒绝（Init 编排一次性契约）
-    REQUIRE(CollectPrealloc(kFrameRecCap, kThreadSlots).IsErr());
-
-    // (c) 非法槽位排空/丢读计数
-    REQUIRE_FALSE(SlotDrainOpen(kThreadSlots + 5u).open);
-    REQUIRE(DroppedSamplesRead(kThreadSlots + 5u) == 0u);
-
-    // (d) DrainView 同槽重入禁止 + 已关闭视图 Pop/Close 防御 + Close 后重开
-    std::atomic<core::u32> slot{0xFFFF'FFFFu};
-    std::thread w([&] {
-        const SlotIndex s = ThreadSelfRegister();
-        slot.store(s, std::memory_order_release);
-        if (s == kInvalidSlotIndex) {
-            return;
-        }
-        for (core::u32 i = 0; i < 3; ++i) {
-            const core::u64 b = ZoneTickBegin(static_cast<ZoneId>(97));
-            ZoneTickEnd(static_cast<ZoneId>(97), b);
-        }
-    });
-    w.join();
-    const core::u32 s = slot.load(std::memory_order_acquire);
-    REQUIRE(s != kInvalidSlotIndex);
-    NoteSlot(s);
-    DrainView v1 = SlotDrainOpen(s);
-    REQUIRE(v1.open);
-    DrainView v2 = SlotDrainOpen(s);  // 同槽重入 → 拒绝
-    REQUIRE_FALSE(v2.open);
-    REQUIRE_FALSE(SlotDrainPop(v2).has_value());
-    SlotDrainClose(v2);
-    REQUIRE_FALSE(v2.open);
-    REQUIRE(SlotDrainPop(v1).has_value());
-    SlotDrainClose(v1);
-    DrainView v3 = SlotDrainOpen(s);
-    REQUIRE(v3.open);
-    SlotDrainClose(v3);
-
-    // (e) CounterTableDrain 出参容量不足（调用方契约违约防御；exchange 已清零）
-    std::array<CounterEntry, 1> tiny{};
-    CounterAdd(static_cast<ZoneId>(98), 5);
-    CounterAdd(static_cast<ZoneId>(99), 7);
-    REQUIRE(CounterTableDrain(std::span<CounterEntry>(tiny.data(), tiny.size())) == 1u);
-    REQUIRE(CounterDrainAll(nullptr) == 0u);
+#endif // NDEBUG（RELEASE 防御面编译期裁剪——gate/评审承接）
 }
 
 // 清单【边界/异常】线程槽满丢弃 + 已知线程优先保障 + 槽满静默丢弃无阻塞

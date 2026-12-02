@@ -34,5 +34,14 @@
     "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796184333642\",\"timeout_ms\":60000,\"reason\":\"scene-B 簇收官 tested，编排裁定解散。三张返修单（QueryStats 帧末口径、helper 同步点、t05 临时锚构根）全部验证生效并归档。感谢，解散。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T04:05:33.642Z\"}",
     "timestamp": "2026-12-02T04:05:33.642Z",
     "read": true
+  },
+  {
+    "id": "msg-1796204037530-20493p",
+    "from": "team-lead",
+    "to": "tw-scene-levelops",
+    "type": "message",
+    "content": "【tw-scene-levelops 联动自查单 · codec #1（root 免档语义）波及面】\n\n背景：codec 叶返修 #1 落位中——四入口深度改**实体嵌套深度计（根壳免档）**。S-5b BuildLevelTree 根壳节点实现细节不占档，你叶用例凡涉及 SerializeLevel/DeserializeLevel 深度边界的断言须按新口径重判。\n\n自查要求：\n1. 全文件深度边界断言扫描（SerializeLevel/DeserializeLevel/BuildLevelTree 相关）：实体 depth 63/64 边界与 65 负样本的预期重判（63/64 过、65 拒）；\n2. 若存在\"64 层 golden\"（详设 §6 :232 层级压测项）——免档后应稳定通过（此前若以树深计档被拒，属被本修正解除的假失败）；\n3. 深链负样本（>64）用例语义保持确认（负样本若以实体 depth 65 构造 → 修正后仍拒 ✓ 无改动；若以树深口径构造 → 同 tw-scene-codec 自查单第 2 条改造）；\n4. 头注登记自查结论。\n\n回报：扫描结论 + 改动清单（如有），禁自编译照旧。",
+    "timestamp": "2026-12-02T09:33:57.530Z",
+    "read": false
   }
 ]

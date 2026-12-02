@@ -43,5 +43,14 @@
     "content": "【compile/test 返修单第 4 张 · profiler/collection — ThreadSelfRegister 重复注册非幂等（每线程一槽违约）】\n\nfast 实测定位（:707 headSnapshot==0 得 0，SIGABRT 前沿用例）：\n\n【根因实证】测试 :668 用例 writer 线程：①:678 显式 ThreadSelfRegister() → CAS 占槽 N，t_slot.index=N，slot 原子变量存 N；②:684 循环 ZoneTickBegin——:177 惰性块 `!t_slot.attempted` 为 true 且 g_initialized=true → **再次 ThreadSelfRegister** → CAS 占**槽 M≠N**，:237 `t_slot.index=M` 覆盖；③记录全部写入槽 M；④测试排空槽 N → head=0。你的实现允许同一线程占用两个槽——违反每线程一槽口径（PF-B 详设 §4 thread_local 惰性注册语义隐含幂等），且槽泄漏（被占槽 M 无测试/采样路径归还）。\n\n【返修（两处，幂等防护）】\n1. ThreadSelfRegister 入口（:226 后）：\n```cpp\nif (t_slot.index != kInvalidSlotIndex) {\n    return t_slot.index;  // 幂等：本线程已注册（显式+惰性双入口防重复占槽——每线程一槽）\n}\n```\n2. ZoneTickBegin 惰性块（:178）条件追加已注册短路：\n```cpp\nif (g_initialized.load(std::memory_order_acquire) && t_slot.index == kInvalidSlotIndex) {\n```\n（1 是根本防护；2 是省一次调用的短路优化，可任选其一，建议两处都加——显式注册后打点走 2 短路，纯打点线程走 1 兜底。）\n3. 附注释锚点：详设 §4「thread_local 惰性注册检查」+ 每线程一槽口径。\n\n【影响面自查】①槽满静默丢弃用例（动态填满槽表）不受影响（幂等不改变占槽总数语义）；②你的 CAS 双试循环对\"重复注册返回已占槽\"语义不变。修后回报改动行 + lint。禁自编译不变，fast 主会话复跑。\n\n另：你的交付回报已收到（1266 行 26 用例覆盖完整）——但产物与回报存在**时序差**（主会话代跑在先）。你的 8 失败用例其余各点（342/374/502/549/586/619/663）大概率同根因（各用例的 writer 均显式注册后打点）——修完此单主会话复跑验证，若仍有独立失败再单发。",
     "timestamp": "2026-12-02T05:29:19.251Z",
     "read": true
+  },
+  {
+    "id": "msg-1796198895470-10tof2",
+    "from": "team-lead",
+    "to": "impl-prof-collection",
+    "type": "message",
+    "content": "【impl-prof-collection 返修单 #1 · fast gate 驱动（profiler-A tested 叶回炉，已同步 orchestrator 记档）】\n\n【根因】PF-C 排空扫描循环（aggregation_snapshot.cpp:322）上界 = 硬编码 kAggThreadSlotScan=32（ProfilerConfig v1 默认假设），实测配置 threadSlotCapacity=16 时扫描 slot 16..31 → SlotDrainOpen 撞契约断言\"真非法索引（≥槽容量）DEBUG 断言\"（collection.cpp:261）——PF-B 实现与契约均正确（≥capacity 断言合法），缺口 = **PF-B 无线程槽容量查询面**，PF-C 扫描上界无运行时数据源。\n\n【返修（v1-evolving 只增通道，零既有签名改动）】\n1. collection.hpp：新增查询面（伴随 ResidueStats 附近登记）：\n```cpp\n// [Any]（PF-C 排空扫描上界供数）线程槽容量查询（CollectPrealloc 登记值；未预分配=0）。\n// 只增通道备案：PF-C 扫描上界需运行时容量（kAggThreadSlotScan 硬编码 32 与实际\n// 配置失配，fast gate 实证 slot=16 capacity=16 断言），v1-evolving 只增，零签名改动。\n[[nodiscard]] core::u32 CollectSlotCapacity();\n```\n2. collection.cpp：实现 = 返回内部槽容量（未预分配 0）。O(1) 纯读，零锁（容量 = Init 期写定后只读）。\n3. 交付报告偏差注记一条（查询面新增备案）。\n\n回报：diff 摘要 + 行数。禁自编译照旧。",
+    "timestamp": "2026-12-02T08:08:15.470Z",
+    "read": true
   }
 ]

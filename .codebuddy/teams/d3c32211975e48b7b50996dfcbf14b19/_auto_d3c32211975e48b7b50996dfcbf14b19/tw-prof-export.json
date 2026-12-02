@@ -1,0 +1,29 @@
+[
+  {
+    "id": "msg-1796197400972-o1r32v",
+    "from": "team-lead",
+    "to": "tw-prof-export",
+    "type": "message",
+    "content": "【v1.10 纪律 ping · 15min 无回报】tw-prof-export：请回报当前进度（若已落盘请回报产物行数+用例数；若仍在编码请回报剩余面）。>40min 未回报将杀掉重派。",
+    "timestamp": "2026-12-02T07:43:20.972Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796198010325-essefl",
+    "from": "team-lead",
+    "to": "tw-prof-export",
+    "type": "message",
+    "content": "【tw-prof-export 返修单 #1 · fast 13/23 失败归因（DEBUG 档，--order decl；实现零返修项，全测试侧）】\n\n【缺陷 ①（必改）frameIdx 误用 SwapPointExecute 返回值】\n\"导出全链自解析回读校验\" :424 `const core::u32 frameIdx = DoSwap();`——SwapPointExecute 返回 **drained（排空记录数=10）**，非帧号；帧号 = NextFrame() 的 g_frameCursor 值（单跑实证 900001==10）。返修：`DoSwap()` 前取 `const core::u32 frameIdx = NextFrame();` 或 DoSwap 后读 `g_frameCursor`。同款误用自查全文件（\"零记录帧导出空态记录段合法\" :663 `== 0` 同源——该用例逻辑上应自选帧号锚定，勿假设 0 帧）。\n\n【缺陷 ②（必改）单飞行收口缺位 → 0x0010_0004 连锁】\n\"终态事件全链对账与单飞行释放\"单跑过，但顺序跑时**前序成功导出后单飞行标志未清位**——ExportProfile IsOk 仅代表接单，单飞行释放发生在回执终态收口（ExportAssemble→ExportSubmitToChannel→IoSubmitPoll 终态→ExportFinalize，ResetChain 清位）。前序用例若未驱动到终态收口，后续用例 ExportProfile 全撞 0x0004（:487/:523/:624/:655 及连锁）。返修：**每用例尾强制收口**——驱动在飞链至终态（ExportExecuteForShutdown 或显式 ExportFinalize 消费回执），或用例尾调用 ResetChain 兜底面（export_chain.cpp internal，若未公开则经 detail 注入面；测试可见性注记）。并发用例（单飞行竞态/Pending 保持）中持飞设计的，收尾同样复位。\n\n【缺陷 ③（必改）zone 注册表跨用例残留 + 绝对值断言】\n:439 `registryNames.size()==3` 得 4——注册表进程级（无重置面），前序用例注册的 zone 残留。返修：注册表相关断言改**增量口径**（记录用例前 g_regCount 基线，断言 `names.size() == base + 3` 且 3 个新名**位于尾部**），summary/registryCount 同口径自查。\n\n【顺序污染面自查】--order rand ≥3 轮全绿为返修验收口径（13 失败中 :436/:439/:444/:449/:487/:523/:624/:655 均单跑可复现或连锁，其余按 rand 取证）。fix 后回报：返修点清单+产物行数，我复跑 fast。另注意你的交付报告中 IoSubmit 真实面用例（满载 Busy/泵驱动）未在失败清单——保留。",
+    "timestamp": "2026-12-02T07:53:30.325Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202094320-b76h2i",
+    "from": "team-lead",
+    "to": "tw-prof-export",
+    "type": "message",
+    "content": "【tw-prof-export 返修单 #3 · fast 复跑 6/23（返修 #2 payload 静态槽生效确认：SIGSEGV 根除——本轮零段错误；6 失败两类均测试侧）】\n\n【① 单飞行\"已触发未组装\"态排空缝隙 —— 4 失败（:842 路径极长/:875 并发冲突/:986 Pending 保持/:1372 关停 Completed 段）】\n实证链：失败用例开头 EnsureReady→ReleasePendingChain 兜底已执行，随后 ExportProfile 仍撞 0x0010_0004（日志连环 MakeErr）。根因：**ExportProfile 仅\"触发\"（登记 pending），组装在交换点驱动**——前序用例（满容量导出等）结束时链处于\"已触发未组装\"态，ReleasePendingChain 的 ExportAssemble 此时返回 ok=false 快速返回 → 排空失效 → 单飞行卡死。\n返修：ReleasePendingChain 首行加 `(void)DoSwap();`（触发组装——无 pending 时 ExportAssemble ok=false 无害，有 pending 则进入可投递态）后再取 payload 排空；同时复核\"Pending 非终态保持\"用例（by-design 持飞）尾收口同样经此路径，DoSwap 不破坏其持飞断言序。\n\n【② frameCount 环形残留口径 —— 2 失败（:517/:524 全链用例）】\n`pp.frameCount==1` 得 4：历史环形含探测链保底 DoSwap 等前序帧残留，快照 frames = 环形窗口全量。返修：全链用例改\"以本帧 frameIdx 定位条目\"口径——`frames` 中按 frameIndex==frameIdx 过滤断言（zoneRecordCount==10 等逐字段对该帧），frameCount/frames.size() 改 `>=1` 或按环形窗口实况断言；:517 区 CHECK 同步自查。\n\n验收：decl 全绿 + rand ≥3 轮（SkipIfSettled 卫兵不变）。回报：修正点 + 行数，我复跑 fast。",
+    "timestamp": "2026-12-02T09:01:34.320Z",
+    "read": true
+  }
+]

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796197890469-x7a6gp",
+    "from": "team-lead",
+    "to": "impl-prof-sampling",
+    "type": "message",
+    "content": "【impl-prof-sampling 返修单 #1 · fast SIGABRT 取证】\n\nfast 结果：2 用例 1 过 1 败（SIGABRT）。取证（DEBUG 构建复跑）：第 2 用例 SessionGuard(MakeConfig()) → Init → `CollectPrealloc 重复调用（Init 编排一次性契约）` KASSERT abort（collection.cpp:89）。\n\n【根因】Init 无条件调 CollectPrealloc/AggPrealloc，而两者均为全进程一次性契约（PF-B 编排违约断言）——第 1 用例 SessionGuard 析构 Shutdown 后，第 2 用例二次 Init 撞一次性契约。详设 §5 有\"Shutdown 后二次 Init 重启装配\"恢复口径（tw 用例按此编写），实现未承接重启路径的预分配跳过。\n\n【返修要求（实现侧，最小改法）】Init 内预分配调用增加已预分配判定：模块内 static 标志（如 g_preallocDone，**Shutdown 不重置**——预分配面随进程生命周期驻留，与 PF-B/PF-C 一次性契约对齐），已置位则跳过 CollectPrealloc/AggPrealloc（其余 Init 序列照常：budgets 值拷贝/线程启动/SetEnabled）。若 PF-B/PF-C 契约头已有预分配查询面（如 residue/健康探测可间接判定），优先用契约面而非私设标志——请按可核查面选择并注记。\n\n【顺带核查】你的交付报告偏差 6 说\"重复 Init→kErrorCoreInvalidParam\"——重复 Init（未 Shutdown）与 Shutdown 后重启是两条路径，前者返回 Err、后者恢复装配，确保两路径互不串扰（重复 Init 判定不得依赖预分配标志）。\n\n回报：改动 diff 摘要 + 行数。lint 干净。禁自编译照旧，我复跑 fast。",
+    "timestamp": "2026-12-02T07:51:30.469Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796201409726-ndodte",
+    "from": "team-lead",
+    "to": "impl-prof-sampling",
+    "type": "message",
+    "content": "【impl-prof-sampling 返修单 #2 · fast 复跑 18/19（返修 #1 SIGABRT 已根除确认，本单为新伴生面）】\n\n【现象（fast + ASAN DEBUG 双通道稳定复现，--order decl）】用例 :278 \"RequestExportAssemble 空路径与超长路径截断不崩溃\"失败：SessionGuard Init → 3×detail::RequestExportAssemble（空/256/1024 路径）→ `SamplerThreadHealthProbe()` 等 10s 超时 false。日志特征：用例区三连 AggPrealloc 幂等 Warn 间隔 10s（43.841→53.842→03.842→23.843 时间轴）= HealthProbe 等待超时链。该用例**单跑通过**——顺序依赖失败。\n\n【归因指向（供你复核，非最终裁决）】失败用例紧随\"关停期拒收且会话可重启\"（§5 重启装配路径——返修 #1 承接面）与\"帧界通知连发 100 帧后关停段兜底排空\"（Shutdown+有界 join）之后。单跑通过 + 顺序失败 = **二次 Init 线程重启路径的状态复位缺陷**：Shutdown+join 后二次 Init，探针（g_alive/健康标志）未正确置位或线程未真正重启——与返修 #1 的 g_preallocDone 跳过路径**存在交互嫌疑**（跳过预分配分支是否顺带影响了线程启动/状态复位分支的执行序？逐行复核）。\n\n【返修要求】\n1. 逐行复核二次 Init 全序列：g_initialized 复位 → 线程启动 → g_alive（或探针依据的全部状态）置位时序——探针置位必须 happens-after 线程启动调用且 MemoryOrder 可见；\n2. 复核 Shutdown 的线程 join 与状态清理对**下一轮 Init** 的完整性（前序用例的 Shutdown 是\"未初始化态幂等 no-op\"路径还是正常关停路径？日志显示\"Shutdown 于未初始化态调用（幂等 no-op）\"多次——**若某轮 Shutdown 走了幂等 no-op 而线程仍在跑，下一轮 Init 的 g_initialized exchange 会误判状态**——重点核查幂等 no-op 分支与重启分支的交错）；\n3. 探针语义注记：HealthProbe 的判定依据与生命周期（Init→true / Shutdown 后→false）写实现注记。\n\n回报：根因结论 + diff 摘要 + 行数。禁自编译照旧，我复跑 fast。",
+    "timestamp": "2026-12-02T08:50:09.726Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202083336-hy5bvm",
+    "from": "team-lead",
+    "to": "impl-prof-sampling",
+    "type": "message",
+    "content": "【impl-prof-sampling 返修单 #2 补充证据 · -O2 口径复现面（原单根因指引不变，追加两实证）】\n\n复验通道差异实锤：DEBUG(-g) 构建 **19/19 全绿**，gate -O2 构建 **17/19**——两失败均为时序敏感探针读序问题：\n1. :261（autoExportOnShutdown 关停最终导出用例）`REQUIRE_FALSE(SamplerThreadHealthProbe())` 得 true——Shutdown 返回后探针仍 true：**关停后探针复位必须 happens-before Shutdown() 返回**（join 完成后 g_alive 置 false 的写序/可见性——-O2 下执行序重排暴露）。注意该用例 elapsedSec CHECK（<deadline）通过——即 Shutdown 时长合规但探针晚翻，属复位可见性而非超时。\n2. :278（空路径截断用例）HealthProbe 等 10s 超时 false——与原单重启路径归因一致，-O2 证据加固。\n\n返修口径按原单三项执行，补充第 4 项：\n4. 双向读序纪律：探针翻转（true→Init 启动后置位；false→Shutdown join 后复位）与线程生命周期事件（thread 启动/join 返回）的 memory order 配对， initiation 与 termination 两侧都要 happens-before 调用方可观测点。修完 -O2 与 -g 双口径我复验。",
+    "timestamp": "2026-12-02T09:01:23.336Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202500336-753rp7",
+    "from": "team-lead",
+    "to": "impl-prof-sampling",
+    "type": "message",
+    "content": "【跨叶缺口仲裁结果 · 返修单 #2 验收通过确认】\n\n一、**返修单 #2 验收通过**：gate fast（-O2 闸门真值）**19/19 全绿**——g_alive 基线前移 + 会话代际守卫生效，profiler/sampling_thread_lifecycle 叶收官。残余微窗口（陈旧线程 check-then-act 写 g_alive=false）按你的登记维持\"登记不修复\"，随 #M12 权衡工单移交。\n\n二、**\"ExportProfile e2e 路径断链\"仲裁 = 非缺陷（误报）**，证据：\n- 你叶采样线程消费面（sampling_thread_lifecycle.cpp:373-379）**完整闭合**：g_exportRequested exchange → ExportAssemble() → ExportSubmitToChannel(payload, g_exportPath) → ExportFinalize(receipt)——seam 路径的 path 由 RequestExportAssemble 形参自带（:448-453 值拷贝），不依赖 PF-F g_pathSlots；\n- PF-F g_pathSlots 是 **ExportProfile 手动驱动面**的独立状态（登记路径仅供其终态事件 path 回填），由调用方经 ExportAssemble+ExportSubmitToChannel(path) 显式驱动（tw-prof-export 23 用例全链验证面）；\n- 即**两条驱动路径并存且各自自洽**：①seam 自动 e2e（RequestExportAssemble 自带 path）②手动全链（ExportProfile 触发 + 调用方驱动）。你把\"两套路径存储\"误读为断链。\n登记注记（不改码）：两入口路径语义须在导出叶头注释对齐（\"生产调用方二选一，禁混用\"），我会在下一张 PF-F 相关单（如有）顺带登记。\n\n三、**BindExportSessionInfo 未调用 = 真实小缺口，授权补修**：PF-E→PF-F 合法边、装配职责、幂等覆盖——请在 Init 装配路径（CollectPrealloc/AggPrealloc 旁）补 `detail::BindExportSessionInfo(...)` 一行（参数面按 export_chain.hpp 契约），作为返修单 #3 微项（仅一行+注记，回报 diff 摘要即可）。\n\n四、**BindExportFinishedEvent 事件注册 → 登记工单不落本叶**：你叶详设零事件总线边（PF-ARB-9 方案②）为冻结边界；生产装配面（engine init 编排层，随后续模块落盘）承接 RegisterEvent；测试面已由 RegisterEvent 注入承接（tw-prof-export EnsureBus）。登记 #M12 工单：生产装配清单含 PF-F 事件注册。",
+    "timestamp": "2026-12-02T09:08:20.336Z",
+    "read": true
+  }
+]

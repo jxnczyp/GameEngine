@@ -52,3 +52,13 @@
 {"ts": "2026-12-01T20:53:23", "event": "update", "cluster": "asset-A", "phase": "testing", "note": "簇级编译+链接验证通过（严格口径 0 错 0 警；U 符号全落 core 合法依赖面）；stb_image.h 已投放 src/asset/loaders/（278442B）；decoders 500 行恰达红线"}
 {"ts": "2026-12-01T20:53:23", "event": "update", "cluster": "profiler-A", "phase": "testing", "note": "三 TU 编译 0 错 0 警 + ld -r 合并验证（7 U 全落 core 面）；二轮返修收敛（collection const 指针/agg 作用域遮蔽）；macros 360/collection 464/agg 495 行"}
 {"ts": "2026-12-01T21:23:35", "event": "update", "cluster": "asset-A", "phase": "tested", "note": "asset/decoders 收官：fast 全绿（21 用例·249 断言·DEBUG）+ full 四态（RELEASE×2/NOEX×2/DEBUG×2 全 exit 0，无 trap 类用例不适用）；簇级编译+链接双段过；stb_image.h 已投放；tw 样本 3 根因返修验证生效（impl 零返修）；gate.py 递归 glob+impl_extra 增量记档"}
+{"ts": "2026-12-01T22:24:12", "event": "update", "cluster": "profiler-A", "phase": "tested", "note": "profiler-A 收官：三叶 fast 全绿（macros 18/18·183 + collection 28/28·154246 + agg 18/18·16653）+ full 四态（RELEASE×2/NOEX×2/DEBUG×2 全 exit 0，macros 裁剪态 3/3，无 trap 类用例不适用）。返修链：collection 4 张（空槽语义×跨叶集成/注册幂等/代际戳降级归 agg）+ agg 2 张 + macros 2 张。仲裁工单：PFA-PERF-1（20ns 合同实测超支，过渡 30ns）+ PFC-T3（代际戳退役态，降级 Warn）"}
+{"ts": "2026-12-01T22:27:41", "event": "unblock", "target": "scene/transition"}
+{"ts": "2026-12-01T22:27:41", "event": "unblock", "target": "scene/facade"}
+{"ts": "2026-12-01T22:27:41", "event": "unblock", "target": "scene/instantiate"}
+{"ts": "2026-12-01T22:27:41", "event": "unblock", "target": "scene/prefab"}
+{"ts": "2026-12-01T22:27:41", "event": "unblock", "target": "asset/guid"}
+{"ts": "2026-12-01T23:07:15", "event": "update", "cluster": "profiler-B", "phase": "testing", "note": "簇级编译+链接双段闸门通过（编译零错含 io_channel TU；链接全符号解析，Core §2.9 通道真实实现接通）"}
+{"ts": "2026-12-01T23:07:15", "event": "update", "cluster": "scene-B", "phase": "testing", "note": "簇级编译+链接双段闸门通过（编译零错；链接经临时 Asset 替身 TU 口径闭合，真实实现随 asset-E）"}
+{"ts": "2026-12-02T02:26:51", "event": "update", "cluster": "scene-B", "phase": "tested", "note": "#M12 收官：fast 八叶全绿 + full 四态 5 叶全绿（含 prefab 回炉三单），rand 抽验 prefab/instantiate ×3 绿"}
+{"ts": "2026-12-02T02:26:51", "event": "update", "cluster": "profiler-B", "phase": "tested", "note": "#M12 收官：full 四态 3 叶全绿（export/settled 旁路+sampling NOEX 修/collection RELEASE 裁剪备案）"}

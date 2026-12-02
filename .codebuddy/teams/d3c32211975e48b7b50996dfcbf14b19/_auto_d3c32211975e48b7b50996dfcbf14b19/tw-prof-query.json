@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796197751889-zg2gib",
+    "from": "team-lead",
+    "to": "tw-prof-query",
+    "type": "message",
+    "content": "【tw-prof-query 返修单 #1 · profiler-B 簇 fast 9/20 失败归因（DEBUG 档，--order decl）】\n\nfast 结果：20 用例 11 过 9 败。**逐用例单跑取证后归因全部在测试侧**（实现零返修项）：7 处为用例间顺序状态污染（单跑全过）、2 处为用例逻辑缺陷（单跑亦败）。\n\n【真缺陷 ①（必改）】\"门控翻转后查询恢复与关断态释放\" :572 `QueryCounterValue(z)==7` 得 0：\n关断态下 `CounterAdd(z,7)` 是**门控零写入**（PROF_COUNTER 展开 = 门控读前置，关断时空转——PF-A 宏契约），计数 7 从未入表，DoSwap 后表值 0，GateFlip(true) 后仍读 0。tw 误解为\"关断态打点仍记录、仅查询屏蔽\"。返修：改为**开态打点 → 关断态查询零值 → 翻转开启恢复读 7** 的三段序（CounterAdd 移到 GateFlip(true) 之后首次 DoSwap 前；先关断验证四查询空态，再开态 DoSwap+断言）。\n\n【真缺陷 ②（必改）】\"查询与交换点并发一致性持权跨交换\" :788 errs==2000（单跑稳定复现）：\nr2 线程断言 `SnapshotZoneTree(h).entries.size() != heldTree.entries.size()` 恒真错——heldTree 取自首交换点（含 SubmitTicks 记录的 zone），后续 writer 持续 SwapPointExecute 消费清空记录，新 front 帧 zone 无记录 → 聚合树**空 zone 剔除**语义下 entries.size()==0 ≠ heldTree.size()——帧内容演化合法，非竞态。r2 的意图（树句柄反复取得/释放无尾窗竞态）保留 IsValid+Release 面+SnapshotZoneTree 不崩即可，**删除 size 恒等断言**（旧快照不可变已由 r1 的 heldFrame 校验覆盖）。\n\n【顺序污染 7 处（同批返修）】:475（breaches 119≠128，丢 9 = 前序用例残留事件混入 MPSC 队列派发）、:603/:625（发布面 0）、:712（单跑过）、:861（dispatched 0）、:941（leak 1）、:980（acc 0）——单跑全过，--order rand 5 败亦证随机序敏感。污染面 = 用例间共享 EventBus 会话/订阅 + g_breaches static 累计 + 门控残留。返修口径（统一模式，对照 test_aggregation_snapshot.cpp 用例自持先例）：\n1. 每用例**收尾三件套**：DispatchPending 排空到零 → 退订 breach 订阅句柄 → ClearBreaches()（凡 SubscribeBreach 的用例一律）；\n2. 每用例**开头归零面**：ClearBreaches() + 确认队列空（DispatchPending 后断言 g_breaches 尺寸符合本用例预期起点）；\n3. GateFlip 收尾复位纪律：凡开态用例结尾 GateFlip(false)（大部分已有，补漏）；\n4. 禁跨用例依赖 front/计数表状态——每用例自建 zone id 与帧号段（已做，保持）。\n\n返修后自查：--order decl 全绿 + **--order rand ≥3 轮全绿**（随机序是本叶验收口径，污染类缺陷必须随机序验证）。回报产物行数+返修点清单，我复跑 fast。",
+    "timestamp": "2026-12-02T07:49:11.889Z",
+    "read": true
+  }
+]

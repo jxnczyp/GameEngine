@@ -1,24 +1,8 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-01T21:23:35",
+  "updated_at": "2026-12-02T02:26:51",
   "arbitration": {
-    "blocked": {
-      "scene/transition": [
-        "GATE-ASSET-MODULE-1"
-      ],
-      "scene/facade": [
-        "GATE-ASSET-MODULE-1"
-      ],
-      "asset/guid": [
-        "GATE-ASSET-MODULE-1"
-      ],
-      "scene/instantiate": [
-        "GATE-ASSET-MODULE-1"
-      ],
-      "scene/prefab": [
-        "GATE-ASSET-MODULE-1"
-      ]
-    }
+    "blocked": {}
   },
   "leaves": [
     {
@@ -159,11 +143,11 @@
     },
     {
       "id": "scene/instantiate",
-      "status": "frozen"
+      "status": "tested"
     },
     {
       "id": "scene/prefab",
-      "status": "frozen"
+      "status": "tested"
     },
     {
       "id": "scene/transition",
@@ -400,7 +384,7 @@
         "rahi-G",
         "scene-A"
       ],
-      "phase": "pending"
+      "phase": "tested"
     },
     {
       "id": "scene-C",
@@ -490,7 +474,7 @@
       ],
       "est_lines": 800,
       "deps": [],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "profiler-B",
@@ -503,7 +487,7 @@
       "deps": [
         "profiler-A"
       ],
-      "phase": "pending"
+      "phase": "tested"
     },
     {
       "id": "app-A",

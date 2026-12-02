@@ -52,5 +52,14 @@
     "content": "【返修单第 2 张 · profiler/aggregation_snapshot — HistoryWindow 代际戳误报态（详设缝隙裁决）】\n\nfast 复跑定位：用例间/跳帧查询场景必触发你的 :413 KASSERT（\"HistoryWindow span 跨采样线程交换点持有\"）——真因：**g_histStampSet 一旦置位永无退役路径**（span 是 POD view，无 close API；\"重取刷新\"仅覆盖连续每帧查询者），任何读者合法跳帧（帧 N 取窗口、帧 N+1 不查询）后交换点即 abort。实测：decl 序第 5 用例取窗口打戳 → 第 6 用例 DoSwap → 交换点 retiredGen≠stamp → SIGABRT。详设 PFC-T3=A 冻结了机制方向但未覆盖此态——属详设缝隙。\n\n【主会话裁决（可逆最小修正）】：:413 KASSERT 改为一次性 Warn + 重置 stamp（g_histStampSet=false）：\n```cpp\n#ifndef NDEBUG\n    if (g_histStampSet && g_histStampGen != retiredGen) {\n        // PFC-T3 方案 A 违约线索（R2 P2-4 跨帧缓存嫌疑）。裁决注记：详设未覆盖\n        // 「读者合法跳帧」退役态——POD span 无退役 API，旧 stamp 无法区分违约持有\n        // 与未再查询，DEBUG 崩溃会误伤合法跳帧读者。降级为一次性 Warn + 重置；\n        // 强检测语义回归候选登记 guardian 队列（PFC-T3 实现语义仲裁工单）。\n        Log(LogLevel::Warn, \"profiler.agg\", \"HistoryWindow 代际戳跨交换点未刷新（跨帧缓存嫌疑，降级警告）\");\n        g_histStampSet = false;\n    }\n#endif\n```\nLog 引用经 core 契约头（与门控翻转 Warn 同面）。保留 :488 打戳不动。\n\n另登记：你的 kAggThreadSlotScan 全槽扫描与 collection 空槽新语义（open=false）已兼容实测 ✓。修后回报改动行与 lint。禁自编译不变。",
     "timestamp": "2026-12-02T05:21:37.465Z",
     "read": true
+  },
+  {
+    "id": "msg-1796198906564-c88hr3",
+    "from": "team-lead",
+    "to": "impl-prof-agg",
+    "type": "message",
+    "content": "【impl-prof-agg 返修单 #1 · fast gate 驱动（aggregation_snapshot.cpp 排空扫描上界）】\n\n【根因（fast 实证）】SwapPointExecute 逐槽排空循环 :322 `for (slot = 0; slot < kAggThreadSlotScan; ++slot)` ——kAggThreadSlotScan=32 为 ProfigilerConfig v1 默认假设**硬编码**；实际 threadSlotCapacity=16 时，slot 16..31 ≥ 槽容量 → SlotDrainOpen 撞\"真非法索引（≥槽容量）DEBUG 断言\"（collection.cpp:261，PF-B 契约行为正确）。KASSERT 日志：`SlotDrainOpen 非法槽位（slot=16 capacity=16)`。\n\n【返修】扫描上界改运行时实际容量（PF-B 配套只增通道 `CollectSlotCapacity()` 正在 impl-prof-collection 侧交付，仅增零改）：\n```cpp\nconst core::u32 slotCap = core::Min(core::u32{kAggThreadSlotScan}, CollectSlotCapacity());\nfor (core::u32 slot = 0; slot < slotCap; ++slot) {\n```\n- 未预分配（capacity=0）→ 循环零迭代（比现状更早空转，语义无损）；\n- Min 面若 core 无 u32 Min 用三元；kAggThreadSlotScan 常量保留作默认硬顶注释更新（\"v1 默认值\"→\"默认硬顶，运行时以 CollectSlotCapacity 为准\"）。\n- 注：DoSwap 保底调用链（tw-prof-export IsProcessSettled 探测）曾撞 aggregation_snapshot.cpp:465/473 非法句柄 KASSERT——那是\"未发布 front 时 SnapshotAcquire 无效句柄直入 SnapshotFrameStats\"路径（tw-prof-query P2 报告同源，aggregation_snapshot.cpp:290-292），与本返修无关，属既有登记缺陷，不在本单范围。\n\n回报：diff 摘要 + 行数。禁自编译照旧，我复跑 fast。",
+    "timestamp": "2026-12-02T08:08:26.564Z",
+    "read": true
   }
 ]

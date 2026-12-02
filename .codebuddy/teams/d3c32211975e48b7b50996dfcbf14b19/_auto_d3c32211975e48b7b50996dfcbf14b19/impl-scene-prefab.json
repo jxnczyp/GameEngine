@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796201603800-qjlxhv",
+    "from": "team-lead",
+    "to": "impl-scene-prefab",
+    "type": "message",
+    "content": "【impl-scene-prefab 返修单 #1 · fast gate 实证（单跑复现，非顺序污染——上一轮 :588/:889 归因\"顺序污染\"在此修正：当时该缺陷被 stub 残留叠加掩盖，ResetStubs 修净后单跑暴露真缺陷）】\n\n【现象（DEBUG DEBUG-g 构建实证）】\n- t03\"CreatePrefabFromEntities 往返全等\"单跑失败：CreatePrefabFromEntities Ok → InstantiatePrefab **失败**（ri.IsOk false）；ecs.cmdbuffer 反复 Warn：`Add 入队引用死实体/占位（index=3 gen=1 / index=4 gen=1）——flush 将跳过`；\n- t06\"嵌套深度 64\"同模式失败（InstantiatePrefab 失败 + 同款死实体 Warn）；\n- t03/t06 共性 = InstantiatePrefab 命令面（多实例段/深层树段），t02 扁平单实例通过。\n\n【根因指向（供你复核）】InstantiatePrefab 构造 CB 命令时，Add 类命令引用的实体句柄为**死实体/代际失效句柄**。嫌疑路径：\n1. 实例化实体创建（CreateEntities/占位）与组件 Add 命令之间的句柄代际/有效性错配（创建返回的句柄与 Add 引用的句柄不一致——如重建 CommandBuffer 后句柄重取）；\n2. 多实例共存段：第一次实例化的实体在第二次 InstantiatePrefab 的命令构造中被误引用（区间/游标复用错位）；\n3. CB flush 时序：实例化命令依赖同批先行的结构变更（建实体）flush 后才能 Add——同批引用未 flush 实体应为合法占位（ecs.facade 支持），若 prefab 侧在引用前做了独立 flush/destroy 导致占位失效——结合\"gen=1\"代际值核查重建序。\n\n【返修要求】定位死实体引用的确切命令与句柄来源，修复后注记根因（一句话）；如涉 ecs.facade 命令面契约疑问，回传我做跨叶对账，勿擅自改 ecs 叶。回报：根因结论 + diff 摘要 + 行数。禁自编译照旧，我复跑 fast。",
+    "timestamp": "2026-12-02T08:53:23.800Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203198972-pzc9oq",
+    "from": "team-lead",
+    "to": "impl-scene-prefab",
+    "type": "message",
+    "content": "【impl-scene-prefab 返修单 #2 · v2 重写复验实证 3/8（你报告的证据链为纸面推演，实测替身 payload 为 v1 裸文档，已单发 tw 适配单）——本单 = 一行级防御性返修】\n\n【实证根因】tw 替身链 `RegisterPrefabText(SaveText(src.root))` 把裸 SerializeLevel 文档直接注册 → v2 InstantiatePrefab 容器解析 0 member → :188 `payload.value.empty()` 判定路径 → Ok(Null)。其中暴露一个**格式不符静默吞**问题：\n\npayload **非空**但**非容器格式/0 member** 时返回 Ok(Null)（空 Prefab 语义）——违背\"错误不静默\"（API-R04）：真空 Prefab（payload.value.empty() 空字符串）→ Ok(Null) 合理；**有内容但容器头解析失败或 0 member** → 应 InvalidParam 显式失败（区分\"真空\"与\"格式不符/半成品\"——S-6 loader 误注册裸文档时静默 0 实体会被编排层当成功吞掉）。\n\n【返修】InstantiatePrefab 容器解析段（:188 附近）：\n- payload.value.empty() → Ok(Null)（保留）；\n- 非空 payload 的容器头解析失败 / 解析得 0 member → `kErrorSceneInvalidParam` 显式失败（错误文本区分两种情形：\"容器版本头缺失/格式不符\" 与 \"容器 0 成员\"）。\n零签名改动；CreatePrefabFromEntities 对\"输入实体集为空→空集拒绝\"路径产出什么 payload 自查（不应产出 0 member 合法容器——空集已拒绝，故 0 member 容器仅可能来自异常路径，显式失败合理）。\n\n回报：diff 摘要 + 行数，禁自编译照旧。tw 适配单落地后我复跑 fast。",
+    "timestamp": "2026-12-02T09:19:58.972Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203731937-fy76bd",
+    "from": "team-lead",
+    "to": "impl-scene-prefab",
+    "type": "message",
+    "content": "【impl-scene-prefab 返修单 #3 · v2 复验 6/8（你 #2 与 tw #3 均落位生效；余 2 失败归你，合并一单两点）】\n\n■ 点一：空 Prefab 契约被 #2 防御面误伤（:727 段，\"容器 0 成员\" 0x10002）\n返修 #2 第 2 改动（members==0 → InvalidParam）与空 Prefab 边界契约冲突：**合法空 Prefab = 容器头有效 + 根壳树有效 + members==0**（tw BuildEmptyContainer 替身构造即此形态——S-6 loader/手工构造空 Prefab 为合法场景，Create 拒空集不代表空 Prefab 不存在）。修法：**回退第 2 改动**——members==0 且容器头解析成功 → 恢复 Ok(Null)；仅保留第 1 改动（版本头解析失败 → InvalidParam ✓ 正确保留）。空 Prefab 合法性由容器头有效性承载，\"格式不符\"与\"合法空\"由此精确二分。\n\n■ 点二：v2 容器深度预算回退（:1005 段，t06 64 层单跑实锤——\"codec EncodeText 嵌套深度超限\"）\nv2 产出路径若对 member 树嵌进壳树统一 EncodeText：总深度 = 成员 64 层 + 壳层 > codec 编码上限（S-5a 承诺 64 恰边界可承载，v1 裸文档 ✓、v2 ✗ = 能力回退）。修法：member 序列化必须**独立 EncodeText**（每成员 ≤64 上限不变，\"data 字节块承载标准 Scene 单文档原文\"的 v2 定义本就要求如此），壳树深度 ≤2 独立编码——**分块编码**，禁止嵌套统一编码。若盘上实现已是分块而超限另有源头，回传具体编码调用链再裁。\n\n两点半决策 within prefab.cpp，零签名改动。回报 diff 摘要 + 行数，禁自编译照旧。",
+    "timestamp": "2026-12-02T09:28:51.937Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203979419-82ojlg",
+    "from": "team-lead",
+    "to": "impl-scene-prefab",
+    "type": "message",
+    "content": "【返修单 #3 裁决回传 · 点二归 codec 叶（#1 已发），你叶零改动】\n\n点一（0 member 回退 Ok(Null) + 头解析 InvalidParam 二分）落位确认 ✓。\n\n点二裁决：采纳你 (a) 的语义化变体——**root 免档**（EncodeText/DecodeText 深度按实体嵌套计，壳节点免档）而非裸调 kMaxParseDepth+1——依据详设 :194 \"嵌套超深（>64）拒绝\"主语 = 实体嵌套，壳为实现细节不占预算；防护裕量实质不变。**返修单已发 impl-scene-codec（tested 叶回炉）**，含波及面清单（codec/level_ops/两 tw 自查 + 你叶 t06 \"64 通过/65 拒绝\"断言不动——65 实体 = 实体 depth 64 > 64 → 免档后仍拒 ✓）。\n\n另：你对返修单 #1 \"CreatePrefabFromEntities Ok 实证应属误读\"的勘误已收到并认可——当时失败点同在 create、被死实体 Warn 噪声掩盖（v1/v2 容器均不可产 64 层链）——该勘误记档，**t06 的 create 失败自 v1 时代即存在**（非 v2 引入），归因链修正。\n\n你叶状态 = 等待 codec #1 落位后统一复验（t06 应转绿）。",
+    "timestamp": "2026-12-02T09:32:59.419Z",
+    "read": true
+  }
+]

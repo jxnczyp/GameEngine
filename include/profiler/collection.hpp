@@ -89,6 +89,11 @@ struct ResidueStats {
 // [Game]（PF-E 关停自检供数）残留统计。
 [[nodiscard]] ResidueStats CollectResidueStats();
 
+// [Any]（PF-C 排空扫描上界供数）线程槽容量查询（CollectPrealloc 登记值；未预分配 = 0）。
+// O(1) 纯读零锁（容量 Init 期写定后只读）。只增通道备案：PF-C 扫描上界需运行时
+// 容量（kAggThreadSlotScan 硬编码 32 与配置失配，fast gate 实证），零既有签名改动。
+[[nodiscard]] core::u32 CollectSlotCapacity();
+
 // ---- 写侧内联入口（PF-A 三态① 聚合内联路径落点，详设 §1.4 划界表第三行）----------
 
 // [Any] 取 CpuTick + 惰性槽注册检查；零锁零分配（进入本调用已被 PF-A 门控前置

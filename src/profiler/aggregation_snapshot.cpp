@@ -27,7 +27,7 @@ namespace {
 
 constexpr core::u32 kZoneNameMax = 64;          // Zone 名存储上限（截断 + DEBUG 断言）
 constexpr core::u32 kAggFrameRecordCap = 4096;  // 聚合记录容量硬顶（ProfilerConfig v1 默认值）
-constexpr core::u32 kAggThreadSlotScan = 32;    // 排空扫描槽上限（ProfilerConfig v1 默认值）
+constexpr core::u32 kAggThreadSlotScan = 32;    // 排空扫描默认硬顶（运行时以 PF-B CollectSlotCapacity 为准）
 constexpr core::u32 kRcSentinel = 0xFFFF'FFFFu; // 槽池驻留标记（引用计数状态字）
 constexpr core::u32 kMinAlign = 16;             // MemAlloc 契约对齐下限（陷阱④：16 非 8）
 
@@ -319,7 +319,12 @@ core::u32 SwapPointExecute(core::u32 frameIndex) {
     }
 
     // 2) 逐槽排空（O(本帧记录数)，容量硬顶）+ Zone 聚合（登记序归并 + 异常二次校验）
-    for (core::u32 slot = 0; slot < kAggThreadSlotScan; ++slot) {
+    // 扫描上界 = 运行时实际槽容量（PF-B CollectSlotCapacity 只增通道，返修单 #1），
+    // 以 kAggThreadSlotScan 为硬顶；capacity=0（未预分配）→ 循环零迭代提前空转。
+    const core::u32 slotCap = kAggThreadSlotScan < CollectSlotCapacity()
+                                  ? kAggThreadSlotScan
+                                  : CollectSlotCapacity();
+    for (core::u32 slot = 0; slot < slotCap; ++slot) {
         DrainView view = SlotDrainOpen(slot);
         if (!view.open) {
             continue; // 未注册/无消费视图槽

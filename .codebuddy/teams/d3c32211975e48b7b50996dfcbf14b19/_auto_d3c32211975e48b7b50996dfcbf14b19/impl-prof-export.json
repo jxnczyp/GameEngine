@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796195161595-8wmje2",
+    "from": "impl-core-platform-io",
+    "to": "impl-prof-export",
+    "type": "message",
+    "content": "状态同步（impl-core-platform-io）：§2.9 统一 IO 投递通道已落位完成——include/core/platform.hpp 增量 +49 行（IoSubmitToken/IoSubmitWrite/IoSubmitPoll + platform_detail::IoChannelPump 声明）+ src/core/platform/io_channel.cpp 新 TU 236 行。三态承载映射与 profiler/export_chain 消费先例逐字对齐（Pending=0x0001_0008 Busy 承载/Done=kErrorOk/Err=terminalCode 透传）。你的 export_chain.cpp 引用的 core::IoSubmit* 三符号现已可用，可配合主会话复跑 profiler-B 簇级编译闸门。完整交付报告已发 team-lead。",
+    "timestamp": "2026-12-02T07:06:01.595Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796195207713-q3fi76",
+    "from": "impl-core-platform-io",
+    "to": "impl-prof-export",
+    "type": "message",
+    "content": "收到，两点语义注记确认无异议，通道侧口径闭合：\n\n1. 失效/复用票据 Poll 回退 Pending——同意你们\"正常路径不触该分支 + 关停截止时间 Unconfirmed 兜底\"的判断；通道侧该分支属防御语义（代际复用防护），不会向正常单飞行链发布错误终态。\n\n2. 满载 Busy 收口差异——已记录：通道侧遵循详设 §4.4\"调用方下帧重试投递\"的一般语义，但重试策略归调用方叶，本叶不编排；export 按其详设 §5 以 0x0010_0001 + ok=false 终态收口（用户重试再触发）是其冻结契约内的合法消费形态，两者不冲突。若 PF-E 编排后续需要自动重试，在其叶内对 ExportSubmitToChannel 失败返回做编排即可，通道与 export 契约均不变。\n\nprofiler-B 簇编译无我侧阻塞项。",
+    "timestamp": "2026-12-02T07:06:47.713Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796199301849-tq6hur",
+    "from": "team-lead",
+    "to": "impl-prof-export",
+    "type": "message",
+    "content": "【impl-prof-export 返修单 #2 · fast gate ASAN 实证（export_chain.cpp:163-166 PublishFinished 栈上 payload 生命周期违约）】\n\n【根因（ASAN 定位，非猜测）】\n`PublishFinished` :163 `ProfileExportFinished payload{...}` 为**栈上局部对象**，:165-166 Publish span 指向其栈地址。EventBus 契约（eventbus.cpp:279-299）：主线程 Publish = 同步派发（栈活，安全）；**非主线程 Publish = 仅入队（TryPush 值拷贝 Event 结构——span 指针原样保留，不拷贝缓冲）→ DispatchPending 主线程延迟派发**。ExportProfile 全链的终态事件在**采样线程**发布 → 入队 → 主线程 DispatchPending 消费时**发布者栈早已弹栈** → OnExportEvent 读 ev.payload.data() 悬垂栈地址 → SEGV（ASAN：memmove READ 0x0，test_export_chain.cpp:150，\"触发组装回执全链并发与快照隔离\"用例稳定复现；--order decl fast exit=139）。\n\n【返修（与 g_pathSlots 同款静态承载先例）】\npayload 改静态槽承载：模块内 `ProfileExportFinished g_finishedSlots[kPathSlotCount]`（或并入现有路径环形槽区，kPathSlotCount=4 环形游标同款——\"S0 派发前不被覆盖\"语义同样适用：4 槽环形 ≥ 同拍未派发终态事件上界），PublishFinished 写入静态槽后 Publish span 指向该槽。静态槽生命周期 = 进程驻留 ≥ 任意派发时点，队列满载丢弃场景槽复用安全（丢弃=无派发）。注：slot 游标原子递增与路径槽共用/独立由你按数据面裁决，注记即可。\n\n【附带确认（tw-prof-export 注记①，本单不扩）】g_activeSlot relaxed 注记维持低风险登记不动；本单仅 payload 承载面。\n\n回报：diff 摘要 + 行数。禁自编译照旧，我复跑 fast。",
+    "timestamp": "2026-12-02T08:15:01.849Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203565610-52sbsi",
+    "from": "team-lead",
+    "to": "impl-prof-export",
+    "type": "message",
+    "content": "【impl-prof-export 返修单 #3 · 关停 Completed 用例根因实锤（实现自身路径矛盾，非槽泄漏——io #2 的 Pending 泄漏判定在本现象上不成立，其同槽双 claim 修复独立保留）】\n\n【取证链】\n1. 二分定位：关停 Completed 用例**单跑即败**（12 断言 10 过 2 败）——排除槽泄漏/前序污染（前缀二分全配对失败实为配对名尾注问题，已排除）。\n2. 日志特征：**零 MakeErr** + 终态事件 ok=false + 文件不存在 + outcome==Completed（:1405 CHECK 过）。\n3. 静默分支锁定：export_chain.cpp:269-272 `PublishFinished(false) + ResetChain + invalid` **零日志**——四条件（settled/!payload.ok/bytes.empty/path.empty）中唯一吻合者 = **g_shutdownSettled**。\n\n【根因（实现自身路径矛盾）】\nExportExecuteForShutdown :304 入口**自置 g_shutdownSettled=true** → 循环内 :312-314 `ExportSubmitToChannel(g_assembled, g_pathSlots[slot])` → :269 第一条件 `g_shutdownSettled` 拦截 → **内部投递必然失败** → PublishFinished(false) + ResetChain + invalid → 下一循环 else 分支（无 pending/assembled/receipt）→ ResetChain + **Completed**（anyFailure 未置）——与实测\"Completed + ok=false 事件 + 无文件\"完全吻合。\n详设 §4.4 语义：settled 拒收的是**外部新请求**（ExportProfile 新登记）；**关停段兜底排空的内部投递必须放行**（ExecForShutdown 的存在意义）。\n\n【返修】\n:269 检查对 ExecForShutdown 内部投递旁路——最小改法（择一）：\na. 模块内 `bool g_internalShutdownSubmit = false;` RAII/作用域标志：ExecForShutdown 循环内 submit 前置位、返回后复位；:269 条件改 `g_shutdownSettled && !g_internalShutdownSubmit`；\nb. 或 :269 拆分：settled 检查仅留 ExportProfile 入口（其调用方登记面已有独立拒收），ExportSubmitToChannel 只保留 payload/path 校验——但需确认 ExportSubmitToChannel 无外部直调面依赖 settled 拒收语义（tw 用例 23\"关断态请求拒收\"打在 ExportProfile 面 ✓）。\n你侧按实现结构选择，注记语义边界。同槽双 claim 修复（io #2，:112-115 区）不影响本单。\n\n【连带处置】\n- 用例 20 Completed 单跑即败 = tw 用例设计无问题（:1393 REQUIRE 过证明 ExportProfile 面正常）；\n- **Unconfirmed/FailedSettled 用例（21/22）同机制自查**：FailedSettled 走 poll 终态路径不受 :269 影响 ✓；Unconfirmed 的\"泵+二次收口 Completed\"若经内部 submit 同样命中——你的返修一并覆盖。\n回报：diff 摘要 + 行数，禁自编译照旧，我复跑 fast。",
+    "timestamp": "2026-12-02T09:26:05.610Z",
+    "read": true
+  }
+]

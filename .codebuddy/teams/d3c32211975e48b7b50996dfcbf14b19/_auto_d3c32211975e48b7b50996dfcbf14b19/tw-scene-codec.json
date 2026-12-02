@@ -7,5 +7,14 @@
     "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796184332563\",\"timeout_ms\":60000,\"reason\":\"scene-B 簇收官 tested，编排裁定解散。t02 夹具常量缺陷的教训已归集（测试夹具常量须长度/结构锚定断言）。感谢，解散。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T04:05:32.563Z\"}",
     "timestamp": "2026-12-02T04:05:32.563Z",
     "read": true
+  },
+  {
+    "id": "msg-1796204030629-s736s3",
+    "from": "team-lead",
+    "to": "tw-scene-codec",
+    "type": "message",
+    "content": "【tw-scene-codec 联动自查单 · codec #1（root 免档语义）波及面】\n\n背景：codec 叶返修 #1 落位中——EncodeText/DecodeText/EncodeBinary/DecodeBinary 四入口深度语义改为**实体嵌套深度计（根壳免档）**，文档树深 ≤ kMaxParseDepth+1 放行、> +1 拒；kMaxParseDepth 常量值不变。\n\n自查要求（不必等 impl 落位，可并行预查）：\n1. 全文件深度断言扫描：凡以**树深**口径构造的边界用例（63/64 恰边界、65/66 拒绝负样本）——语义修正后预期可能翻转一档，逐条按新口径重判（实体 depth 63/64 应过、65 应拒）；\n2. 负样本用例若以\"树深 65 文本\"构造并断言拒绝——**修正后将放行**（树深 65 = 壳 1 + 实体 64 ✓ 合法），用例须改造：负样本加深至树深 66（实体 depth 65）保持拒绝语义，或改实体深度口径构造；\n3. Binary 双入口深度用例同口径自查（四入口一致性——Text/Binary 边界行为不分叉）；\n4. 头注登记免档语义口径与自查结论（翻转用例清单逐条列明），防 #M12 收官四态复验时的预期歧义。\n\n回报：扫描结论 + 改动清单（如有），禁自编译照旧（fast 由主会话统一复验）。",
+    "timestamp": "2026-12-02T09:33:50.629Z",
+    "read": false
   }
 ]

@@ -56,7 +56,7 @@ inline constexpr std::string_view kTransformFieldScale = "scale";
 
 // 解析嵌套深度上限（§8 边界用例：超深嵌套 = 显式失败，防解析栈溢出）；
 // 文本与二进制共用同一上限。
-inline constexpr core::u32 kMaxParseDepth = 64;
+inline constexpr core::u32 kMaxParseDepth = 64; // 语义（codec #1 修正）：实体嵌套深度上限（详设 §6 :194）；根壳节点免档——文档树深上限 = 本值+1（S-5b BuildLevelTree 根壳占一档为实现细节，不消耗实体嵌套预算）
 
 // ---- §2/§3 Guid 值类型（128-bit，文本引用承载 ASSET-R01）----------------------
 // 本叶仅作文本/字节处理，不含任何资源语义（Asset 符号禁依赖，DEP 边界）。

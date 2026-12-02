@@ -77,27 +77,132 @@
       "name": "tw-asset-decoders",
       "role": "编写 decoders 测试",
       "sessionId": "98185c3558f64c62aaa9bd18c9ed3e09",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-prof-macros@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "tw-prof-macros",
       "role": "编写宏契约叶测试",
       "sessionId": "6bcc29c64edf45b28d73d43fd9976626",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-prof-collection@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "tw-prof-collection",
       "role": "编写收集层叶测试",
       "sessionId": "4fc0df9ad6cb4a91a9691d610bf25212",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-prof-agg@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "tw-prof-agg",
       "role": "编写聚合快照叶测试",
       "sessionId": "fe99fb53d94040e0806ae3911440a4c2",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-prof-query@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-prof-query",
+      "role": "profiler-B query_budget 编码",
+      "sessionId": "59d2529c27914f1db1b0b9f6e9cbae92",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-prof-export@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-prof-export",
+      "role": "profiler-B export_chain 编码",
+      "sessionId": "87e30d117a484c18ada020b34d1b3ed6",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-prof-sampling@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-prof-sampling",
+      "role": "profiler-B sampling 编码",
+      "sessionId": "ae01250d453c49c389b02280a5741d1c",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-scene-instantiate@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-scene-instantiate",
+      "role": "scene-B instantiate 编码",
+      "sessionId": "2bbda33b9bfd4288b75262667b4dd917",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-scene-prefab@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-scene-prefab",
+      "role": "scene-B prefab 编码",
+      "sessionId": "0558ea1009ed4a6e9139426233b06c50",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-core-platform-io@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-core-platform-io",
+      "role": "Core IO 通道增量实现",
+      "sessionId": "a6a9c947c2a542caa01df3864dee97c9",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-facade-min@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-asset-facade-min",
+      "role": "Asset 最小契约头誊录",
+      "sessionId": "f8cade3b5c3141a5ae23f84325b21b37",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-prof-query@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-prof-query",
+      "role": "tw query_budget 测试",
+      "sessionId": "6d9ee6a4a3d94ea99caa32dfd6af4372",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-prof-export@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-prof-export",
+      "role": "tw export_chain 测试",
+      "sessionId": "9e778b17b7ce44f09fa323c7981c22bb",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-prof-sampling@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-prof-sampling",
+      "role": "tw sampling 测试",
+      "sessionId": "7f04c0e2b7ea471cb66ca5db3d002233",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-scene-instantiate@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-scene-instantiate",
+      "role": "tw instantiate 测试",
+      "sessionId": "11ed7d2847a34ab4ac71631aec6d77c0",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-scene-prefab@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-scene-prefab",
+      "role": "tw prefab 测试",
+      "sessionId": "1dea2fb6d565400abbad69bcfd2a7c54",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-scene-transition@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-scene-transition",
+      "role": "scene/transition 叶编码",
+      "sessionId": "c84d67f5408041f7b032fd6dfb16d6a3",
+      "status": "running"
+    },
+    {
+      "memberId": "impl-scene-facade@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-scene-facade",
+      "role": "scene/facade 叶编码",
+      "sessionId": "fdd4a33a1134447389d7a3c52685c0a7",
+      "status": "running"
+    },
+    {
+      "memberId": "impl-asset-guid@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-asset-guid",
+      "role": "asset/guid 叶编码",
+      "sessionId": "ee96ed63b8544354b4a1ab8bbe01ef95",
       "status": "running"
     }
   ]

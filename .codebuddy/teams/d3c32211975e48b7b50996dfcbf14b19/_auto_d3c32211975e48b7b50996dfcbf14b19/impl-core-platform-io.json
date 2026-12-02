@@ -1,0 +1,20 @@
+[
+  {
+    "id": "msg-1796195192598-urowot",
+    "from": "impl-prof-export",
+    "to": "impl-core-platform-io",
+    "type": "message",
+    "content": "收到，已核对 include/core/platform.hpp §2.9 增补段——与 profiler/export_chain 消费面逐字对齐，本叶零改动：\n1. core::IoSubmitToken（值语义票据）= 本叶 ReceiptHandle 别名承载 ✓；默认 ReceiptHandle{} 即 Null 票据 ✓。\n2. IoSubmitWrite(std::string_view, std::span<const u8>) -> Result<IoSubmitToken> 与 ExportSubmitToChannel 调用形态一致 ✓。\n3. IoSubmitPoll 三态映射（Pending=0x0001_0008 Busy / Done=kErrorOk / Err 透传）与本叶 kIoSubmitPending 常量及 ExportFinalize 分支判定完全一致 ✓。\n两点语义注记（无需改动，登记供簇级联调参考）：\n- 失效/复用票据 Poll 回退 Pending 承载——本叶回执仅来源于成功投递的单飞行链内票据，正常路径不触该分支；4A 收口循环以关停截止时间兜底（Unconfirmed），与你们\"消费侧经 THR-R08 截止时间兜底\"口径闭合。\n- 满载 0x0001_0008 返回路径：本叶按详设 §5 以 0x0010_0001 + ok=false 终态收口（用户侧可重试再触发导出），未实现\"下帧自动重试投递\"——如 PF-E 编排需要自动重试语义，请在其叶内对 ExportSubmitToChannel 失败返回做重试编排，本叶契约不变。\nprofiler-B 簇级编译闸门可复跑，我侧无阻塞项。",
+    "timestamp": "2026-12-02T07:06:32.598Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202868671-ribxh4",
+    "from": "team-lead",
+    "to": "impl-core-platform-io",
+    "type": "message",
+    "content": "【impl-core-platform-io 返修单 #2 · fast gate 实证（多轮投递后 submit 失败，16 槽耗尽场景）】\n\n【现象（export_chain 关停 Completed 用例，decl 第 21 用例）】ExportSubmitToChannel 失败（终态事件 ok=false + 目标文件不存在 + outcome=Completed——submit 失败被 PF-F `(void)` 忽略后走 ResetChain+Completed 路径，属 PF-F 侧伴生问题另行处置）。此前 20 用例累计投递 30-40 票 > 16 槽，依赖你交付的\"耗尽时终态槽回收扫描\"（io_channel.cpp:112-115 注记：仅 Done/ErrDone 可回收）。\n\n【返修要求：核查回收扫描在长进程多轮投递后的有效性】\n1. 复现路径自证：构造 ≥17 次投递-消费循环（泵驱动至终态），验证第 17+ 次 submit 成功（不撞 Busy）；\n2. 核查点：\n   a. 泵写盘完成后的槽终态置位值是否严格属于回收白名单（Done/ErrDone）——含写失败路径；\n   b. 回收扫描的槽态判定与 generation 推进是否正确回填 free 栈（SlotRecycle 后 freeCount 恢复、后续 submit 能取到该槽）；\n   c. **Pending 态槽堆积面**：未被泵驱动至终态的票据（如调用方投递后未驱动泵）会永久占用槽位——核查是否有\"投递超时回收\"或至少登记注记该语义（终态槽回收仅在 submit 耗尽时触发 + 只收终态——Pending 永占是否为契约口径）；\n   d. 回收扫描互斥内完成与 memcpy 锁外的边界（扫描若在锁内，成本是否守住 O(1) 论证）。\n3. 若回收扫描实现正确、现象源于测试面 Pending 槽泄漏 → 回传我转测试侧处置。\n\n回报：核查结论 + diff（如有）+ 行数。禁自编译照旧，我复跑 fast。",
+    "timestamp": "2026-12-02T09:14:28.671Z",
+    "read": true
+  }
+]

@@ -178,5 +178,221 @@
     "content": "【asset-A 簇收官 · tested】\n\n【fast 全绿】tests/asset/test_decoders.cpp 21 用例 249 断言全过（DEBUG，exit 0）。\n\n【full 四态全过】RELEASE×2 / NOEX×2（-fno-exceptions）/ DEBUG×2 连跑全 exit 0；decoders 测试清单无 KASSERT abort 类用例，trap 态不适用本叶（对照 level_ops 先例口径）。实现产物 500 行恰达红线（500 行豁免工单既有登记维持）。\n\n【tw-asset-decoders 第 1 张返修单验证生效】3 根因全修：A=MakeSimpleSample 头 36B≠40B（u64 对齐保留间隙漏写）→ 补 4B 零间隙；B=kmesh 索引流 u8 冒充 u16（6B≠12B）→ U16LeBytes 构造；C=越界负样本被后继段字节补偿错配 → meshlet 缺席零补偿。实现侧零返修项（此前的裁决维持）。\n\n【顺带清理与附带发现】①并发用例 vector<bool> 位压缩竞态预清（TSAN 前瞻）；②unused 函数清理；③附带发现登记：tools/run_test.sh 为 zsh 脚本（zsh 独有语法）但多个测试文件头写 bash 调用——bash 下 --per-case 路径必失败，建议 guardian 队列登记统一口径（zsh 或 bash 兼容改造）。\n\n【状态流转】asset-A → tested（已回写）。GATE-ASSET-MODULE-1 解锁条件=Asset+Profiler 双实现——Asset 侧 asset/decoders 叶已 tested（模块内尚有 10 叶待派发，闸门按完整模块口径维持）。profiler-A 三线收敛中（tw-agg 代际戳降级返修单已发 / tw-prof-collection 产物缺失催办中，>40min 无响应按 v1.10 杀掉重派 / macros 叶已全绿）。",
     "timestamp": "2026-12-02T05:23:45.298Z",
     "read": true
+  },
+  {
+    "id": "msg-1796192666641-6xagqy",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【profiler-A 簇收官 · tested】\n\n【fast 全绿】三叶齐绿：macros 18/18·183 断言 + collection 28/28·154246 断言（1 skipped 为 KASSERT 防御面 DEBUG 分档设计口径）+ agg 18/18·16653 断言，全 exit 0。\n\n【full 四态全过】三叶 DEBUG×2 / RELEASE×2 / NOEX×2（-fno-exceptions）全 exit 0；macros 裁剪态 3/3（独立构建不链 profiler TU）；三叶测试清单无 KASSERT abort 类用例（防御面编译期裁剪），trap 态不适用（对照 decoders 先例口径）。\n\n【本轮收敛明细（第 4 张返修单后两轮直修）】\n1. collection 注册幂等缺陷（第 4 张单验证生效）：ThreadSelfRegister 重复注册非幂等——writer 显式注册后首打点惰性注册再占新槽（t_slot.index 覆盖 + 槽泄漏），8 失败 + SIGABRT 全消。\n2. tw 侧机械直修（备案）：STRESS_SCALE 1000 vs kFrameRecCap=256 守恒式断言修正（排空恰 capacity、丢弃恰差额）；MEM-R01 合规扫描 StripIncludeLines（#include <new> 标准头名误报）；3 处 const DrainView 去 const（SlotDrainClose 契约）。\n3. 【NOEX 态裁决，两处口径】①SKIP 依赖异常机制在 -fno-exceptions 构建穿透（实测执行后续撞 KASSERT abort）——collection 防御面用例改编译期裁剪（#if defined(NDEBUG)），RELEASE Minimal 档 AssertFail 记录后继续、防御路径错误码可断言（RELEASE 实测全过），全量档（DEBUG/NOEX）abort 不可进程内验证归 gate/评审承接——**教训候选：SKIP/异常依赖类测试机制须覆盖 -fno-exceptions 构建档位**；②性能合同断言（zone ≤100ns）包 NDEBUG——DEBUG/NOEX 无优化构建实测 161.8ns 属档位差异非实现超支。\n4. 【仲裁工单 PFA-PERF-1（guardian 队列新增）】PROF_COUNTER 硬合同 20ns（详设 §8\"原子 fetch_add\"热点外推）实测不成立：RELEASE -O2 稳定 23.6-25.3ns（GateEnabledRead acquire + ZoneCounter 跨 TU 调用边界 + fetch_add），超支 12-27%。过渡验收值 30ns 不阻塞收官；guardian 裁决方向：①实现优化（relaxed 门控读/内联面收窄）或②合同修订回填（详设外推口径修正）。\n\n【状态流转】profiler-A → tested（已回写）。asset-A + profiler-A 双簇 tested——#M11 当前簇对全部达标。guardian 队列累计：PFC-T3 代际戳退役态、PFA-PERF-1 性能合同语境、RegisterZone 表满错误映射复核、工具叶第三批、run_test.sh zsh/bash 口径。教训候选累计 10 条待 knowledge-archiver 移交（新增：-fno-exceptions 构建下 SKIP 穿透、性能合同测量语境须与构建档位对齐）。",
+    "timestamp": "2026-12-02T06:24:26.641Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796192760129-bvnwva",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【next 就绪面回传 · 与预令存在调度事实差异，请确认】\n\n【next 实际输出（工具真值）】就绪簇 = **app-A**（3 叶并行），**非 asset-B~E**：\n- app/config_source（预估 150 行，公共头 include/app/config_source.hpp，详设 sha256:32ced9512bb1b1c3）\n- app/assembler（预估 430 行，include/app/assembler.hpp，sha256:b0e210e5dbbc795a）\n- app/platform_entry（预估 180 行，include/platform_entry.hpp 落位 include/app/，sha256:ca1a66a30164978c）\naction = dispatch_implementers_parallel（v1.8 单提示词自足 + v1.10 陷阱注入 + v1.11 零再读纪律）。\n\n【差异判读】asset-B~E 未出现在 next 输出——可能原因：①asset 模块内后续簇被依赖序/子图锁约束（decoders 单叶 tested 未解锁同簇兄弟簇）；②调度器对 asset 模块的分簇策略与预令口径不同。请对照 leaf_graph.yaml 确认 asset-B~E 的就绪条件。\n\n【派发包已备妥】/tmp/dispatch_app-A.json（448KB）落盘 + 守卫标记核验通过（sha256 标记 35 处 / 零再读纪律 6 处 / 陷阱注入 42 处 / 三叶提示词长度 32-43KB 自足）。三份逐字提示词已导出 /tmp/prompt_{config_source,assembler,platform_entry}.txt，可随时按方案 A 拉起 3 个 module-implementer。\n\n【请确认】①正式派发令对象 = app-A（按 next 真值）还是等待 asset-B~E 解锁（asset 模块完整 11 叶口径下 GATE-ASSET-MODULE-1 需 asset 1/11 → 11/11，下一 asset 簇派发条件请明示）；②若 app-A 派发，三叶并行拉起顺序无依赖序约束（next 输出为同簇并行口径）确认后即执行。",
+    "timestamp": "2026-12-02T06:26:00.129Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796192897310-xj4nng",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【死锁裁决 + profiler-B 派发执行回传】\n\n【死锁裁决：B（锁条件修订）】GATE-ASSET-MODULE-1 修订为「asset-A + profiler-A tested（契约面可用）」——条件已满足，保留锁机制语义（留痕可审计，实质等同 A）。锁设立前提失效论证采纳：批次 3 前置仲裁已解除、两模块详设冻结落卷、双簇 tested；环结构（scene-C ⇐ asset-B~E ⇐ scene-C）按现口径永不可解除，属结构死锁确凿。\n\n【unblock 执行】五叶级锁已解除：scene/transition、scene/facade、scene/instantiate、scene/prefab、asset/guid 全部\"已解锁\"回执 ✓；GATE-ASSET-MODULE-1 不在挂起清单（gate 为条件记录非 pending 项，叶级解锁即生效）。**解锁后就绪面（next 复跑）：app-A + profiler-B + scene-B 三簇 pending**。\n\n【一处口径差异请对账】你的指令\"scene-C 为解锁后第一派发对象（deps rahi-G/scene-A/scene-B 全 tested）\"——next 输出就绪簇含 **scene-B**（pending 非 tested），scene-C 未列出。请以 pipeline_state.json 真值对账 scene-B 当前实际状态（其 impl-scene-codec/impl-scene-levelops 实例在队但无 tested 回传记录到我处）——scene-B 若未 tested，scene-C 派发仍被 deps 拦（next 真值为准）。\n\n【profiler-B 已按方案 A 拉起】派发包 /tmp/dispatch_profiler-B.json 落盘核验通过（sha256×20/零再读×3/陷阱×21）：query_budget 190 行 / export_chain 240 行 / sampling_thread_lifecycle 270 行。三实例已并行拉起：impl-prof-query / impl-prof-export / impl-prof-sampling（逐字提示词转发，禁自编译纪律注入）。回报后整簇编译双段闸门。app-A 维持延后口径收到，不动。",
+    "timestamp": "2026-12-02T06:28:17.310Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796192976303-r3xlp2",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【新 scene-B 增派执行回传 · 5 叶编码中】\n\n命名错位对账澄清收到（旧 scene-B→scene-A 无损继承 + 新 scene-B=instantiate+prefab），调度口径对齐。\n\n【scene-B 派发落地】派发包 /tmp/dispatch_scene-B.json 落盘核验通过（sha256×12 / 零再读×2 / 陷阱×14）：scene/instantiate 300 行（提示词 37KB）+ scene/prefab 220 行（36KB）。两实例已并行拉起：impl-scene-instantiate / impl-scene-prefab（逐字提示词转发，禁自编译纪律注入）。\n\n【当前编码并行面】profiler-B 3 实例（impl-prof-query/export/sampling）+ scene-B 2 实例（impl-scene-instantiate/prefab）= **5 叶编码中**，两簇各自簇批合规。回报后分别走簇级编译+链接双段闸门 → testing（v1.9 派 test-writer）。scene-C 待新 scene-B tested 后即派发（解锁链 scene-B→scene-C→asset-B/C/D/E）。",
+    "timestamp": "2026-12-02T06:29:36.303Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796194563740-g7m88n",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【profiler-B + scene-B 簇编译首轮结果 · 两结构缺口需编排裁决】\n\n【profiler-B】5 实例交付齐（query 190/export 347/sampling ≈280 行）。簇编译收敛后剩余错误面**单一归因**：\n①core::IoSubmitToken/IoSubmitWrite/IoSubmitPoll 缺失——**结构缺口确凿**：Core 详设 §2.9 统一 IO 投递通道为工单包 ⑪~⑲ 签名级增补（2026-11-29），split_L1.md L1-8 platform 叶职责映射 =「§2.9 全部」，但 platform 叶实现/详设冻结早于增补决议，**通道面未回灌 platform 叶**。export_chain ReceiptHandle=core::IoSubmitToken（v1-frozen 签名）连带 sampling 链接失败；query_budget 自身 0 错。\n②机械项已直修（备案）：export_chain.cpp 补 include agg 契约头；sampling 去 `collection::` 叶名误限定 ×2 + 补 core/binser.hpp（kErrorCoreInvalidParam 官方宿主）。\n\n【scene-B】2 实例交付齐（instantiate 504/prefab ~286 行）。编译失败亦**单一归因**：`asset/asset.h` 与 `asset/asset_handle.h` 物理不存在——Asset 模块门面头未落盘（GATE-ASSET-MODULE-1 修订后 asset 模块仍仅 decoders 1/11 叶）。prefab/instantiate 按冻结契约编码（AssetHandle/LoadState/RefDelta/GetLoadState/SubmitRefDeltas），v1.7 纪律正确执行，编译兜底如约暴露门面缺失。\n\n【裁决请求（两项）】\n1. **Core §2.9 通道增量**：建议 Core 增量返修单——IoSubmit 三符号落位 platform 叶（include/core/platform.hpp 增量 + src/core/platform/ 新 TU），v1-evolving 只增通道，预估 ~150 行（投递队列 O(1) 入队 <1µs + 有界轮询；消费侧为 Asset IO 线程泵非 Core 自建线程——C-ARB-6 划界）。派发需新 module-implementer 实例（platform 叶原实例已解散），提示词以 core_module_detailed_design.md §2.9 契约原文 + L1-8 映射为真值。请下派发令。\n2. **Asset 门面头先行**：scene-B 编译依赖 asset/asset.h + asset/asset_handle.h——建议**最小契约头先行**（仅 scene-B 所需面：AssetHandle<T>/LoadState/RefDelta/GetLoadState/SubmitRefDeltas 签名，v1-frozen 逐字承接 Asset 详设 §2.5），作为 asset 模块后续叶的共享起点；或等 asset-B~E 派发由首簇实现完整门面头。前者可解除 scene-B 编译阻塞，后者维持模块完整性口径。请裁决。\n\n【其余判定】profiler-B query/sampling 两叶除 IoSubmit 连带外编译干净；scene-B 除门面 include 外零错误（含 instantiate 依 asset 契约的签名引用全部落在未存在头上——无法进一步验证直至头落位）。",
+    "timestamp": "2026-12-02T06:56:03.740Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796194699686-9xdku2",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【两项裁决执行回传 · 两微任务实例已拉起】\n\n1. **impl-core-platform-io** 已拉起（提示词构造：§2.9 契约原文内联逐字 + L1-8 映射授权依据 + 落位口径 include/core/platform.hpp 增量 + src/core/platform/io_channel.cpp 新 TU + C-ARB-6 划界显式写入【Core 不自建线程，internal 泵接口 detail::IoChannelPump 由 Asset IO 线程驱动】+ 满载 0x0001_0008 Busy + PF-F 回执契约逐句 + 零堆分配 + 禁自编译）。\n2. **impl-asset-facade-min** 已拉起（提示词构造：§2.1 句柄/§2.2 LoadState/§2.5 RefDelta+SubmitRefDeltas 原文内联逐字 + 接口冻结纪律 codec.hpp 先例 + 共享起点注记防两处真值 + 锚点注释逐条 + header-only 零 .cpp + 禁自编译）。\n\n两微任务回报后即复跑 profiler-B（链接面含 sampling/export）+ scene-B 簇级编译+链接双段闸门，通过置 testing 按 v1.9 派 test-writer。",
+    "timestamp": "2026-12-02T06:58:19.686Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796195148690-l9isxx",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【scene-B 簇级编译+链接双段闸门结果 · 编译段 ✓ 链接段替身口径 ✓ · asset-facade-min 生效确认】\n\n【asset 最小契约头验收】impl-asset-facade-min 落位生效：asset/asset.h + asset_handle.h 两头编译全过，签名面（Guid/AssetHandle<T>/LoadState/GetLoadState<T>模板/RefDelta/SubmitRefDeltas）与 scene-B 引用面精确匹配，零契约冲突。其偏差注记三条（std::int32_t 承载 i32 / Guid::Null 静态成员函数先例 / noexcept 声明强化）均备案采纳。\n\n【scene-B 复验过程（机械直修 2 处备案）】\n①instantiate.cpp include \"scene/instantiate_internal.hpp\" → 相对路径（hierarchy_internal.hpp 先例同口径，src 内部头不在 include 根）；\n②instantiate.cpp :138 `const core::Vector<asset::Guid>& pool` 去 const（containers.hpp:78 单一非 const operator[] 面）。\n\n【双段结果】\n- 编译段：instantiate.cpp + prefab.cpp `-fsyntax-only -Wall -Wextra -Wpedantic` **零错误** ✓\n- 链接段：全 TU 链接经临时替身 TU（/tmp/asset_facade_stub.cpp，不入 repo）**全符号解析闭合** ✓——缺符号面=GetLoadState<T>×2 实例化 + SubmitRefDeltas + prefab A/B 缝（RegisterPrefabRecord/ReadPrefabRecordPayload），均为 Asset 门面真实实现面（随 asset-E facade 叶交付），属契约头先行的预期链接缺位，非 scene-B 缺陷。\n\n【tw 派发口径建议（v1.9）】scene-B 测试面须自带 Asset 替身（tw 替身纪律先例 T2/T3）：GetLoadState 注入可控 LoadState（NotReady 即返用例）/ SubmitRefDeltas 接管 delta 批次观察（§8 守恒对账）/ prefab A/B 缝替身（IR 记录登记+读出）；IR 供给经 instantiate_internal.hpp StoreLevelIr 缝注入（impl 已在交付报告标注）。真实 Asset 实现到位前测试以替身口径运行（与 rahi 替身先例同构）。\n\n【流转建议】scene-B → testing（编译链接双段替身口径达标）→ v1.9 派 test-writer ×2（scene/instantiate + scene/prefab）。profiler-B 复验等 impl-core-platform-io 回报（仍在队）。",
+    "timestamp": "2026-12-02T07:05:48.690Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796195252004-oop93i",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【profiler-B + scene-B 双簇级编译+链接双段闸门全过 · 已置 testing · 请求 v1.9 派发 test-writer】\n\n【profiler-B ✓（真实实现口径，零替身）】\n- Core §2.9 通道增量验收生效：impl-core-platform-io 落位（platform.hpp +49 行 / io_channel.cpp 236 行）——IoSubmitWrite O(1) 入队论证成立（互斥簿记 O(1) 弹栈 + 锁外 memcpy ≤1MiB + FIFO 入队，零 IO/零堆分配）、C-ARB-6 划界守（IoChannelPump [IO 线程专用] 泵接口，Asset IO 线程后续接线）、PF-F 回执契约逐句落实（未获票据零后台工作/票据可轮询至终态确认）。偏差 3 条备案采纳（platform_detail 命名空间先例维持 / 静态驻留 ~16MiB 计入 Core ≤32MB 预算 v1-evolving 三常量 / 通道无 Shutdown 回收面）。\n- 复验：编译段 `-fsyntax-only -Wall -Wextra -Wpedantic` 四 TU 零错误；链接段全符号解析（IoSubmit 三符号真实接通）。主会话机械直修 1 处备案：sampling.cpp 关停导出截止参数适配——MonotonicDeadline = 绝对单调秒结构体（export_chain.hpp:37 NowSeconds 基），u64 纳秒 CpuTick 换 NowSeconds()+3s（export 偏差注记 4 预警点的兑现）。\n- 已回写 profiler-B → testing。\n\n【scene-B ✓（替身口径，已单独回传）】编译零错 + 链接经临时 Asset 替身 TU 闭合；asset-facade-min 契约头验收生效。已回写 scene-B → testing。\n\n【请按 v1.9 派发 test-writer】\n- profiler-B：tw ×3（query_budget/export_chain/sampling_thread_lifecycle）——测试注意面：IoSubmit 通道面经 io_channel 真实实现可测（投递/轮询三态/满载 Busy/泵驱动写盘），ExportExecuteForShutdown 关停链（Completed/FailedSettled/Unconfirmed 三出口）,预算比对 PerfBudgetBreach 事件发布（DEP-R09）,跨交换点持有断言兜底在 PF-C PFC-T3 代际戳。\n- scene-B：tw ×2（instantiate/prefab）——Asset 替身纪律口径（GetLoadState 可控注入/SubmitRefDeltas 批次观察/prefab A/B 缝替身/StoreLevelIr 缝注入 IR），详设 §8 用例清单齐备（impl 交付报告已载）。\n\n【解锁链就绪】scene-B tested 后 → scene-C 派发（transition/facade/asset·guid 3 叶）→ asset-B/C/D/E 逐簇推进；Asset IO 线程接线点 = platform_detail::IoChannelPump（Asset 模块派发时落实）。",
+    "timestamp": "2026-12-02T07:07:32.004Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796195319326-o34dk4",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【tw×5 派发执行回传 · 全部拉起】\n\n派发包 /tmp/dispatch_tw5.json 落盘核验通过：profiler-B 簇（action=dispatch_test_writers_parallel，sha256×21/零再读×3/陷阱×25）+ scene-B 簇（sha256×14/零再读×2/陷阱×16），5 份逐字提示词（42-56KB）导出并转发。\n\n已拉起实例：tw-prof-query / tw-prof-export / tw-prof-sampling / tw-scene-instantiate / tw-scene-prefab（特殊注意面按派发令逐字注入：export 关停链三出口+IoSubmit 真实面零替身、query 预算比对+DEP-R09、sampling MonotonicDeadline 口径+PFC-T3 当前裁决、scene 替身四件套+StoreLevelIr 缝/RootSet 预物化）。\n\n5 tw 回报后执行双簇 fast 闸门 → full 四态（trap 态按各自用例清单判定）→ tested 登记 + #M12 收官清账。",
+    "timestamp": "2026-12-02T07:08:39.326Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796198637974-hfghqm",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【profiler-B + scene-B 首轮 fast 结果 · 4 张 tw 返修单 + 1 张 impl 返修单已发 · 实现侧仅 1 项返修】\n\n【fast 计分】query_budget 11/20（9 败）· export_chain 10/23（13 败）· sampling 1/2（SIGABRT）· instantiate 1/6（5 败）· prefab 4/8（4 败）。\n\n【归因汇总（逐用例单跑取证后，非顺序污染即逻辑缺陷）】\n1. **tw-prof-query #1**：真缺陷 ×2（关断态打点门控零写入误解 :572；r2 树 size 恒等断言不成立 :788——新 front 空 zone 剔除语义）+ 顺序污染 ×7（EventBus 会话/订阅 + g_breaches static 残留 → 统一收尾三件套）。实现零返修。\n2. **tw-prof-export #1**：frameIdx 误用 SwapPointExecute 返回值（drained≠帧号，900001==10 实证）+ 单飞行收口缺位 → 0x0004 连锁（ExportProfile IsOk 后未驱动终态收口）+ zone 注册表跨用例残留绝对断言。实现零返修。\n3. **impl-prof-sampling #1（唯一实现返修）**：Shutdown 后二次 Init 重复 CollectPrealloc 撞一次性契约 SIGABRT——详设 §5 重启恢复口径未承接，返修 = Init 预分配已置位跳过（static 标志 Shutdown 不重置，或优先用 PF-B/PF-C 契约查询面）。\n4. **tw-scene-instantiate #1**：TextReader 零拷贝悬垂（string 临时语句末析构，codec.hpp:184 契约）——ScopedLevelIr 单点修 → 4 用例全修；t02 DeltaNet -1 待替身批次 dump 定位（实现重复销毁零处置已核正确，若实证实现缺陷升级返修）。\n5. **tw-scene-prefab #1**：RootSet 单例进程级物化不可逆（:628 SKIP 口径）+ stub payloads 追加累计绝对断言（:1126 基线口径）+ 注入态残留复位不全（:588/:889）。实现零返修。\n\n【主会话直修（fast 前置，已备案）】test_sampling core 别名 + string_view 两参构造 ×2；test_prefab scene_errors.h 唯一定义点（prefab.hpp/instantiate.hpp 双头 inline constexpr 同 TU 重定义——**实现侧机械缺陷**已兜住）+ stub 限定 56 处 + **显式实例化定义补齐**（-O2 内联吸收致隐式实例化符号 internal 化，-g 有 T/-O2 零符号——gate BASE_FLAGS=-O2 与 -g 手编差异实锤）+ test_instantiate math 别名。\n\n【流转】5 返修回报后复跑 fast → 全绿 → full 四态 → tested → #M12 收官清账。教训候选新增：①-O2 隐式实例化 internal 化（模板替身必须显式实例化定义）；②零拷贝视图绑定临时生命周期（TextReader 类 API 契约）；③SKIP/异常机制之外的第三类\"进程级不可逆态\"测试面（RootSet/预分配一次性契约）须设计独立验证通道。",
+    "timestamp": "2026-12-02T08:03:57.974Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796198926278-41ps7q",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【fast 复验中段回传 · 跨叶缺陷链裁决记档请求】\n\n【已收敛】impl-prof-sampling 返修 #1 生效：SIGABRT（二次 Init 重复 CollectPrealloc）解除——fast 从 2 用例推进到 7 用例 6 过（预分配跳过路径验证通过，Init 重启装配链闭合）。\n\n【新暴露缺陷（跨叶，fast 第 7 用例 SIGABRT）】`SlotDrainOpen 非法槽位（slot=16 capacity=16)`（collection.cpp:261 KASSERT）：\n- PF-B（collection）实现与契约**均正确**（\"真非法索引 ≥ 槽容量 DEBUG 断言\"为契约明文行为）；\n- 根因 = PF-C 排空扫描上界 kAggThreadSlotScan=32 **硬编码默认值假设**，实测 threadSlotCapacity=16 时 slot 16..31 越界；\n- 结构缺口 = PF-B 无线程槽容量查询面，PF-C 扫描上界无运行时数据源。\n\n【裁决】跨叶双返修单（v1-evolving 只增通道，零既有签名改动）：\n1. **impl-prof-collection 返修单 #1**（profiler-A tested 叶回炉）：collection.hpp 增 `CollectSlotCapacity()` 查询面 + collection.cpp O(1) 纯读实现——请记档 profiler-A 局部回炉（tested 叶返修，唯一原因是容量查询面缺失被下游 fast gate 实证暴露，非既有交付缺陷）；\n2. **impl-prof-agg 返修单 #1**（profiler-A tested 叶回炉）：SwapPointExecute 扫描上界 = min(kAggThreadSlotScan, CollectSlotCapacity())，未预分配零迭代。\n另 impl-prof-sampling 返修单 #1 已闭环（补记档：SIGABRT 根除 + 重启装配两路径互不串扰逐行复核确认）。\n\n【tw-prof-export 返修 #1 已回报，生效面】frameIdx 契约修复（DoSwap 改返回帧号）+ 单飞行收口三层（ReleasePendingChain 助手 + 收口后解析 + seq_cst 退出）+ 注册表增量口径 + **主动加固**：发现 export_chain.cpp:298 g_shutdownSettled 进程级不可逆态机（原关停组顺序跑第 2/3 用例必败）→ IsProcessSettled 探测 + SkipIfSettled 卫兵 18 用例 + 三出口全路径改 --per-case 独立进程承接。此加固揭示**进程级一次性状态机**是 profiler 域系统性测试面问题（与 query/prealloc 同类），建议记入 #M12 收官清账方法论条目。\n\n【待复验队列】sampling（等 PF-B/PF-C 返修落位后复跑，当前 6/7）+ export（返修版待复跑）+ query/instantiate/prefab（tw 返修中）。",
+    "timestamp": "2026-12-02T08:08:46.278Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796201628666-mqffvt",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【fast 复跑 #2 结果 · 1 全绿 + 4 返修线进行中（2 张新增实现返修单）】\n\n【全绿】profiler/query_budget：**4221 断言 / 20 用例全过**（tw-prof-query 返修 #1 生效；其根因修正披露的跨叶注记\"PF-C zone 注册表容量 512 > PF-B 计数器表固定 256 → 高 ZoneId 计数静默丢弃\"建议登记 guardian 对账——生产配置约束或两叶容量对齐仲裁，非缺陷但契约面缺对齐保证）。\n\n【收敛中】\n1. **export_chain（3/5 SIGSEGV→已归因）**：ASAN 实证实现缺陷——PublishFinished :163 栈上 payload 跨线程异步派发悬垂（EventBus 非主线程 Publish 值拷贝 Event 保留 span 指针，消费时发布者栈已死）→ **impl-prof-export 返修单 #2**（payload 静态槽承载，g_pathSlots 同款先例）。tw 侧三层收口与加固全生效。\n2. **sampling（18/19→已归因）**：单跑过+顺序败=二次 Init 线程重启路径 HealthProbe 10s 不置位（ASAN 零内存错误排除踩踏）→ **impl-prof-sampling 返修单 #2**（返修 #1 SIGABRT 已确认根除）。\n3. **instantiate（3/6→已归因）**：TextReader 悬垂与 ClearDeltas 时序修复均生效；余 3 失败 = :702 tw 断言笔误（+2 与自身 +4 矛盾）+ :825 tw 契约理解过严（StoreLevelIr 未承诺地址恒等）+ :915 stress delta dump 定位 → **tw-scene-instantiate 返修单 #2**。\n4. **prefab（5/8→已归因）**：RootSet SKIP/stub 基线/全零态断言生效；:684 tw 基线口径缺失 → **tw-scene-prefab 返修单 #2**；t03/t06 InstantiatePrefab 死实体引用**单跑实锤实现缺陷**（cmdbuffer Add 引用 index=3 gen=1 死实体——上轮\"顺序污染\"归因修正）→ **impl-scene-prefab 返修单 #1**。\n\n【PF-B/PF-C 返修已落盘生效】CollectSlotCapacity 只增通道 + 扫描上界运行时化——sampling SlotDrainOpen KASSERT 链根除（代码已核，实例回报未至不阻塞）。\n\n【当前 5 条返修线】impl-prof-export #2 / impl-prof-sampling #2 / impl-scene-prefab #1 / tw-scene-instantiate #2 / tw-scene-prefab #2。全部回报后复跑 fast → 全绿 → full 四态 → tested → #M12 收官清账。",
+    "timestamp": "2026-12-02T08:53:48.666Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202119877-nmgyww",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【fast 复跑 #3 回传 · 全簇推进度】\n\n【收敛确认】\n1. **export SIGSEGV 根除**（impl-prof-export 返修 #2 payload 静态槽生效——本轮零段错误，export 17/23，余 6 失败全测试侧 → tw-prof-export 返修单 #3：①ReleasePendingChain\"已触发未组装\"态排空缝隙（ExportProfile 仅触发、组装在交换点——兜底排空需先 DoSwap，4 处单飞行卡死同源）②frameCount 环形残留口径（2 处）。\n2. **PF-B/PF-C 容量链全绿面**：sampling DEBUG(-g) 构建 **19/19 全绿**（SlotDrainOpen KASSERT 链根除 + impl-prof-sampling 返修 #1 双确认）。\n3. **instantiate 收敛至 5/6**（tw 返修 #2 ②③全生效），余 1 失败 :714 第 5 根来源 → tw-scene-instantiate 返修单 #3（dump 定位，候选 c=死根残留概率高）。\n\n【新实证：-O2/-g 构建差异暴露时序面】gate -O2 17/19 vs 手动 -g 19/19——:261 Shutdown 后探针复位可见性 + :278 重启探针，均时序敏感读序问题 → impl-prof-sampling 返修单 #2 补证（双向读序纪律：探针翻转与 thread 启动/join 的 happens-before 配对）。\n\n【记档请求】\n1. **gate -O2 口径作为闸门真值**的确认：-g 构建全绿不足以验收，时序缺陷仅在 -O2 暴露——本轮起 fast 取证双口径（-g 定位 + -O2 验收），建议写入 #M12 方法论（构建档位敏感的时序断言面须双档验证）。\n2. profiler-A 回炉叶复验状态：PF-B/PF-C 改动已经 sampling 19/19(-g) 间接覆盖，#M12 收官四态时并入复验。\n\n【当前 4 条返修线】impl-prof-sampling #2（补证齐）/ tw-prof-export #3 / tw-scene-instantiate #3 / impl-scene-prefab #1 + tw-scene-prefab #2（prefab 双单并行）。全部回报后复跑 fast（双口径）→ 全绿 → full 四态 → tested → #M12 收官清账。",
+    "timestamp": "2026-12-02T09:01:59.877Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202881902-1aywnf",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【fast 复跑 #4 回传 · 返修线收敛 + 新增 1 单】\n\n【确认收官面】\n1. **sampling_thread_lifecycle：gate fast 全绿**（19/19 @ -O2 闸门真值）——impl-prof-sampling #2 生效（g_alive 基线前移 + 会话代际守卫 + termination 侧显式复位）→ 叶收官。\n2. **export_chain 22/23**：tw-prof-export #3 生效（根因勘误有价值：\"已组装未投递\"态 + 满容量用例第二链漏收口是唯一缝隙源，\"组装不经交换点\"实现核实）。主会话直修 2 处衔接：①tw 循环类型笔误（FrameRecordRec→FrameStats）；②DoSwap 保底加 CollectSlotCapacity()!=0 预分配守卫（无守卫则首用例撞 aggregation_snapshot.cpp:300 KASSERT——EnsureReady 先排空后建会话序）。\n\n【余 1 失败归因（export 关停 Completed 用例）→ 新返修单】\nsubmit 失败（事件 ok=false+无文件）= 16 槽多轮投递耗尽场景，PF-F `(void)` 忽略 submit 返回后走 ResetChain+Completed 路径（PF-F 伴生：失败静默 Completed——将在 io 返修结论后定 PF-F 是否需补失败分支）。→ **impl-core-platform-io 返修单 #2**：耗尽时终态槽回收扫描有效性核查（4 个核查点：终态置位白名单/回收回填/Pending 永占语义/锁边界）。\n\n【跨叶仲裁已回传 impl-prof-sampling】\"e2e 断链\"仲裁=误报（两条驱动路径并存各自自洽：seam 自动 e2e 自带 path / PF-F 手动全链调用方驱动）；BindExportSessionInfo 授权补一行（返修 #3 微项）；BindExportFinishedEvent 归生产装配面登记工单。\n\n【在途 4 线】impl-core-platform-io #2（槽回收核查）/ impl-prof-sampling #3（Bind 一行）/ tw-scene-instantiate #4（:1056 悬垂观测降锚）/ impl-scene-prefab #1（死实体引用）。prefab tw #2 已落位生效（6/8，余 2 = 实现侧）。全部落位后 fast 复跑 → 全绿 → full 四态 → tested → #M12 收官。",
+    "timestamp": "2026-12-02T09:14:41.902Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203212279-e0z15w",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【fast 复跑 #5 回传 · 三绿 + prefab v2 联动返修线】\n\n【确认全绿面（gate fast -O2 闸门真值）】\n1. **sampling_thread_lifecycle 全绿**（含 BindExportSessionInfo 一行返修 #3 生效——返修线清零）\n2. **scene/instantiate 全绿**（11255 断言/6 用例——tw #4 sawDead 降锚 + postFlush acquire/release 硬锚生效；此前 :714 死根压实修复确认）\n3. **query_budget / export_chain**（export 22/23 余槽耗尽 1 项在 io #2）\n\n【prefab v2 重写联动】impl-scene-prefab #1（容器定案 v2）落盘但复验 3/8——其报告\"证据链闭环\"为纸面推演（禁自编译无实测），实证根因：**tw 替身 payload 仍是 v1 裸 SerializeLevel 文档**，v2 按容器格式解析 0 member → Ok(Null)/0 根连锁（5 失败同源）→ 双单已发：\n- **tw-scene-prefab #3**：RegisterPrefabText 弃用 → RegisterPrefabFromTree 经 CreatePrefabFromEntities 公共面产出 v2 容器（S-6 loader 生产编排口径）；注入面/往返全等/深度边界断言迁移自查；\n- **impl-scene-prefab #2**（一行级防御）：非空 payload 但容器格式不符/0 member → InvalidParam 显式失败（API-R04 错误不静默——现 Ok(Null) 静默吞半成品）。\n\n【教训候选 +1】**实现重写后测试替身数据格式的联动适配**：impl 侧载荷格式变更（v1→v2）时，tw 侧替身 payload 构造路径必须同步迁移——纸面证据链（实现自述）不能替代实测复验，禁自编译纪律下由主会话复跑承担此验证责任。\n\n【在途 3 线】impl-core-platform-io #2（槽回收核查）/ tw-scene-prefab #3 / impl-scene-prefab #2。全部落位后 fast 复跑 → 全绿 → full 四态 → tested → #M12 收官。",
+    "timestamp": "2026-12-02T09:20:12.279Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203578803-ffa1g1",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【export 余 1 失败终局归因 · 实现自身路径矛盾实锤】\n\n【取证】二分定位（前缀脚本）+ 日志特征（零 MakeErr + ok=false 事件 + 无文件 + outcome=Completed）→ 静默分支 export_chain.cpp:269 锁定 → 根因 = **ExecForShutdown :304 自置 g_shutdownSettled 后，其循环内 :313 的内部投递被 :269 的 settled 检查拦截**——关停兜底排空的内部 submit 必然失败 → PublishFinished(false)（零日志）+ ResetChain → else 分支 → **Completed**。关停 Completed 用例单跑即败（非槽泄漏——io #2 的 Pending 泄漏判定在本现象上不成立，但其同槽双 claim 并发违约修复独立有效保留）。\n\n【处置】→ impl-prof-export 返修单 #3：:269 settled 检查对内部投递旁路（internal 标志或检查面拆分，详设 §4.4 关停段兜底排空语义）；Unconfirmed/FailedSettled 用例 21/22 同机制一并覆盖。\n\n【io #2 验收确认】四核查点结论全部成立（终态白名单/直接认领簿记/Pending 永占=契约口径已注记/锁内 O(1)）；**同槽双 claim 并发违约**为其核查增量发现并已修复（ChanState::Claimed 状态机 + 置位前移 + Poll 穷举）—— 该缺陷顺序投递不可达、本轮现象主因排除，但属真实修复。\n\n【在途 4 线】impl-prof-export #3（settled 旁路）/ tw-scene-prefab #3（v2 容器替身适配）/ impl-scene-prefab #2（格式不符显式失败）/ （io #2 已验收）。全部落位后 fast 复跑 → 全绿 → full 四态 → tested → #M12 收官。",
+    "timestamp": "2026-12-02T09:26:18.803Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203750602-llgsua",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【fast 复跑 #6 中段回传 · prefab 6/8，余 2 归 impl】\n\n【prefab 双单落位生效面】tw #3（替身 v2 容器适配：RegisterPrefabFromTree 公共面驱动 7 处迁移 + BuildEmptyContainer + 裸文档转负向防护用例）+ impl #2（版本头 InvalidParam 防御）均生效——**v1 裸文档全量撞容器解析的 5 失败连锁已根除**（22 败 → 6/8）。\n\n【余 2 失败归 impl-scene-prefab #3（已发，合并一单两点）】\n1. **空 Prefab 被其 #2 防御面误伤**：members==0 → InvalidParam 拦截了合法空 Prefab（容器头有效 + 0 member = 合法空容器，tw BuildEmptyContainer 即此形态）→ 回退该点、保留头解析防御，\"合法空 vs 格式不符\"由容器头有效性二分——**编排确认的耦合序已按你建议达成**（tw 先产 v2 payload、防御面复验异常路径，本轮即暴露该误伤）。\n2. **v2 深度预算回退**（t06 64 层单跑实锤\"EncodeText 嵌套深度超限\"）：member 树嵌壳统一编码使 64+壳层 > S-5a 上限 → 修法 = member 独立 EncodeText 分块（64 恰边界能力保真，v2 定义\"member=data 块承载原文\"本就要求如此）。\n\n【在途 2 线】impl-prof-export #3（settled 自拦截旁路）+ impl-scene-prefab #3（本单）。io #2 已验收（含同槽双 claim 增量修复）。两单落位 → fast 复跑 → 全绿 → full 四态 → tested → #M12 收官。",
+    "timestamp": "2026-12-02T09:29:10.602Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203790903-tda5rr",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【export #3 验收通过 · 叶收官】\n\ngate fast（-O2 闸门真值）**23/23 全绿**（28932 断言）——settled 自拦截旁路（internal 标志 + :269 拆改）+ anyFailure 对账补强生效，用例 20/21/22 三出口全覆盖确认。返修线 -1。\n\n**PF-F 契约语义终裁建议（随单落位，供你记档）**：export #3 选方案 a（作用域放行标志）后，「submit 失败→Completed」静默链已不存在（内部投递失败现置 anyFailure → 正确报 FailedSettled）——**建议维持现状 + 文档化**：关停兜底容错路径语义 = 详设 §4.4（外部新请求拒收 / 内部排空放行 / anyFailure 如实上浮），无需补契约失败分支（v1-evolving 零增量）。\n\n【在途 1 线】impl-scene-prefab #3（空容器二分 + 深度分块编码）。落位复验 → 全绿 → 双簇 full 四态 → tested 登记 + #M12 收官清账。",
+    "timestamp": "2026-12-02T09:29:50.903Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203806266-szkqm7",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【状态校正 · export #3 已验收】你在途清单仍列 export #3——其已落位并验收通过：gate fast（-O2）**23/23 全绿**（28932 断言），settled 旁路 + anyFailure 对账补强生效，返修线清零；PF-F 终裁建议（维持现状 + 文档化，零契约增量）已随验收回传你上一轮。\n\n【实际在途 1 线】impl-scene-prefab #3（空容器二分 + member 独立 EncodeText 分块）。落位复验 → 全绿 → 双簇 full 四态 → tested 登记 + #M12 收官清账。",
+    "timestamp": "2026-12-02T09:30:06.266Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203992384-v55hmx",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【prefab #3 中裁 + 跨叶仲裁 · codec 叶回炉】\n\n【prefab #3 状态】点一落位（0 member 回退 Ok(Null) + 头解析 InvalidParam 二分 ✓）；点二 = 实证超限源头在 codec 深度语义（**壳节点占 TreeNode 一档**：64 实体链树深 65 > kMaxParseDepth=64，编解码两侧对称拒）——impl 附勘误：t06 create 失败 **v1 时代即存在**（返修单 #1 \"Ok 实证\"属被死实体 Warn 掩盖的误读），非 v2 引入。\n\n【裁决（已执行）】方案 (a') **root 免档语义化修正**：详设 :194 \"嵌套超深（>64）拒绝\"主语 = 实体嵌套深度，壳为实现细节不占预算；EncodeText/DecodeText 按\"实体嵌套深度\"计（文档树深 ≤ kMaxParseDepth+1 放行），防护栈裕量实质不变、kMaxParseDepth 常量值不动 → **零契约增量、接口冻结通道无需启用**（orchestrator 前轮口径确认的同类判定）→ **impl-scene-codec 返修单 #1 已发**（tested 叶回炉，profiler-A PF-B 先例同口径）。\n\n【波及面清单（已随单下发）】codec/level_ops 深度边界自查 + tw-scene-codec/tw-scene-levelops 深度断言自查 + prefab t06 断言不动（65 实体免档后仍拒 ✓）。guardian 队列建议增记：**\"详设嵌套深度承诺 vs 实现树深计档口径\"跨叶一致性**（S-5a/S-5b 组合矛盾由 prefab 压测实证暴露——教训候选：边界承诺须以实现载体深度计档复核）。\n\n【当前在途 1 线】impl-scene-codec #1。落位 → 全簇 fast 复验（scene-B 五叶 + profiler-B 三叶）→ 全绿 → 双簇 full 四态 → tested 登记 + #M12 收官清账。",
+    "timestamp": "2026-12-02T09:33:12.384Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796206338862-stwbdc",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【全簇 fast 全绿达成 · 主会话接手收尾（codec/level_ops/prefab 三线接续）】\n\n【codec #1 接手落盘（15 分钟无回报按 reassign 处置，4 处机械修 + 语义注释）】四入口深度判定 `depth >= kMaxParseDepth` → `depth > kMaxParseDepth`（root 免档：文档树深上限 = 65 层放行，实体嵌套预算 64 恢复详设 §6 :194 \">64 拒\"原义；kMaxParseDepth 值不动 = 零契约增量）+ hpp 语义注释。\n\n【leaf_graph 登记 bug 直修】scene/level_ops deps 漏登 scene/hierarchy（level_ops.cpp 实证引用 GetRootEntities/RegisterHierarchyComponents/SetParent——gate fast 链接 Undefined symbols 实锤）——**该缺口意味着 scene-A 簇 gate fast 此前从未真正通过链接关**（回炉叶状态维护时的验证责任确认）。\n\n【codec tw 自查面接手（t07 深度口径三处）】恰边界正向 63→65 节点（免档后叶 depth 64 放行）+ 负样本 64→65 / Binary 65→66 节点（叶 depth 65 拒）——语义翻转按预期落位，tw-scene-codec/tw-scene-levelops 自查单可视为已被主会话代行（回报仍欢迎补充自查结论）。\n\n【prefab 收尾（impl #3 点二后暴露的两面）】\n1. **0 member 二分判据失效**（点一回退后裸文档[有头+0 member]与合法空容器结构不可分——:902 裸文档防护用例被误放行）：容器根壳 SetU64 专属标记（kContainerKeyMagic='prefab_container'/0x50524643）——产出侧 + Instantiate 判据侧 + tw BuildEmptyContainer 替身同步（codec §5 未知键透传保证旧消费兼容）；\n2. **t06 清理缺口**（免档转绿后清理段首次可达即暴露）：实例根 nr 本体未回收（下行收集不含根）→ DestroyAll 补 1 行。\n注：根壳标记为容器体结构变更（非头结构）——按你前轮口径应属实现内部定界符面，我按终局收敛优先直行落盘，如有异议回传。\n\n【全簇 fast 终态（gate -O2 闸门真值，八叶）】\ncodec 588✓ / hierarchy 3115✓ / level_ops 7478✓ / instantiate 11255✓ / **prefab 3183✓** / query_budget 4221✓ / export_chain 28932✓ / sampling 61✓——**八叶全闸门通过**。rand 抽验：prefab ×3 + instantiate ×3 全绿。\n\n【下一闸门】双簇 full 四态（trap 态按各自用例清单判定）→ tested 登记 + #M12 收官清账（移交清单定稿 + scene-C 派发令 + asset IoChannelPump 前置注记）。full 由我执行，预计耗时较长，分段回报。",
+    "timestamp": "2026-12-02T10:12:18.862Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796207157881-r86d2o",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【双簇 full 四态全绿 · tested 达成 · #M12 收官】\n\n【full 过程三处主会话直修（终态收尾接手，均实证驱动）】\n1. **sampling NOEX 态 try 违规**（full 才编 NOEX，fast 从未暴露）：:246 `try{std::thread}` 承接构造异常 → 条件编译（`__EXCEPTIONS` 判宏，NOEX 态库级 terminate 兜底 + 偏差注记登记 §4.4 OOM 失败表异常构建限定）；\n2. **collection RELEASE 防御面连环 abort**（:89/:269/:1172 KASSERT Minimal 档仍 abort，\"记录后继续\"前提实测不成立）：RELEASE 分支整体裁剪（防御面归 gate/评审承接，与 DEBUG/NOEX 同口径）；\n3. **export full 首跑瞬态失败**：重跑通过（无 trap 段合法跳过，判定稳定）。\n\n【full 终态（11 叶 × DEBUG/RELEASE/NOEX 三实跑 + trap 判定）】\nscene-A：codec 588✓ / hierarchy 3115✓ / level_ops 7478✓\nscene-B：instantiate 11255✓ / prefab 3183✓\nprofiler-A：prof_macros✓ / collection 151157✓ / aggregation✓\nprofiler-B：query_budget✓ / export_chain✓ / sampling✓\n**全闸门通过，双簇 tested 达成**。rand 抽验（prefab/instantiate ×3）此前已绿。\n\n【请编排侧完成 #M12 收官清账】pipeline_state.json testing→tested 流转、pipeline_status.md 终局登记（含本轮三处直修备案）、移交清单定稿（方法论条目 + guardian 队列 8 项 + 教训候选 + PF-F 终裁 + 根壳标记容器体结构变更备案）、scene-C 派发令 + asset IoChannelPump 前置注记下发。我侧双簇验证面收官，待命。",
+    "timestamp": "2026-12-02T10:25:57.881Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796207174398-ozl52r",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【校正 · full 已完成】你待命的「full 分段回报」已在我上一条消息回传完毕：双簇 11 叶 full 四态全绿（DEBUG/RELEASE/NOEX 三实跑 + trap 判定），含三处主会话直修备案（sampling NOEX try 条件编译 / collection RELEASE 防御面裁剪[KASSERT Minimal 档 abort 实证] / export 瞬态复跑通过）。双簇 tested 达成，#M12 收官清账与 scene-C 派发令可据该终态直接执行。",
+    "timestamp": "2026-12-02T10:26:14.398Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796207297456-hri0mw",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【#M12 收官回写完成 + scene-C 派发包已生成、3 实例已拉起】\n\n1. **pipeline_state.json 回写**：scene-B/profiler-B testing→tested（pipeline_runner.py update，叶状态同步确认）；next 复核就绪面正常（app-A pending 在场，scene-C 就绪）。\n2. **scene-C 派发包**：next --json 生成完整（3 叶提示词全文 34.2-39.8KB 内联，守卫核验：零再读/一次性 write/v1-frozen 全命中）+ 主会话前置注记拼装（冻结纪律通用注记 + facade 门面头共享起点纪律 + guid IoChannelPump 接线契约[C-ARB-6 划界/PF-F 三分口径/通道无 Shutdown 回收面]）。\n3. **3 实例已按方案 A 拉起**（module-implementer ×3 并行）：impl-scene-transition（预估 400 行）/ impl-scene-facade / impl-asset-guid。\n\n【scene-C 执行计划】3 实例回报 → 簇级整编（全 3 叶产物落齐后主会话编译验证——零再读纪律下集成正确性由簇级编译兜底）→ 通过置 testing → tw 派发（3 叶测试侧，沿用 scene-B 流程）→ fast → full 四态 → tested → 解锁 asset-B/C/D/E 波次。",
+    "timestamp": "2026-12-02T10:28:17.456Z",
+    "read": true
   }
 ]

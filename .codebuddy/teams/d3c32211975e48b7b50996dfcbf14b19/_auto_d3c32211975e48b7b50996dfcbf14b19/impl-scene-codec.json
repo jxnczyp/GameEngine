@@ -133,5 +133,23 @@
     "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796184329952\",\"timeout_ms\":60000,\"reason\":\"scene-B 簇收官 tested，编排裁定解散。你在 codec 叶的三轮返修（版本头闭合放行、NextKey/NextItem 同源扩展）与严谨的自查（View/Reader 记账自洽论证、流级诊断）已随 #M10 记档归档。感谢，解散。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T04:05:29.952Z\"}",
     "timestamp": "2026-12-02T04:05:29.952Z",
     "read": true
+  },
+  {
+    "id": "msg-1796203969314-gkpfg0",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【impl-scene-codec 返修单 #1 · tested 叶回炉 · 深度语义修正（跨叶仲裁裁决， prefab 叶实证链触发）】\n\n【实证链（impl-scene-prefab #3 取证）】SerializeLevel(chain[0], TextDebug) → level_ops BuildLevelTree **根壳节点占 TreeNode 一档** → 64 实体链最深实体 TreeNode depth=64 → codec.cpp:567 `depth >= kMaxParseDepth(64)` 拒 → EncodeText 失败上抛 → CreatePrefabFromEntities 对详设承诺内的 64 层链失败。解码侧对称同败（member 文档树深 65 > 64，codec.cpp:417）——**S-5a/S-5b 组合对详设承诺的 64 层嵌套自相矛盾**。\n\n【详设判据（裁决依据）】scene_module_detailed_design.md:194：\"Prefab 嵌套超深（**>64**）| InvalidParam\"——防护主语 = **实体嵌套深度**（>64 拒 = depth 64 可承载）；:232 \"64 层 golden\"。壳节点是 S-5b 实现细节，**不应消耗实体嵌套预算**。\n\n【裁决 = 方案 (a') root 免档语义化修正（非裸调常量 +1）】\nEncodeText/DecodeText 深度语义改为**实体嵌套深度计**：根壳节点（root，固定一档）免计——即文档树深 ≤ kMaxParseDepth+1 放行（root+64 实体），树深 > 65 拒。实现面：EncodeText 递归入子前判 `childDepth > kMaxParseDepth`（root depth=0 本身不判或免档），DecodeText 对称修正。**防护栈裕量实质不变**（root 固定占一档，实体预算恢复 64）；kMaxParseDepth 常量语义注释更新为\"实体嵌套深度上限（根壳免档，文档树深上限 = 本值+1）\"。\n注意：你叶如有\"树深 64 拒\"的自有用例需按新语义联动自查（实体 depth 63 应过/64 应过/65 应拒）。\n\n【波及面（你叶返修后由主会话统一复验）】\n- scene/codec tested 叶回炉（本轮 fast 复验覆盖）；\n- scene/level_ops：S-5b 侧若有深度边界用例联动自查（BuildLevelTree 壳占档语义与 codec 新口径对齐）；\n- tw-scene-codec / tw-scene-levelops 深度断言自查；\n- scene/prefab t06：\"64 通过/65 拒绝\"用例语义保持（65 实体 = 实体 depth 64 > 64 → 拒 ✓ 断言不动）。\n\n零对外签名改动（kMaxParseDepth 值不动，语义注释修正）。回报：diff 摘要 + 行数，禁自编译照旧。",
+    "timestamp": "2026-12-02T09:32:49.314Z",
+    "read": false
+  },
+  {
+    "id": "msg-1796204006739-5lcjvh",
+    "from": "team-lead",
+    "to": "impl-scene-codec",
+    "type": "message",
+    "content": "【返修单 #1 补充项 · 波及面扩展（impl-scene-prefab 提醒采纳）】\n\nroot 免档语义须覆盖 codec **全部四入口**：EncodeText / DecodeText / **EncodeBinary / DecodeBinary**——Binary 双入口的深度计档同样被根壳占档，免档语义不一致会造成\"Text 可承载 64 层 / Binary 拒\"的格式间行为分叉（违背双格式往返 diff 为空的详设 §6 口径）。四入口统一按实体嵌套深度计档（root 免档），边界自查同口径（63/64 过、65 拒）。\n\n其余口径不变（kMaxParseDepth 值不动、语义注释更新、零签名改动）。",
+    "timestamp": "2026-12-02T09:33:26.739Z",
+    "read": false
   }
 ]

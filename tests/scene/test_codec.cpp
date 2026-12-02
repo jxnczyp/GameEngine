@@ -559,20 +559,20 @@ TEST_CASE("t07 超深嵌套解析栈上限显式失败", "[codec]") {
     REQUIRE(EnsureHeapReady());
     ScopedArena sa;
 
-    // 恰在上限内（64 节点，叶深度 63）：成功。
+    // 恰在上限内（免档语义：65 节点 = 根壳 + 64 实体档，叶深度 64 放行）——codec #1 直修。
     {
-        NodeTree ok_tree = DecodeTextOf(sa.arena, MakeNestedText(63));
+        NodeTree ok_tree = DecodeTextOf(sa.arena, MakeNestedText(64)); // wrap 64 + 叶 = 65 节点，叶 depth 64 ≤ 64 放行
         u32 depth = 0;
         const TreeNode* n = ok_tree.root;
         while (n != nullptr) {
             ++depth;
-            REQUIRE(n->ChildCount() == (depth == 64 ? 0u : 1u));
+            REQUIRE(n->ChildCount() == (depth == 65 ? 0u : 1u));
             n = n->Child(0);
         }
-        REQUIRE(depth == 64);
+        REQUIRE(depth == 65);
     }
     // 超限一级 / 远超限：显式失败。
-    ExpectTextDecodeFail(MakeNestedText(64), sa.arena);
+    ExpectTextDecodeFail(MakeNestedText(65), sa.arena); // 免档语义负样本 +1 档（叶 depth 65 > 64 拒）
     ExpectTextDecodeFail(MakeNestedText(200), sa.arena);
 
     // 写出侧对称：构建面 70 层链 → EncodeText/EncodeBinary 显式失败。
@@ -594,7 +594,7 @@ TEST_CASE("t07 超深嵌套解析栈上限显式失败", "[codec]") {
     // 二进制侧对称：65 节点注入流（叶深度 64）失败；64 节点成功。
     {
         std::vector<u8> stream{0x03, 0x00, 0x01, 0x00}; // {u16 3, u16 1} LE
-        for (u8 b : MakeDeepBinaryBytes(65)) {
+        for (u8 b : MakeDeepBinaryBytes(66)) { // 免档语义负样本 +1 档（65 节点=叶 depth 64 现合法）
             stream.push_back(b);
         }
         core::BinaryReader in{std::span<const u8>{stream.data(), stream.size()}};

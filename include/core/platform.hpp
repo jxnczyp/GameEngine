@@ -188,6 +188,49 @@ struct FileSystem {
   static void Unwatch(WatchToken token);
 };
 
+// ---- §2.9 统一 IO 投递通道（PF-9 ② 落定增补回灌，2026-11-29；v1-evolving 只增）----
+// 增补回灌注记：工单包 ⑪~⑲ 签名级增补（2026-11-29）晚于本叶 v1 冻结，本节为增补
+// 面落位（split_L1.md L1-8 platform 叶职责映射 =「§2.9 全部」）；本叶既有公开面
+// 零改动。通道内部 = 有界细锁队列 + 固定容量预分配缓冲池（零堆分配，单块峰值
+// 可控，容量常量见 src/core/platform/io_channel.cpp）；写盘执行面复用本叶
+// FileSystem 阻塞原语，由 Asset IO 线程（资源模块自建）周期驱动 internal 泵
+// platform_detail::IoChannelPump（C-ARB-6 划界：Core 不自建线程）。
+// PF-F（4A）回执契约：Pending 包含取消请求已发出但执行尚未停止的状态；Done 或
+// 终态 Err 只在对应票据的后台访问已结束时发布，包括文件提交或撤销清理；已接单
+// 票据须保持可轮询至消费侧确认终态；未获票据的投递失败不产生后台工作。
+// 错误码口径：满载/Pending 承载 = 0x0001_0008（Core 通用段 Busy，详设 §2.9/§4.4；
+// Core 段无具名宿主，字面量 + 锚点注释，消费先例 = profiler/export_chain
+// kIoSubmitPending）。
+
+// 投递票据（值语义；Owner=Core 投递通道；代际索引句柄，MEM-R04 同构 Watch 票据）
+struct IoSubmitToken {
+  u32 index = 0xFFFFFFFFu;
+  u32 generation = 0; // 代际 0 保留 Null 语义（MEM-R04 同构）
+
+  [[nodiscard]] bool IsValid() const noexcept {
+    return index != 0xFFFFFFFFu && generation != 0;
+  }
+  static constexpr IoSubmitToken Null() noexcept { return IoSubmitToken{}; }
+};
+
+// [Any] 通用后台落盘投递设施：入队后由 Core IO 执行面在 IO 线程完成写盘
+// （THR-R04 边界），投递点立即返回零阻塞（O(1) 入队 <1µs 口径，详设 §6；队列
+// 有界，满载 → 0x0001_0008 Busy，调用方下帧重试投递；未获票据的投递失败不产生
+// 后台工作）。写盘内容投递时拷贝入通道内部缓冲（零调用方 span 生命周期依赖）；
+// 单块峰值受通道预分配容量约束，超限（路径/字节）→ 0x0001_0002 InvalidParam。
+[[nodiscard]] Result<IoSubmitToken> IoSubmitWrite(std::string_view path,
+                                                  std::span<const u8> bytes);
+
+// [Any] 有界轮询完成态（Pending/Done/Err——错误码透传；无完成回调派发面，对齐
+// Job"无完成回调"契约决策，调用方经轮询感知，THR-R08 有界）。三态承载映射：
+//   Pending = 0x0001_0008（Core 通用段 Busy 承载，PF-F 4A 回执契约；含取消请求
+//             已发出但执行尚未停止的状态）；
+//   Done    = kErrorOk（写盘已完成，含文件提交）；
+//   Err     = 其余非零码（写盘失败错误码透传，含失败清理完成后的终态）。
+// 票据代际校验防复用误轮询：失效/已被复用票据回退 Pending 承载值（不静默丢弃，
+// 消费侧经 THR-R08 截止时间兜底）。
+[[nodiscard]] ErrorCode IoSubmitPoll(IoSubmitToken token);
+
 // ---- §2.3 Paths（[Any]；EngineRoot 定位后惰性求值，详设 §4）--------------------
 struct Paths {
   static std::string_view EngineRoot();   // [Any]
@@ -232,6 +275,13 @@ namespace platform_detail {
 // 资源模块（Asset）IO 线程启动时登记当前线程为 IO 线程（THR-R04 违规断言的
 // 登记入口；白名单登记待办随 Asset 叶收口，非对外契约）。
 void MarkCurrentThreadAsIO() noexcept;
+
+// §2.9 统一 IO 投递通道 internal 泵（C-ARB-6 划界：Core 不自建线程——本接口即
+// 消费面接缝，由 Asset IO 线程周期驱动，非 Core 自建）。[IO 线程专用]（THR-R01
+// 标注；THR-R04 违规断言经 FileSystem::WriteFileBlocking 内部既有断言承接）。
+// 有界步进：单次至多消费 max_entries 条待写盘项（每条一次阻塞写盘），返回实际
+// 消费条数；队列空时立即返回 0（零阻塞，无自旋/睡眠等待）。
+u32 IoChannelPump(u32 max_entries);
 
 } // namespace platform_detail
 

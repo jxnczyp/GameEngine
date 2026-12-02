@@ -299,7 +299,9 @@ leaves:
     notes: S-5a 序列化轴最底层，模块内零依赖；模块级仅 Core/Math；禁 ECS/Asset 符号
   - id: scene/level_ops
     module: scene
-    deps: [scene/codec]
+    # 主会话直修：deps 补 scene/hierarchy——level_ops.cpp 实证引用其符号
+    # （GetRootEntities/RegisterHierarchyComponents/SetParent，gate fast 链接 Undefined），原登记漏
+    deps: [scene/codec, scene/hierarchy]
     est_lines: 280
     design_doc: docs/scene/level_ops_detailed_design.md
     exempt: false

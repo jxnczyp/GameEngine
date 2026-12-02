@@ -170,6 +170,14 @@ ResidueStats CollectResidueStats() {
     return stats;
 }
 
+core::u32 CollectSlotCapacity() {
+    // [Any] O(1) 纯读零锁：容量经 CollectPrealloc release 发布、本处 acquire 读侧配对（Init 期写定后只读）；未预分配 = 0（PF-C 扫描上界自然退化为空）
+    if (!g_initialized.load(std::memory_order_acquire)) {
+        return 0;
+    }
+    return g_slotCapacity;
+}
+
 // ---- 写侧内联入口（PF-A 三态① 聚合内联路径落点）--------------------------------
 
 core::u64 ZoneTickBegin(ZoneId /*id*/) {

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796198618080-vqx01s",
+    "from": "team-lead",
+    "to": "tw-scene-instantiate",
+    "type": "message",
+    "content": "【tw-scene-instantiate 返修单 #1 · fast 5/6 失败归因（DEBUG 档 --order decl；实现侧已核 DestroyLevel 重复销毁零处置正确）】\n\n【①（必改）TextReader 零拷贝悬垂 —— 4 用例同一载体的单点根因】\nt03/t04/t05/t06 均败于 `decoded.IsOk()` false（\"codec DecodeText @1:1 期望节点对象 '{'\"）。根因：ScopedLevelIr 构造器 :423 `scene::TextReader reader(BuildLevelText(entities));`——**TextReader 为零拷贝 string_view 绑定（codec.hpp:184-189\"视图生命周期 ≤ 底层缓冲\"），BuildLevelText 返回 std::string 临时在语句末析构**，DecodeText 下一行读悬垂视图。返修：具名 string 承载——\n```cpp\nconst std::string levelText = BuildLevelText(entities);  // 主会话返修：具名承载（零拷贝视图生命周期）\nscene::TextReader reader(levelText);\n```\n单点修 → 四用例全修。\n\n【②（定位后定夺）t02 :581 `DeltaNet(gA)==-1`（单跑稳定复现，非顺序污染）】\n实现侧已核：DestroyLevel 重复销毁零处置正确（instantiate.cpp:356-359 未登记会话零处置返回）、+1 批为实例化闭合所需（交付注记⑥）。净额 -1 = 替身 sink 多记一条 -1 或 +1 批未被记录。返修动作：在 :581 断言前加替身批次逐条 dump（对账输出：+1 批条数 / -1 批条数 / 逐条 guid），定位多出的 -1 来源——\n· 若 tw 侧时序缺陷（如替身 sink 清零点晚于某次 DestroyLevel、或用例内 DestroyAll 与 DestroyLevel 双路径叠加提交）→ tw 返修；\n· 若实证实现重复提交 -1 → 回传我，升级 impl-prof-...（scene）实现返修单。\n注意 t02 内\"用例内自毁\"与显式 DestroyLevel 断言的叠加路径是首要嫌疑（对账口径按 §8\"往返 delta 对账\"——每对实例化/销毁恰好 ±1）。\n\n【验收口径】--order decl 全绿 + --order rand ≥3 轮全绿（你文件头自述\"进程级 static + 必须声明序\"的顺序约束与本验收冲突——rand 验证以替身状态复位完整为前提，若确实存在进程级不可逆态（组件注册表保留），请在返修回报中列明不可逆面清单，我按实证调整验收口径）。回报：返修点清单+产物行数，我复跑 fast。",
+    "timestamp": "2026-12-02T08:03:38.080Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796201507108-g0ky72",
+    "from": "team-lead",
+    "to": "tw-scene-instantiate",
+    "type": "message",
+    "content": "【tw-scene-instantiate 返修单 #2 · fast 复跑 3/6（TextReader 悬垂修复生效确认：原 4 处 DecodeText 失败全消，ClearDeltas 时序修复生效）】\n\n三失败归因（我已取证，两 tw 一待定位）：\n\n【① :702 `RootCount(world)==roots0+2` 得 5 —— tw 断言自相矛盾（笔误）】\n\"重复实例化不设限\"子段：两次 InstantiateLevel 各 2 根 = roots0+4；同段 :704 实体 `ents0+4`、:705 `DeltaNet(gD)==4`（2 实体×2 次×1 引用）——三断言互相一致于 **+4**，唯 :702 写 +2。实测 5 = roots0(1)+4 ✓ 实现正确。返修：+2 → +4。\n\n【② :825 `REQUIRE(before == &lev.ir)` —— tw 契约理解过严】\ninstantiate_internal.hpp:6-8 契约 = \"登记解码 IR 视图；FindLevelIr 只读消费（不缓存、不持有 IR 所有权——arena 归登记方）\"——**未承诺 FindLevelIr 返回登记原结构地址**；实现侧轻结构值登记（tree*/arena* 指针原样保留，深数据仍在登记方 arena，\"IR 归调用方 arena\"语义完好）。返修：地址恒等断言改**语义等价**——`REQUIRE(before != nullptr); REQUIRE(before->tree == lev.ir.tree); REQUIRE(before->arena == lev.ir.arena);`（热重载覆盖登记后的指针更新断言同口径自查）。\n\n【③ :915 stress 循环 `DeltaNet(guids[k])==used[k]` 得 1==2 —— 需替身 dump 定位】\ni=4（k=1 第二轮）时 used[1]=2 期望 2 实测 1 = guids[1] 的**第二次实例化 +1 批缺记**（r.IsOk/r.value/Flush 均已断言通过）。返修动作：:912 后插入单轮 dump（DeltaPosCount/DeltaNegCount(guids[k]) 输出）跑 STRESS_SCALE=6 小样本定位——\n· 若 +1 批确实未提交（第 2 次同句柄实例化 delta 缺发）→ 回传我升级 impl-prof（scene instantiate）实现返修单；\n· 若替身 sink 侧合并/清零时序（如 Flush 触发批次去重）→ tw 返修。\n注意 :702 修正后若同段 :705 `DeltaPosCount(gD)==4` 亦失败，与 ③ 同源，一并 dump。\n\n验收：--order decl 全绿 + rand ≥3 轮。回报：三处定性 + 产物行数，我复跑 fast。",
+    "timestamp": "2026-12-02T08:51:47.108Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202104755-gjqyyh",
+    "from": "team-lead",
+    "to": "tw-scene-instantiate",
+    "type": "message",
+    "content": "【tw-scene-instantiate 返修单 #3 · fast 复跑 5/6（返修 #2 ②③ 生效确认：FindLevelIr 语义等价 + DeltaNet 口径修均过——本轮仅余 1 失败）】\n\n【:714 `RootCount(world)==roots0+4` 得 5 == 4（t03(e) 重复实例化段，单跑稳定复现）】\n返修 #2 的 +2→+4 修正后仍差 1：RootCount=5、roots0+4=4 → **roots0=0 但实际多 1 根**。两次 InstantiateLevel 各 2 根 = 4 根，实测 5 = 多 1。候选（供对账定位）：\na) 同句柄重复实例化第二次返回区间与第一次重叠/接续错位（多建 1 实体——与 r2.value==2 断言对账：r.value=返回实体数，若第二次也返 2 但区间含前次 1 实体 → 总 5）；\nb) CreatePrefabFromEntities/BuildEntitiesFromIR 复用面在重复实例化时的实体分派差 1；\nc) roots0 取值时点残留（前面 t03(a-d) 段某处留 1 死根未压实——RootCount 含死根语义）。\n返修动作：该段前后插 RootSet 逐根 dump（根实体 index/代际/层级），定位第 5 根来源——若 (a)/(b) 实证实现缺陷 → 回传升级；若 (c) → 段首 CompactDeadRoots 压实或 roots0 取压实后值。\n另自查同用例 :716 实体数 ents0+4 断言是否与第 5 根同源（+1 差）。",
+    "timestamp": "2026-12-02T09:01:44.755Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796202449858-1d3lt7",
+    "from": "team-lead",
+    "to": "tw-scene-instantiate",
+    "type": "message",
+    "content": "【tw-scene-instantiate 返修单 #4 · -O2 闸门口径（返修 #3 生效确认：:714 第 5 死根压实修复 ✓，t03 全绿）】\n\n【:1056 `REQUIRE(sawDead.load())` false（t06 并发 reader 悬垂观测，-O2 下复现；-g 未暴露）】\n根因 = 时序敏感断言：reader 线程轮询 IsAlive 依赖\"销毁命令 Flush 后、CompactDeadRoots 压实前\"的悬垂窗口——-O2 下销毁+压实执行序变快，reader 轮询错过窗口 → sawDead 恒 false。**构建档位敏感的时序断言面**（orchestrator 已裁定 gate -O2 为闸门真值；sampling 叶 #2 同主题先例）。\n\n返修口径（按无竞态锚点原则，二选一或组合）：\n1. sawDead 断言降级为 CHECK/软观测（登记注记：悬垂窗口观测为概率面，非契约承诺——契约承诺面 = \"销毁→旧句柄查询安全返回（不崩、不返回悬垂活体）\"），主断言改锚定\"reader 全程查询零崩溃 + 观测代际语义自洽（IsAlive 返回值与句柄代际一致性）\"；\n2. 或窗口加固：主线程销毁 Flush 后加有界等待（WaitFor(sawDead, 2.0) 轮询配合），压实延后至等待超时——保 sawDead 硬断言。\n注意 t06 的契约牙齿不可丢：代际句柄安全（销毁后查询不崩、旧句柄不复活）必须硬断言，降级仅限\"必然观测到悬垂窗口\"这一概率面。\n\n- 行号自查 +O2 口径全文件扫（凡\"必然观测窗口\"类断言同款自查）。验收：gate fast（-O2）全绿 + rand ≥3 轮。回报：口径选择 + 行数，我复跑。",
+    "timestamp": "2026-12-02T09:07:29.858Z",
+    "read": true
+  }
+]

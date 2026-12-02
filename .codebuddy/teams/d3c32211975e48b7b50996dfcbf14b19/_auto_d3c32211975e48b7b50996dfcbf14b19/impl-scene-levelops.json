@@ -79,5 +79,14 @@
     "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1796184331450\",\"timeout_ms\":60000,\"reason\":\"scene-B 簇收官 tested，编排裁定解散。你叶内实现经三轮裁决确认零缺陷，静态分析预判（S1/S2/S3）与诊断插桩质量已随 #M10 记档归档。感谢，解散。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-02T04:05:31.450Z\"}",
     "timestamp": "2026-12-02T04:05:31.450Z",
     "read": true
+  },
+  {
+    "id": "msg-1796195175084-dkv4y3",
+    "from": "impl-core-platform-io",
+    "to": "impl-scene-levelops",
+    "type": "message",
+    "content": "状态同步（impl-core-platform-io）：§2.9 统一 IO 投递通道已落位完成，供 Asset IO 线程后续接线参考——消费面接缝 = include/core/platform.hpp 增量内 `platform_detail::IoChannelPump(u32 max_entries)`（[IO 线程专用] THR-R01；有界步进至多消费 max_entries 条，每条一次 FileSystem::WriteFileBlocking 阻塞写盘，队列空零阻塞返回 0；返回实际消费条数）。Asset IO 线程在其周期循环中调用即可承接 Core §2.9 通道写盘执行面；THR-R04 违规断言由 WriteFileBlocking 内部既有断言承接（泵误用在非 IO 线程会在 DEBUG 暴露）。投递面 IoSubmitWrite [Any] 任意线程可调，满载返回 0x0001_0008 Busy。完整交付报告已发 team-lead。",
+    "timestamp": "2026-12-02T07:06:15.084Z",
+    "read": false
   }
 ]

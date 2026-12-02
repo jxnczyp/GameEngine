@@ -413,7 +413,7 @@ core::Result<NodeBlob> ParseBlob(TextReader& in, core::FrameArena& arena, StrScr
 // 节点解析（is_header 出参：顶层对象仅含 schema_id/version 两键 = 文本版本头）。
 core::Result<TreeNode*> ParseNode(TextReader& in, core::FrameArena& arena, StrScratch& sc,
                             core::u32 depth, bool top_level, bool* is_header) {
-    if (depth >= kMaxParseDepth) {
+    if (depth > kMaxParseDepth) { // root 免档（codec #1 主会话接手）：深度按实体嵌套计——文档树深上限 = kMaxParseDepth+1，实体嵌套预算 = kMaxParseDepth（详设 §6 :194 主语=实体嵌套）
         return PErr<TreeNode*>(in, "嵌套深度超限（解析栈上限 = kMaxParseDepth，显式失败）");
     }
     SkipWs(in);
@@ -564,7 +564,7 @@ core::Result<void> WFail() {
 }
 
 core::Result<void> WriteTextNode(const TreeNode* node, TextWriter& out, core::u32 depth) {
-    if (depth >= kMaxParseDepth) {
+    if (depth > kMaxParseDepth) { // root 免档（codec #1 主会话接手）：深度按实体嵌套计——文档树深上限 = kMaxParseDepth+1，实体嵌套预算 = kMaxParseDepth（详设 §6 :194 主语=实体嵌套）
         return Fail<void>(kErrInvalidParam, "codec EncodeText 嵌套深度超限（与解析上限对称）");
     }
     const core::u32 base = depth * 2;
@@ -696,7 +696,7 @@ bool WPad8(core::BinaryWriter& out, BinOffset& off) {
 }
 
 core::Result<void> WriteBinNode(const TreeNode* node, core::BinaryWriter& out, BinOffset& off, core::u32 depth) {
-    if (depth >= kMaxParseDepth) {
+    if (depth > kMaxParseDepth) { // root 免档（codec #1 主会话接手）：深度按实体嵌套计——文档树深上限 = kMaxParseDepth+1，实体嵌套预算 = kMaxParseDepth（详设 §6 :194 主语=实体嵌套）
         return Fail<void>(kErrInvalidParam, "codec EncodeBinary 嵌套深度超限（与解析上限对称）");
     }
     // 长度域预检（u16 长度前缀格式约束：超长显式失败而非 OOM 误报）。
@@ -802,7 +802,7 @@ T RS(core::BinaryReader& in, BinOffset& off, core::ErrorCode& ec) {
 }
 
 core::Result<TreeNode*> ReadBinNode(core::BinaryReader& in, core::FrameArena& arena, BinOffset& off, core::u32 depth) {
-    if (depth >= kMaxParseDepth) {
+    if (depth > kMaxParseDepth) { // root 免档（codec #1 主会话接手）：深度按实体嵌套计——文档树深上限 = kMaxParseDepth+1，实体嵌套预算 = kMaxParseDepth（详设 §6 :194 主语=实体嵌套）
         return Fail<TreeNode*>(kErrInvalidParam, "codec DecodeBinary 嵌套深度超限（解析栈上限，显式失败）");
     }
     core::ErrorCode ec = core::kErrorOk;

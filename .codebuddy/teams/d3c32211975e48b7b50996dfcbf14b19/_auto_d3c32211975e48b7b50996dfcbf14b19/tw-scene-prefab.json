@@ -1,0 +1,29 @@
+[
+  {
+    "id": "msg-1796198512013-ryhw9p",
+    "from": "team-lead",
+    "to": "tw-scene-prefab",
+    "type": "message",
+    "content": "【tw-scene-prefab 返修单 #1 · fast 4/8 失败归因（DEBUG 档 --order decl；实现零返修项，全测试侧顺序污染）】\n\n取证：t02/t07 单跑全过；t04 单跑仅 :628 一处败（用例内状态前移）。4 失败三类：\n\n【① :628 \"RootSet 未物化\"子断言（t04，单跑亦败）】\n用例前段（:588 重复实例化）已成功实例化 → RootSet 单例**已物化且进程级不可逆**（ECS-7 SingletonAdd 伪实体无拆除面），同用例后段\"未物化 → InvalidParam\"前提永假。该断言面 = \"进程首次使用前\"一次性态，**顺序执行/随机序均不可进程内验证**——返修：整段子断言改 SKIP 注记口径（KASSERT 防御面同先例：gate/独立构建承接），文件尾登记移除条件（S-6 编排故障注入面落地后恢复）。\n\n【② :1126 stub payloads 绝对断言（t08）】\n`R().payloads.size()==1` 得 39——payloads 追加式不收缩（你自己的设计注记），前序用例累计。返修：**基线增量口径**（用例开头记 base=R().payloads.size()，断言 size()==base+1）。\n\n【③ :588/:889 InstantiatePrefab 失败（t04/t08 顺序跑败、单跑过）】\n取证指向 stub 状态残留：t05 的缝 B failRegister 注入计数 / state 注入值在用例尾未复位，污染 t04/t08 实例化路径（缝 B 拒绝注册 → ri 失败）。返修：ResetStubs 补全复位面（failRegister/failRead/payloads 视注册表可清面；不可清面用基线口径）+ **每用例开头 ResetStubs 后断言 stub 全零态**（防注入残留回灌）。\n\n【验收口径】--order decl 全绿 + --order rand ≥3 轮全绿（RootSet 物化态不可逆——rand 下 t04 仍未物化路径必败，故 :628 SKIP 后才可达 rand 全绿）。回报：返修点清单+产物行数，我复跑 fast。\n\n另：你的 t01 S-ARB-2 全仓 grep 与 X08 锚定面 gate 静态扫描承接，无需动。",
+    "timestamp": "2026-12-02T08:01:52.013Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796201612477-g75549",
+    "from": "team-lead",
+    "to": "tw-scene-prefab",
+    "type": "message",
+    "content": "【tw-scene-prefab 返修单 #2 · fast 复跑 5/8（返修 #1 生效确认：RootSet SKIP + stub 全零态断言 + 基线口径均生效；3 失败中 2 处转实现缺陷，1 处 tw）】\n\n【① :684 `payloads.empty()` false（t04 空集段）—— tw 基线口径缺失】\n空集子段前，t04 其余子段（RootSet 物化/重复实例化段）已注册 payload → empty() 恒假。返修：改基线差值口径——空集子段前记 `const size_t payloads0 = asset::prefab_stub::R().payloads.size();`，断言 `payloads.size() == payloads0`（空集零注册语义不变）。\n\n【② :613 区 ri.IsOk false（t03 重复实例化段）+ :912 同款（t06 64 层）—— 转实现缺陷，已单发 impl-scene-prefab 返修单 #1】\n单跑复现（非污染），根因 = InstantiatePrefab CB 命令引用死实体（cmdbuffer Warn 实证）。你侧无需改动，等实现返修落位后我复跑 fast；若复跑仍失败再归集。\n\n【③ 顺带自查】返修 #1 的 ResetStubs 全零态断言与 t05 失败注入面的交互：t05 注入 failRegister 后必须在用例尾复位（已有），确认注入值不跨用例（全零态断言已兜底）。\n\n验收不变：decl 全绿 + rand ≥3 轮。回报 ① 修正 + 行数即可。",
+    "timestamp": "2026-12-02T08:53:32.477Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796203188461-78o579",
+    "from": "team-lead",
+    "to": "tw-scene-prefab",
+    "type": "message",
+    "content": "【tw-scene-prefab 返修单 #3 · fast 复跑 3/8（返修 #2 生效确认；impl-scene-prefab 已交付容器定案 v2 重写，本单 = 替身 payload 适配）】\n\n【根因（已取证）】v2 重写后 Prefab 载荷 = **单文档包裹容器**（版本头 + 根壳树 + member 块 + data 字节块承载 SerializeLevel 原文）。而本测试替身 payload 链 = `RegisterPrefabText(SaveText(src.root))` → 替身④直接存**裸 SerializeLevel 文档** → v2 InstantiatePrefab 按容器解析：版本头缺失/0 member → :188 `payload.value.empty()` 判定 → **Ok(Null)**（t02 :512 r.value invalid）/**0 根**（t04 :710 RootCount 0==2，r1/r2 均 IsOk 但零根写入）——5 失败连锁同源。\n\n【返修：RegisterPrefabText 驱动路径改造】\n替身 payload 必须经 **CreatePrefabFromEntities 公共面产出 v2 容器**（S-6 loader 生产编排口径——loader 注册的就是 Create 产出容器）：\n1. `RegisterPrefabText(text)` 弃用 → 新助手 `RegisterPrefabFromTree(span<const ecs::Entity> tops)`：创建源树（BuildSrcTree 不变）→ `CreatePrefabFromEntities(tops, cmds)`（走替身④缝 B，payload = v2 容器）→ 返回 handle；state.store(Ready) 时序保持在 Instantiate 前；\n2. 对账断言迁移：v1 时代的\"payload 文本对账\"（如有）改为 Create 返回句柄 + 实例化后实体/变换/Guid 位对账（语义等价）；\"往返全等\"（t03 单根逐位全等）= Create→Instantiate→位对账链保持牙齿；\n3. t05 注入面（failRegister/failRead/NotReady 4 态循环/悬垂票据）时序随新助手自查（failRegister 注入打在 Create 的缝 B 上——**注入目标从 Instantiate 前置注册面移到 Create 面**，用例语义重新映射并头注说明）；\n4. t06 深度 64/65：65 层拒绝现发生在 Create 面（归并归约后容器产出前）——断言位置自查；\n5. 主会话直修的显式实例化定义段保留不动。\n\n【验收】gate fast（-O2）全绿 + rand ≥3 轮。回报：改造点 + 行数，我复跑。",
+    "timestamp": "2026-12-02T09:19:48.461Z",
+    "read": true
+  }
+]
