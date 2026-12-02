@@ -108,10 +108,17 @@
 //   （重复注册 = ECS DuplicateName 显式失败）⇒ 整进程全链路仅一次「成功 Init
 //   窗口」且先失败的 Init 尝试即耗尽该窗口（组件注册先于 Asset 注册）——
 //   「Init 注册冲突失败具名报告」的注入路径与「Init 全链路成功」在单进程内
-//   互斥，由 --per-case 新鲜进程承接前者（t10 分支判定 = 替身注册调用计数），
-//   整进程 decl 序承接后者 + 关停态拒绝。该互斥为实现口径（状态机单调 × 注册
-//   表一次性）的必然推论，非行为缺陷；如需进程内复测注入路径，须门面提供
-//   DEBUG 状态复位锚点（登记建议，非本叶范围）。
+//   互斥，由 --per-case 新鲜进程承接前者（t10 分支判定 = r1 注入错误码判别 +
+//   注册计数增量校验——返修单 #2：原「累计计数 == 0」判定在 decl 下因 t03 累计
+//   2 次而误入注入分支，累计计数作判定依据废弃；failCallIndex 两模式均被 t10
+//   显式激活亦不可作判定依据），整进程 decl 序承接后者 + 关停态拒绝。
+//   【返修单 #2 补记】关停态/重复 Init 拒绝码 = Core 通用段调用序非法通道
+//   （协调点 2 仲裁口径，详设 §5「AlreadyInitialized 语义，Core 通用段无专用
+//   编号」零私增）——core::kErrorCoreInvalidParam（binser.hpp 唯一定义点，
+//   0x0001'0002）锚定；scene::kErrorSceneInvalidParam 为同值镜像常量
+//   （scene_hierarchy.h :37 先例），t01 static_assert 等价锚定双口径。
+//   该互斥为实现口径（状态机单调 × 注册表一次性）的必然推论，非行为缺陷；
+//   如需进程内复测注入路径，须门面提供 DEBUG 状态复位锚点（登记建议，非本叶范围）。
 // 登记-3（SKIP 注记）：「关停时 Committing 态：完成后终止（不取消不强杀）」——
 //   Committing 为单帧同步点内瞬时态（transition.cpp：SetState(Committing) 与
 //   单 flush 提交同帧完成，详设 §6「Committing 单帧内完成」+ UpdateTransition
@@ -147,6 +154,17 @@
 //   evictor 管辖中块）；evictor（Asset Record 驱逐释放路径）验证改为「std::move
 //   移出所有权 → evictor → data/size 置空」承接（依赖移动=转移契约，源置空后
 //   析构 no-op）。「逐字节等同」断言在深拷贝/NRVO 两路径下均成立，保留。
+//   【(a)/(b) 决策记录（编排倾向 (a) 的勘误回复，2026-12-02）】(a) 合法最小 blob
+//   构造对本叶零覆盖增益：① hook 为直通装载（无解析面）——合法 blob 与任意字节
+//   走同一 memcpy 路径，无新分支可达；② 「t06 测真 hook 真解码」前提不成立——
+//   真解码执行面（NodeTree 重建 + 迁移链 + 实体写入）归 S-5b DispatchLevelIr
+//   共享分发器（facade.cpp :83-90 契约注释明文），facade hook 冻结契约面 =
+//   「直通装载 + 空 blob 失败上抛」，已由本用例全覆盖；③ 参照先例不存在——
+//   test_prefab.cpp 全文零 blob/DecodeContext/loader 构造面（grep 取证）；
+//   ④ 「逐字节等同」在直通语义下即正确断言，无须改语义锚定。真解码细节覆盖
+//   归属 = scene/codec tw（DecodeText/DecodeBinary 专项）与 S-5b 分发器叶测试，
+//   非 facade 叶 §8 清单范围。故维持已落盘修复（根因修复 + 断言零降级，非
+//   (a) 亦非 (b)）。
 // =============================================================================
 #include <catch_amalgamated.hpp>
 
@@ -164,6 +182,7 @@
 
 #include "asset/asset.h"
 #include "core/base_types.hpp"
+#include "core/binser.hpp"
 #include "ecs/ecs.hpp"
 #include "scene/facade.hpp"
 #include "scene/instantiate.hpp"
@@ -190,6 +209,9 @@ static_assert(scene::kErrorSceneTransitionBusy == 0x0008'0002,
 static_assert(scene::kErrorSceneInvalidParam == 0x0001'0002,
               "错误码镜像：Core 通用段 InvalidParam（scene_hierarchy.h 先例——重复 Init/"
               "关停后调用拒绝通道，facade.cpp 零 Scene 段私增）");
+static_assert(core::kErrorCoreInvalidParam == scene::kErrorSceneInvalidParam,
+              "镜像同值锚定：Core 通用段调用序非法通道（binser.hpp）与 Scene 镜像常量"
+              "（scene_hierarchy.h）同值 0x0001'0002——t10 关停态拒绝码双口径等价");
 static_assert(std::is_empty_v<scene::SceneConfig>,
               "SceneConfig v1-evolving：S-6-ARB-3 方案 A——v1 空结构占位");
 static_assert(std::is_trivially_copyable_v<scene::SceneConfig> &&
@@ -980,11 +1002,18 @@ TEST_CASE("scene_fa.t09 Shutdown 100 次压测验收") {
 // =============================================================================
 // scene_fa.t10 —— Init 注册冲突失败具名报告 + 关停态 Init 拒绝（§8 异常「Init 注册
 // 冲突失败具名报告」+ 边界「Shutdown 后调用拒绝」）
-// 双模式兼容设计（登记-2），分支判定 = 替身注册调用计数：
+// 双模式兼容设计（登记-2），分支判定 = r1 注入错误码判别 + 注册计数增量校验
+//（返修单 #2：原「累计注册计数 == 0」判定在 decl 下失效——t03 已累计 2 次，
+// 误入注入分支致 :1022 REQUIRE 失败；累计计数作起点无关量废弃）：
 //   per-case 新鲜进程路径：按序失败注入（第 1 次 = "Level"）→ 错误码透传具名报告 +
 //   失败项零残留 + 状态回退证据（二次尝试越过 CAS 到达组件注册步 → 进程级一次性
 //   注册冲突 DuplicateName——CAS 回退至未初始化的行为级证明，详设 §5 装配中止回退）；
-//   整进程 decl 序路径：t08/t09 已关停 → 关停态拒绝（零注册副作用）。
+//   整进程 decl 序路径：t08/t09 已关停 → 关停态拒绝（零注册副作用——CAS 短路，
+//   注入消耗不到，failCallIndex 激活无害）。
+// 拒绝码锚点（协调点 2 仲裁口径）：关停态/重复 Init 拒绝 = Core 通用段调用序非法
+//   通道（详设 §5「AlreadyInitialized 语义，Core 通用段无专用编号」）——
+//   core::kErrorCoreInvalidParam（binser.hpp 唯一定义点，0x0001'0002；与
+//   scene::kErrorSceneInvalidParam 镜像同值，t01 static_assert 等价锚定），零私增。
 // =============================================================================
 TEST_CASE("scene_fa.t10 Init 注册冲突具名报告与关停态拒绝") {
     ScopedEcs guard;
@@ -993,23 +1022,17 @@ TEST_CASE("scene_fa.t10 Init 注册冲突具名报告与关停态拒绝") {
     asset::facade_stub::Registry& r = asset::facade_stub::R();
 
     r.failCallIndex.store(1, std::memory_order_relaxed); // 第 1 次注册调用（"Level"）注入失败
+    const int calls0 = r.registerCalls.load(std::memory_order_relaxed); // 分支无关起点
+    const std::size_t regs0 = r.registrations.size(); // 注册观察累计口径（decl 下 t03 已有产出）
     const core::Result<void> r1 = scene::SceneInit(scene::SceneConfig{});
     const int calls1 = r.registerCalls.load(std::memory_order_relaxed);
-    if (calls1 == 0) {
-        // 整进程 decl 序：门面已关停（t08/t09）——CAS 关停态拒绝（边界「Shutdown 后
-        // 调用拒绝」；注入路径由 --per-case 承接——登记-2）
+
+    if (r1.IsErr() && r1.error == ecs::kErrorOutOfMemory && calls1 == calls0 + 1) {
+        // ---- per-case 新鲜进程路径：注册冲突注入 → 具名报告（缺哪项报告哪项——
+        // 详设 §5）。注入失败码透传（不重映射，API-R04）+ 注册步恰一次触达（增量校验）。--
         REQUIRE(r1.IsErr());
-        REQUIRE(r1.error == scene::kErrorSceneInvalidParam);
-        r.failCallIndex.store(0, std::memory_order_relaxed);
-        const core::Result<void> r2 = scene::SceneInit(scene::SceneConfig{});
-        REQUIRE(r2.IsErr());
-        REQUIRE(r2.error == scene::kErrorSceneInvalidParam); // 关停态拒绝面稳定
-        REQUIRE(r.registerCalls.load(std::memory_order_relaxed) == 0); // 拒绝路径零注册副作用
-    } else {
-        // per-case 新鲜进程路径：注册冲突注入 → 具名报告（缺哪项报告哪项——详设 §5）
-        REQUIRE(r1.IsErr());
-        REQUIRE(r1.error == ecs::kErrorOutOfMemory); // 注入失败码透传（不重映射，API-R04）
-        REQUIRE(calls1 == 1);
+        REQUIRE(r1.error == ecs::kErrorOutOfMemory);
+        REQUIRE(calls1 == calls0 + 1);
         REQUIRE(r.registrations.empty()); // 失败项零残留（无半成品注册）
         // 状态回退证据：二次尝试（注入解除）越过 CAS 到达组件注册步——组件注册表
         // 进程级一次性（重复注册 = DuplicateName 显式失败）即「回退未初始化态」的
@@ -1018,6 +1041,20 @@ TEST_CASE("scene_fa.t10 Init 注册冲突具名报告与关停态拒绝") {
         const core::Result<void> r2 = scene::SceneInit(scene::SceneConfig{});
         REQUIRE(r2.IsErr());
         REQUIRE(r2.error == ecs::kErrorEcsDuplicateName);
-        REQUIRE(r.registerCalls.load(std::memory_order_relaxed) == 1); // 组件注册先于 Asset 注册（编排序①）
+        REQUIRE(r.registerCalls.load(std::memory_order_relaxed) == calls1); // 组件注册先于 Asset 注册（编排序①）
+    } else {
+        // ---- 整进程 decl 序：门面已关停（t08/t09）——CAS 关停态拒绝（边界
+        // 「Shutdown 后调用拒绝」；注入路径由 --per-case 承接——登记-2）。
+        // 拒绝码 = Core 通用段调用序非法通道（协调点 2 仲裁口径——t10 头注）；
+        // CAS 短路先于注册步 → 注册零增量 + 注入消耗不到（failCallIndex 保持 1）。
+        REQUIRE(r1.IsErr());
+        REQUIRE(r1.error == core::kErrorCoreInvalidParam);
+        REQUIRE(calls1 == calls0); // CAS 短路零注册副作用（注册步未触达）
+        REQUIRE(r.registrations.size() == regs0); // 注入分支未触达——注册观察零增量
+        const core::Result<void> r2 = scene::SceneInit(scene::SceneConfig{});
+        REQUIRE(r2.IsErr());
+        REQUIRE(r2.error == core::kErrorCoreInvalidParam); // 关停态拒绝面稳定
+        REQUIRE(r.registerCalls.load(std::memory_order_relaxed) == calls1); // 拒绝路径零注册副作用
+        r.failCallIndex.store(0, std::memory_order_relaxed);
     }
 }

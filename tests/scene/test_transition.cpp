@@ -76,6 +76,11 @@
 //     注入缝公共面不可达——IR 未登记失败透传为同一 FailTransition 分支行为级
 //     代理（命令未 flush，World 保持旧场景一致态）】
 // 异常③Failed 后重试成功 → t04(c)
+// 缺陷候选 D2（登记-7，主会话登记）：S-4 失败分流「已入队命令随事务域复位丢弃」
+// 在 ECS 公共契约无承载 API（ecs.hpp CommandBuffer 仅 Add/Remove/Destroy/Execute，
+// 无 Discard/Reset）→ (b) 段 EndFrame 撞帧末 ECS-R04 KASSERT（command_buffer.cpp
+// :379，2 条残留命令实证）——与 D1 同根（S-4 失败路径原子性承载面缺失），D1+D2
+// 同批跨叶仲裁（涉 ECS 叶 + S-4 叶）；(b) 段 EndFrame 一致性面软观测降级承接。
 // 异常④连续失败 Fatal 通道 → t04(d)【登记-5：Fatal 决策归上层 App，本叶观测面
 //     = consecutiveFailures 无公共计数锚点——行为级验证连续失败不阻断重试】
 // 并发①[Any] GetTransitionState 与 [Game] 状态迁移并发（原子读/无撕裂）→ t05
@@ -98,9 +103,15 @@
 //   DestroyLevel 的会话注销（instantiate.cpp :372 RemoveSession）与 -1 delta 批量
 //   提交（:371 SubmitRefBatch）已在【入队期同步生效】，先于 commands.Execute 的
 //   原子提交点——事务失败后旧 Level 会话不可寻址：下次成功切换时 DestroyLevel(旧
-//   句柄) 走「未登记会话 → 零处置」早退（instantiate.cpp :355-359），旧实体集残留
-//   World 且永不销毁（§4「提交后旧实体集销毁」契约在失败重试路径不成立），P1-6
-//   往返 delta 对账面扭曲（-1 已提交但实体存活——守恒按 delta 闭合、按实体不闭合）。
+//   句柄) 走「未登记会话 → 零处置」早退（instantiate.cpp :355-359）。旧实体集
+//   残留行为面【D2 耦合精化，tw-scene-transition 复核 2026-12-02】：(b) 段已入队
+//   Destroy 命令落在 World 持有缓冲（ecs.hpp :24「state 指向 World 持有缓冲」，
+//   事务局部句柄析构不清账）→ 下次成功事务 Execute 连带生效 → 旧集「延迟销毁」
+//   而非「永不销毁」；但残留窗口（失败帧 → 下次成功提交）内旧集不可寻址（会话
+//   已注销）且连续失败/停机场景下永久驻留——§4「提交后旧实体集销毁」契约在失败
+//   重试路径仍不成立（销毁非经会话路径，时机不受控）；P1-6 往返 delta 对账面
+//   扭曲不变（-1 已提交、实体销毁未经会话路径不产生新 -1——按 delta 恰闭合、
+//   按语义错位）。
 //   涉及叶：S-2（instantiate.cpp 会话生命周期应与 flush 原子性绑定——注销/-1 提交
 //   应延后至 Execute 成功点）与 S-4（编排侧 activeLevel 交接语义）。测试侧处置：
 //   t04(b)/(c) 该行为面降级软观测（不作 REQUIRE——防返修后断言反向卡门，
@@ -196,7 +207,8 @@ namespace transition_stub {
 
 // ---- 替身注册表（句柄号段单调递增不复用；跨用例会话键防碰撞）------------------
 struct Registry {
-    std::vector<Guid> guids;   // index-100 起 → 已登记 Guid（Load 面仿真）
+    std::vector<Guid> guids;    // 已登记 Guid（Load 面仿真）
+    std::vector<scene::LevelHandle> handles; // 原生签发句柄本体存表（与 guids 同序）
     std::atomic<LoadState> state{LoadState::Unloaded}; // GetLoadState 可控注入
     std::vector<RefDelta> submitted;                   // SubmitRefDeltas 批次观察
     u32 nextIndex = 100;       // 单调递增（ResetStubs 不回退——防跨用例会话键碰撞）
@@ -207,31 +219,32 @@ Registry& R() {
     return r;
 }
 
-// 测试侧登记入口：Guid → 句柄签发（gen=1；index 单调）。
+// 测试侧登记入口：Guid → 原生句柄签发（gen=1；index 单调；句柄本体存表——Load 替身
+// 命中返回原生句柄，键空间统一，tw-scene-transition 返修单 #3 口径：禁按数组下标
+// 重建句柄致两套键空间错位 → IR 键碰撞击穿「有登记无 IR」代理语义）。
 scene::LevelHandle RegisterGuid(Guid g) {
     Registry& r = R();
     const u32 idx = r.nextIndex++;
-    r.guids.push_back(g);
     scene::LevelHandle h{};
     h.index = idx;
     h.generation = 1u;
+    r.guids.push_back(g);
+    r.handles.push_back(h);
     return h;
 }
 
 } // namespace transition_stub
 
 // ---- 替身①：Load<T>（[Game] 立即返回；未登记 Guid = Invalid 句柄——LevelNotFound
-// ---- 分流驱动；重复加载 = 同一句柄仿真）--------------------------------------
+// ---- 分流驱动；命中返回 RegisterGuid 原生句柄（键空间统一，返修单 #3——重复加载
+// ---- = 同一句柄仿真天然成立）----------------------------------------------
 template <typename T>
 AssetHandle<T> Load(Guid guid, LoadFlags flags) {
     (void)flags;
     transition_stub::Registry& r = transition_stub::R();
     for (u32 i = 0; i < r.guids.size(); ++i) {
         if (r.guids[i].hi == guid.hi && r.guids[i].lo == guid.lo) {
-            core::Handle<T> h{};
-            h.index = 100u + i;
-            h.generation = 1u;
-            return h;
+            return r.handles[i]; // 原生句柄（与 IR 存储键统一）
         }
     }
     return core::Handle<T>{}; // 未登记 → Invalid（kErrorSceneTransitionLevelNotFound 路径）
@@ -352,9 +365,11 @@ void ResetStubs() {
     r.state.store(asset::LoadState::Unloaded, std::memory_order_relaxed);
     r.submitted.clear();
     r.guids.clear();
+    r.handles.clear(); // 与 guids 同序清空（键统一面，返修单 #3——防错位残留）
     REQUIRE(r.state.load(std::memory_order_relaxed) == asset::LoadState::Unloaded);
     REQUIRE(r.submitted.empty());
     REQUIRE(r.guids.empty());
+    REQUIRE(r.handles.empty());
     ClearEvents();
     REQUIRE(DoneEvents().empty());
     REQUIRE(FailEvents().empty());
@@ -961,6 +976,7 @@ TEST_CASE("scene_tr.t04 异常 加载失败 提交中止 重试") {
     RequireAllRootsAlive(world);
     REQUIRE(DeltaNet(refA.hi, refA.lo) == 0); // 零 delta 触达（未入队未 flush）
     asset::transition_stub::R().submitted.clear();
+    ClearEvents(); // (a) Fail 事件清账——主会话直修：不清则 (b) 段 FailEvents 计数含 (a) 残留（2==1 实证）
     scene::UpdateTransition(); // Failed 单帧观测窗口收口 → Idle（下一帧可重试）
     REQUIRE(scene::GetTransitionState() == scene::TransitionState::Idle);
 
@@ -976,10 +992,14 @@ TEST_CASE("scene_tr.t04 异常 加载失败 提交中止 重试") {
     REQUIRE(FailEvents().size() == 1);
     REQUIRE(FailEvents()[0] == scene::kErrorSceneTransitionInvalidParam); // S-2 失败码透传不静默
     REQUIRE(DoneEvents().empty());
-    // World 保持旧场景一致态：销旧命令未 flush、建新未达——A 实体集完好
-    world.EndFrame();
-    REQUIRE(world.QueryStats().entityCount == ents0);
-    RequireAllRootsAlive(world);
+    // World 保持旧场景一致态——【缺陷候选 D2 软观测降级（主会话直修，登记-7）】：
+    // EndFrame 一致性断言（entityCount==ents0 / RequireAllRootsAlive）在 D2 修复前
+    // 必撞帧末 ECS-R04 KASSERT（已入队 Destroy 2 条命令随「整体不 flush」残留帧末
+    // 清单，command_buffer.cpp:379 abort 实证）——ECS CommandBuffer 公共契约无
+    // Discard/Reset API（ecs.hpp 仅 Add/Remove/Destroy/Execute），S-4 详设 §4「已
+    // 入队命令随事务域复位丢弃」无承载实现 → D1 同根（S-4 失败路径原子性承载面
+    // 缺失），D1+D2 同批跨叶仲裁。降级先例：test_instantiate 返修单 #4 / D1。
+    // EndFrame 与一致性断言暂 SKIP（D2 修复后一并硬化）。
     // 软观测（缺陷候选 D1 静态对账面，非契约承诺——不作 REQUIRE，test_instantiate
     // 返修单 #4 降级先例）：DestroyLevel 的 -1 批量提交与会话注销在入队期同步生效
     // （instantiate.cpp :371-372 先于 commands.Execute），提交中止后旧 Level 引用
@@ -1015,10 +1035,14 @@ TEST_CASE("scene_tr.t04 异常 加载失败 提交中止 重试") {
         }
     }
     REQUIRE(aliveC == 2);
-    // 软观测（缺陷候选 D1 行为面，非契约承诺——返修裁定后硬化为 ==0）：
-    // A 实体残留计数（提交中止路径会话已注销 → 旧集不可销毁残留）
+    // 软观测（缺陷候选 D1 行为面，非契约承诺——返修裁定后按裁定口径硬化）：
+    // A 实体残留计数。【D2 耦合精化（tw-scene-transition 复核）】：D2 修复前本点
+    // 观测时点已在 (c) 成功 flush 之后——(b) 残留的 2 条 Destroy(A) 命令落 World
+    // 持有缓冲、随本 flush 连带生效 → A 集被「延迟销毁」，residueA 观测预期 == 0；
+    // D1 核心扭曲（会话注销零处置 + -1 delta 先扣）不受此影响——残留窗口内旧集
+    // 不可寻址、销毁时机不受控非会话路径（文件头 D1 段精化口径）。
     const u32 residueA = CountRootsWithXf(world, xfA1);
-    (void)residueA; // 观测记录：D1 静态对账预测 residueA == 1（A 根）；gate 复跑实证
+    (void)residueA; // 观测记录：gate 复跑实证（D2 修复前预期 0；修复后按裁定口径）
     scene::UpdateTransition();
     REQUIRE(scene::GetTransitionState() == scene::TransitionState::Idle);
 

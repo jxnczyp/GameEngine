@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796214611990-hsca2f",
+    "from": "team-lead",
+    "to": "tw-asset-registry",
+    "type": "message",
+    "content": "【实现面变更同步 · 编写中请纳入】\n\n实现侧经主会话仲裁直修一处（你编写期间落盘）：include/asset/registry.hpp :101-106 `kErrorAssetTypeInvalidParam` 码值 **0x0005'0009 → 0x0005'0004**（原自拟码与 W-A2 决议落定的 persistence NotChunked=0x0005'0009 撞号；hpp 内仲裁注记全文）。\n\n**测试面要求**：错误码断言一律以 `kErrorAssetTypeInvalidParam` 等常量名锚定，**禁 hardcode 字面量**（码值待 guardian 批，唯一真值点 = hpp 常量；若你已写 0009 字面量断言请改为常量引用）。派发提示词中「R-S1~S4 缝按当前承载面写」口径不变，R-S3 现为 0002/0004/0007/0008 四项（0004/000A 待批注记口径照写）。其余无变更，继续即可。",
+    "timestamp": "2026-12-02T12:30:11.990Z",
+    "read": true
+  }
+]

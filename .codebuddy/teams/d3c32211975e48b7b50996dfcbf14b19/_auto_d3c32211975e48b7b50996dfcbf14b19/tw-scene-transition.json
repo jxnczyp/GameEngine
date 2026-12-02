@@ -16,5 +16,23 @@
     "content": "【tw-scene-transition 返修单 #2 · 起步段须经 S-4 时序建立旧集（4 失败实证，非 D1）】\n\ngate fast 复跑：起步段 r.value==2 ✓（#1 修正生效），但 t02/t04/t05/t06 四处切换段实体守恒败（:752 展开 5==3——旧集 2 未销残留）。\n\n根因（主会话取证）：你的起步段以**手工 scene::InstantiateLevel(hA)** 建立旧场景——但 S-4 上下文 activeLevel 仅经 StartTransition→Done 交接存续（实现注记 3 已声明：首事务 Null 跳过销旧；引导关卡登记点 = S-6 装配，且 S-6 活跃 Level 登记入口未交付）。手工会话不在 S-4 视野 → 切换时 DestroyLevel(activeLevel=Null) 无源，旧集 2 实体残留 World（rs.count==4 断言的「2 旧死根」也就无从成立）。这是**成功路径场景构造缺陷**，与 D1（失败路径补偿面）不同族。\n\n返修口径（与 S-4 §4 时序契约对齐）：起步段改为**经 S-4 首次切换建立旧集**——\n1. Idle 起始 StartTransition({outLevel=guidA}) → UpdateTransition → Done（首事务跳过销旧，A 集 2 实体落地，activeLevel=A）；\n2. 基线 = 此后 entityCount（ents0 = 基线，A 集即「旧场景」）；原手工 InstantiateLevel 段删除（stub 侧 RegisterGuid 登记仍需保留供 Load 替身签发）；\n3. 各用例切换验证段随之对齐：切换 B = 真销旧建新（旧 A 集 2 死根 + 新 B 集 2 活根，rs.count==4/aliveNew==2 语义真实成立）；\n4. 注意 (c) 段「2 销 + 2 建同帧守恒」断言在修正后语义真实成立；若首事务段还想验证「Null 跳过销旧」行为，可在某单测单独锚定（首切换零销毁、仅建新）——归 t02 或独立小用例；\n5. D1 软观测面（t04 失败重试路径）构造同步复核：失败注入路径中旧集 = 事务内上一次成功切换的集，时序一致。\n6. lint + 一次性 write 落盘，禁自编译。若修正后仍败（即实现侧首事务跳过销旧/交接存续行为与注记 3 不符），停手回报取证。",
     "timestamp": "2026-12-02T11:17:20.794Z",
     "read": true
+  },
+  {
+    "id": "msg-1796211102861-8o1kor",
+    "from": "team-lead",
+    "to": "tw-scene-transition",
+    "type": "message",
+    "content": "【tw-scene-transition 返修单 #3 · stub 两套键空间错位 + 跨用例 IR 键碰撞（实证闭环，非竞态非实现缺陷）】\n\nt04 (b) 失败（:978 期望 Failed 实测 Done=3）主会话插桩实证闭环（探针已撤）：\n\n**根因链**：\n1. 你的 Load 替身按 guids 数组下标重建句柄 `h.index = 100u + i`，而 RegisterGuid 按 nextIndex 累计签发——**两套键空间错位**（ResetStubs 注释「防跨用例会话键碰撞」依赖两键空间重合，仅在各用例首次 ResetStubs 后第一个用例内成立）；\n2. MakeLevel 的 `static keepAlive`（ScopedLevelIr 进程级存续）+ StoreLevelIr 真实现注册表 → **IR 跨用例残留**：t02 IR@(100,1)/(101,1)、t03 guidX IR@(102,1) 存续至 t04；\n3. t04 内：首事务 Load(guidA) 重建 (100,1) **误命中 t02 的 IR**（碰巧双实体同构→过）；(b) Load(guidG) 重建 (102,1) **误命中 t03 guidX 的 IR（单实体）**→ InstantiateLevel 成功 → Done——「有登记无 IR」代理语义被键碰撞击穿。\n\n探针铁证：t04 段无 Load(0x4747) 重建签名输出错位；`GetLoadState(102)` 出现而该键从未在 t04 语义内签发；`Load guidX(0xCCCC03)→idx=100`（t03 重建键撞 t02 键空间）。\n\n**返修点（最小改）**：\n1. RegisterGuid 签发时**把句柄本体存表**（`r.handles` 数组），Load 替身命中返回 `r.handles[i]`（原生句柄）——**消除两套键空间**，全用例键统一为原生键；\n2. 键统一后各用例内 Load(guidX) = 原生句柄 = IR 存储键 ✓（首事务/切换语义真实成立）；\n3. 跨用例 IR 残留面：键统一后 t04 键空间 (100+i04 起) 与 t02/t03 残留 IR 键不再重叠（nextIndex 单调不回退 ✓ 设计生效）——**无需动 keepAlive**；但 t04 (b) 的「无 IR」语义随键统一真实成立（hG 键从未 Store）——确认 ResetStubs 后 first-RegisterGuid 的 nextIndex > 全部历史残留键的 index（单调保证 ✓）；\n4. 全文件自查：其他依赖「重建句柄」的路径（若有显式 hF/hG 比较）同步对齐；lint + 一次性 write 落盘，禁自编译。\n5. 修正后预期：t04 (b) 转 Failed + reason=InvalidParam 透传 ✓；t02/t03/t05/t06 语义不变（键统一后首事务 IR 命中改为真实原生命中）。",
+    "timestamp": "2026-12-02T11:31:42.861Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796211417645-bwns5t",
+    "from": "team-lead",
+    "to": "tw-scene-transition",
+    "type": "message",
+    "content": "【tw-scene-transition · D2 缺陷候选登记 + t04 (b) 一致性面软观测请求（主会话直修先行，你叶复核）】\n\nt04 (b) 提交中止路径新 abort（键统一修复后 :978 Failed ✓ 透传 ✓，但 :984 前撞帧末 KASSERT）：\n\n**死因**：`[KASSERT] state.cmds.Empty() —— 帧末残留未 flush 结构变更命令（2 条）——ECS-R04 违规`（command_buffer.cpp:379）——(b) 事务在 DestroyLevel 入队后于 InstantiateLevel 失败 → FailTransition 整体不 flush → **已入队 2 条命令残留 World 帧末清单** → EndFrame 校验 abort。\n\n**定性（主会话仲裁预判，待 orchestrator 复核）**：缺陷候选 **D2**——S-4 失败分流详设 §4「构建中途失败：整体不 flush，已入队命令随事务域复位丢弃」——**ECS CommandBuffer 公共契约无 Discard/Reset API**（ecs.hpp :107-133 仅 Add/Remove/Destroy/Execute）→ 详设承诺无承载实现 → 与 D1 同根（S-4 失败路径原子性承载面整体缺失）。涉 ECS（ecs/command_buffer 缺面）+ S-4（transition.cpp 失败路径）双叶。\n\n**处置**：主会话直修 t04 (b) 一致性面软观测（EndFrame 前置条件化：D2 修复前跳过 :984-986 三断言 + 文件头登记-7 D2 口径），同 D1 软观测先例——t04 其余断言（Failed 态/事件透传/Done 空/重试段）保留。随后回传确认或异议；D2 归 orchestrator 与 D1 同批跨叶仲裁单。",
+    "timestamp": "2026-12-02T11:36:57.645Z",
+    "read": true
   }
 ]

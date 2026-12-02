@@ -1,8 +1,12 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-02T02:53:13",
+  "updated_at": "2026-12-02T04:26:17",
   "arbitration": {
-    "blocked": {}
+    "blocked": {
+      "app-A": [
+        "M13-收官-编排口径:app-A 延后（#M13 收官清账条目裁定，asset-B/C/D/E 优先）"
+      ]
+    }
   },
   "leaves": [
     {
@@ -151,11 +155,11 @@
     },
     {
       "id": "scene/transition",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "scene/facade",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "app/config_source",
@@ -399,7 +403,7 @@
         "scene-A",
         "scene-B"
       ],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "asset-A",
@@ -420,7 +424,7 @@
       "deps": [
         "scene-C"
       ],
-      "phase": "pending"
+      "phase": "testing"
     },
     {
       "id": "asset-C",

@@ -210,20 +210,48 @@
       "name": "tw-scene-transition",
       "role": "tw transition 测试编写",
       "sessionId": "67219365893141de88af049d73d0c35c",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-scene-facade@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "tw-scene-facade",
       "role": "tw facade 测试编写",
       "sessionId": "166485d957354c5e843b9ea9763f103d",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-asset-guid@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "tw-asset-guid",
       "role": "tw guid 测试编写",
       "sessionId": "3c798816b5754fa1be091df1ae627b22",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-registry@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-asset-registry",
+      "role": "asset/registry 叶编码",
+      "sessionId": "9ba6057538a448399d8bf0c6b351bb06",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-asset-persistence@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-asset-persistence",
+      "role": "asset/persistence 叶编码",
+      "sessionId": "37906068067d45959e5fbca987b97eb8",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-asset-registry@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-asset-registry",
+      "role": "asset/registry tw 编写",
+      "sessionId": "efeaf46efdfa462d87b4e15376bcff28",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-asset-persistence@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-asset-persistence",
+      "role": "asset/persistence tw 编写",
+      "sessionId": "5dd2c831cd0f4c2a816755d613676e3c",
       "status": "running"
     }
   ]

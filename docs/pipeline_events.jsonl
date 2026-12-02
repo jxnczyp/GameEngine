@@ -63,3 +63,6 @@
 {"ts": "2026-12-02T02:26:51", "event": "update", "cluster": "scene-B", "phase": "tested", "note": "#M12 收官：fast 八叶全绿 + full 四态 5 叶全绿（含 prefab 回炉三单），rand 抽验 prefab/instantiate ×3 绿"}
 {"ts": "2026-12-02T02:26:51", "event": "update", "cluster": "profiler-B", "phase": "tested", "note": "#M12 收官：full 四态 3 叶全绿（export/settled 旁路+sampling NOEX 修/collection RELEASE 裁剪备案）"}
 {"ts": "2026-12-02T02:53:13", "event": "update", "cluster": "scene-C", "phase": "testing", "note": "#M13 续三：整编双段通过（编译三叶零错/链接替身口径缺符号清单收档）+ LoadFlags 消歧仲裁闭环（asset.h 承接 decoders.hpp 唯一定义点）"}
+{"ts": "2026-12-02T03:45:03", "event": "update", "cluster": "scene-C", "phase": "tested", "note": "#M13 收官：tw×3 验收（transition 297+facade 700+guid 240455 断言全绿，decl 强制序 rand 口径备案），full 四态三叶全绿；D1+D2 跨叶缺陷软观测在案转独立工单批次"}
+{"ts": "2026-12-02T03:46:23", "event": "block", "target": "app-A", "cluster": "app-A", "ticket": "M13-收官-编排口径:app-A 延后（#M13 收官清账条目裁定，asset-B/C/D/E 优先）"}
+{"ts": "2026-12-02T04:26:17", "event": "update", "cluster": "asset-B", "phase": "testing", "note": "#M14 续二：双叶簇级编译+链接双段闸门通过（DEBUG 态全闭包 0 错、-r 合并零冲突零未定义自有符号）；registry 叶主会话直修三处备案（Guid 限定×12/R-S5 缝/nodiscard），persistence 直修三族（裸 u32×14/KtexMipMeta 锚 24→32 勘误/R-S5×3）；R-S5 回填锚点头注落位"}
