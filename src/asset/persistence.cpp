@@ -412,7 +412,10 @@ core::Result<GuidIndex> MoveOutGuidIndex(const core::Vector<Guid>& guids) {
 core::ErrorCode ScanFromManifest(std::string_view root, RegistryScanMode mode, core::Vector<Guid>& guids) {
     ManifestState state;
     if (core::ErrorCode err = ParseManifest(root, state); err != core::kErrorOk) return err; // §5 不降级
-    core::String nameBuf(core::MemTag::Temp, 0), pathBuf(core::MemTag::Temp, 0);
+    core::String nameBuf(core::MemTag::Temp, 0), pathBuf(core::MemTag::Temp, 0), assetBuf(core::MemTag::Temp, 0);
+    // pathBuf = <file>.guid 元文件路径（恒定）；assetBuf = 资产文件路径（仅重建分支读源）。
+    // DEF-1 返修（tw-asset-persistence 回传）：重建写目标必须为 .guid 元文件——资产文件
+    // 是只读数据源（§3 禁写穿透；原实现 pathBuf 复用致 WriteGuidMeta 覆盖资产本体）。
     // R-S5 缝适配（主会话直修，同 registry 先例）：core::Vector 无 const Data() 读
     // 通道（containers.hpp:77）——const 读侧 const_cast 承接（Data() noexcept 零副
     // 作用安全域）；Core 扩面后回归直读（guardian #11 回填锚）。
@@ -434,15 +437,15 @@ core::ErrorCode ScanFromManifest(std::string_view root, RegistryScanMode mode, c
                 core::Log(core::LogLevel::Warn, kChannel,
                           "开发期 .guid 与清单登记 Guid 不一致（file={}）——采用元文件值（偏差提示）", entry.fileName.View());
             if (!guids.Push(meta.value)) return kErrorAssetOutOfMemory;
-        } else if (!JoinPath(root, entry.fileName.View(), pathBuf)) {
+        } else if (!JoinPath(root, entry.fileName.View(), assetBuf)) {
             return kErrorAssetOutOfMemory; // 开发期 .guid 缺失重建位（详设 §8 显式提示路径）
         } else {
-            core::Result<core::OwnedBuffer> asset = core::FileSystem::ReadFileBlocking(pathBuf.View(), core::MemTag::Temp);
+            core::Result<core::OwnedBuffer> asset = core::FileSystem::ReadFileBlocking(assetBuf.View(), core::MemTag::Temp);
             if (asset.IsErr()) return asset.error; // 重建数据源失败 → 显式上抛（零静默降级）
             BufferGuard assetGuard{std::move(asset.value)};
             const Guid rebuilt = GenerateGuidFromContent(std::span<const std::byte>(reinterpret_cast<const std::byte*>(assetGuard.buffer.data), assetGuard.buffer.size));
             if (!GuidEquals(rebuilt, entry.guid)) return kErrorAssetCorruptData; // 内容哈希与清单不一致 = 数据面破坏
-            if (core::ErrorCode err = WriteGuidMeta(pathBuf.View(), rebuilt); err != core::kErrorOk) return err;
+            if (core::ErrorCode err = WriteGuidMeta(pathBuf.View(), rebuilt); err != core::kErrorOk) return err; // 写 <file>.guid 元文件（DEF-1 返修：资产文件逐字节不动）
             core::Log(core::LogLevel::Warn, kChannel, "开发期 .guid 缺失重建（详设 §8 显式提示路径）：file={}",
                       entry.fileName.View());
             if (!guids.Push(rebuilt)) return kErrorAssetOutOfMemory;

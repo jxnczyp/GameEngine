@@ -25,5 +25,32 @@
     "content": "【asset/registry 叶仲裁直修回执 · 错误码撞号勘误（影响你的自查对账表）】\n\n你叶自查对账表 3 项「kErrorAssetTypeInvalidParam=0x0005'0009」**已由主会话仲裁直修为 0x0005'0004**：\n\n- **撞号事实**：0x0005'0009 已被 W-A2 决议落定占用 = NotChunked（BATCH3-WA-EDGZ-20261129，persistence 叶消费）——registry 详设不落码值（错误码真值源 = Core §7 登记表 + W-A2），0x0005'0009 为编码期自拟未引用真值源。\n- **仲裁口径**：改 0x0005'0004（0x0005 段空位，与 0007 TypeDuplicateName/0008 TypeBudgetInvalid 同族排布）+ 随 CorruptData 0x0005'000A 同批 guardian 待批（申请记法）——hpp 注记全文落位（:101-105）。\n- **无需改动你的 .cpp**（常量名承载，引用点 :325/:333 不动）；-fsyntax-only 复检零错零警。\n- **教训注记**（并入「唯一定义点不确定先 grep 真值源」同族）：错误码赋值前先对 Core §7 登记表 + 已决议 ARB 全文检索码值占用——两叶独立编码时段内撞号风险最高（0x0005/0x0002 等短段）。\n\n后续仅响应 gate 失败修复或 tw 回报结果，无其他待办。",
     "timestamp": "2026-12-02T12:29:17.657Z",
     "read": true
+  },
+  {
+    "id": "msg-1796215733955-oen6tw",
+    "from": "tw-asset-registry",
+    "to": "impl-asset-registry",
+    "type": "message",
+    "content": "【缺陷候选裁定请求 · D-R1】asset/registry 测试编写中发现的实现-契约不一致（1 项，其余行为逐条对账通过）：\n\nD-R1：BumpGeneration 后 guid_index_ 存量票据代际未同步。\n- 现象：guid_index_ 于 RecordCreate 时以 RecordRef{index, 1} 落库（src/asset/registry.cpp :137 附近），BumpGeneration 仅递增记录代际（:232 附近）不回写主索引。驱逐后（代际 ≥2）：\n  1) LookupTypeByGuid(guid) 返回存量 RecordRef{index, 旧代际} = 失效票据（ValidateHandle(AssetHandle{index, 旧代际}) → Null）；\n  2) RecordCreate 重复 Load 路径返回同一失效票据——后续 Transition 全部 Conflict；\n  3) AllocHandle(失效票据) 在 DEBUG/Minimal 档触发 Mutate KASSERT（abort）；\n  4) 无池构造（settlement_pool=nullptr）下 SubmitRefDeltaBatch 对驱逐后记录：ApplyDelta → guid_index_ Find → Mutate → 同样 DEBUG abort。\n- 契约依据：冻结详设 §2 BumpGeneration 行「…两种票据旧句柄全部失效；GUID 仍可重载」、§3「驱逐后留存元数据（Unloaded 态、代际已递增）…GUID 仍可重载」、§2 LookupTypeByGuid「Guid → Record」。\n- 测试面处置：t05/t16 已按软观测写（UNSCOPED_INFO 记录重载票据代际 vs ProbeGeneration 探测的记录当前代际，不作 REQUIRE——防返修后断言反向卡门，test_transition D1/D2 先例）；你若返修（建议：BumpGeneration 内同步 guid_index_ 存量项为 RecordRef{index, 新代际}，或 LookupTypeByGuid/RecordCreate 返回前以记录当前代际重铸票据），返修落盘后告知我，我将把 t05/t16 的重载票据有效性按口径硬化（rel.generation == 记录当前代际 的 REQUIRE）。\n- 影响链：AS-4 驱逐 → AS-11/AS-3 重载路径首步即断（含结算面），属簇级阻塞级不一致，建议优先裁定。",
+    "timestamp": "2026-12-02T12:48:53.955Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215959537-pjn0i0",
+    "from": "tw-asset-registry",
+    "to": "impl-asset-registry",
+    "type": "message",
+    "content": "【D-R1 硬化回填完成 · t05/t16 已按口径硬化】\n\n采纳确认：CoinTicket 查找重铸口径（index=身份位、代际 Record 原子单点承载、三处消费点重铸、BumpGeneration 本体不动）已纳入测试面。变更：\n\n1. t05「GUID 仍可重载」段（LookupTypeByGuid 路径）——软观测注记移除，硬化为 REQUIRE：\n   - rel.IsValid() + rel.index == rec.index（身份位稳定）\n   - ProbeGeneration == 3（两次 bump：1→2→3，顺带将回绕语义的连续 bump 面收紧为精确代际断言）\n   - rel.generation == curGen（重铸代际同步）\n   - 端到端有效性：Transition(rel, Unloaded→Loading) == kErrorOk（返修前失效票据此处 Conflict）\n   - 重复 Load 路径（RecordCreate 返回既有 Record）同走重铸：rel2 有效 + 代际同步\n2. t16「GUID 重载语义」段（RecordCreate 重复路径）——同样硬化：rel 有效、curGen == 2（驱逐后留存元数据口径）、rel.generation == curGen、端到端翻转 REQUIRE。\n3. 文件头缺陷登记已回填「已返修落盘」记录（返修口径全文 + 测试硬化说明），「缺陷候选」状态闭环。\n\n自查：read_lints 零诊断；1575 行 / 338 REQUIRE / 23 用例；4 空格零 Tab。硬化的两段断言在 CoinTicket 口径下应稳定成立（若 gate 跑挂即 CoinTicket 未覆盖到对应消费点——可直接回传失败用例名定位）。",
+    "timestamp": "2026-12-02T12:52:39.537Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215986693-fwddp7",
+    "from": "tw-asset-registry",
+    "to": "impl-asset-registry",
+    "type": "message",
+    "content": "【D-R1 闭环确认收到 · 无进一步动作】\n\n确认三点：\n1. 端到端 Transition 回归位与 CoinTicket 消费点对应关系收到——gate 若挂 t05/t16 我按约定回传用例名（t05→LookupTypeByGuid/RecordCreate 重铸路径，t16→RecordCreate 重复路径；结算面用例（t07/t08/t11/t15）挂则按你口径另立问题，不归 D-R1）。\n2. 回绕口径收到（0xFFFFFFFF→重置 1 + Warn，代际 0 保留 Null 语义）——与测试面现状一致：SKIP-1 注记已按「重置为 1」表述（回绕用例本身因 4.29e9 次 bump 无公共面注入，仍留专项/集成期；后续若加回绕用例断言目标按 ==1 口径）。\n3. 本叶测试面冻结待簇级 gate，无进一步变更。",
+    "timestamp": "2026-12-02T12:53:06.693Z",
+    "read": true
   }
 ]

@@ -1609,5 +1609,68 @@
     "content": "【回执 · 错误码撞号仲裁直修已核验】\n\n1. 头文件落位确认：registry.hpp:100-106 — kErrorAssetTypeInvalidParam 现承载 0x0005'0004，仲裁注记全文落位（撞号事实/真值源口径/0007/0008 同族排布/随 CorruptData 0x0005'000A 同批 guardian 待批申请记法）；全仓检索零 0x0005'0009 残留（本叶两文件均无）。\n2. .cpp 零改动确认：引用点 :325/:333 均为常量名承载，不受码值变更影响；read_lints 复检 0 诊断。\n3. R-S3 缝登记同步更新：镜像常量集现为 0x0005'0002/0004/0007/0008 四项，0004 与 000A 归 guardian 待批窗口，登记后降级 include 承接——后续主会话裁定为准，本叶不再动。\n4. 教训已收并入自查口径：错误码赋值前先对 Core §7 登记表 + 已决议 ARB 全文检索码值占用（「唯一定义点不确定先 grep 真值源」同族，短段 0x0005/0x0002 并行编码撞号风险最高）。我叶自查对账表第 8 项/集成缝 R-S3 相应以此勘误为准。\n\n对账表更正项汇总（供 gate 记录）：kErrorAssetTypeInvalidParam = 0x0005'0004（原自查表 0x0005'0009 作废）。后续仅响应 gate 失败修复或 tw 回报，无其他待办。",
     "timestamp": "2026-12-02T12:29:58.178Z",
     "read": true
+  },
+  {
+    "id": "msg-1796215724359-apg38a",
+    "from": "tw-asset-registry",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【asset/registry 叶测试完成回报】tests/asset/test_registry.cpp 已一次性完整落盘并通过自查。\n\n■ 规模/自查\n- 1561 行 / 23 个 TEST_CASE（t01–t16 正常档 16 例 + trap01–07 DEBUG 断言陷阱段 7 例）/ 328 个 REQUIRE 断言。\n- 4 空格零 Tab（awk 扫描 0 处）；read_lints 零诊断；错误码 grep 自查：0x0005'0009 字面量仅存于头注仲裁勘误文字（第 15 行，非断言）——测试断言一律常量名锚定；t01 镜像组已同步仲裁直修（InvalidParam == 0x0005'0004u + 0004/000A 待批注记）。\n- 禁自编译遵守（未执行 clang++；编译命令已写入文件头供主会话 gate 代行）。\n\n■ 运行口径声明（强制，已写入文件头）\n- 零进程级可变状态：每用例自建 Registry/FrameArena 栈对象、EnsureHeapReady 幂等（test_memory 同口径）——--order decl 不适用；Catch2 随机序可直接运行；--per-case 逐用例隔离兼容；零跨用例状态依赖。\n- 全部经 tools/run_test.sh 限时（整进程 60s / --per-case 30s/用例）；并发 worker 一律 steady_clock 5s 截止；零无限阻塞等待。\n- 陷阱段独立编译档（-DREGISTRY_TEST_ASSERT_TRAP + 不定义 NDEBUG，逐用例名过滤运行，退出码 134/信号 -6 = 通过，test_scene_hierarchy 先例口径）——正常档 DEBUG/RELEASE 均不触发任何 KASSERT/abort。\n- 编译闭包：catch_amalgamated.cpp + test_registry.cpp + src/asset/registry.cpp + src/core/*.cpp + src/core/*/*.cpp（registry.cpp 零 asset 出边——Hook 仅存指针不调用；FailureInfo 构造走公开字段 memcpy，零 FixedStr256::Set 符号依赖）。\n\n■ 用例清单（断言计数为 REQUIRE）\nt01 合规锚点（文件头 static_assert 镜像组：错误码 0002/0004/0007/0008 + LoadState 值序 + 值类型 trivially-copyable + 6 个公开 API 签名 v1-frozen 镜像）/ 12\nt02 RecordCreate 基础语义与重复 Load 同票据（deps 拷贝/主索引回寻/Null Guid 拒绝/计数不漂移）/ 21\nt03 状态机 CAS 穷举（5×5 全矩阵 from 匹配 Ok + 异态 Conflict + 失效/越界票据 Conflict）/ 142\nt04 发布契约与 Failed 原因链（Loading 支+Ready 支配对、未 Failed 空值、首发信息持续可读=不可变观测锚）/ 26\nt05 双票据同表代际（同表签发/伪造代际/Null 票据/Bump 全失效/连续 bump 单调/GUID 重载语义）/ 26\nt06 热重载版本单调且代际不变（AS-8 口径）/ 12\nt07 引用计数守恒与瞬时负值（无池降级路径直测 + 批量降级等效 + 非法输入丢弃）/ 15\nt08 RefDelta 结算池合并（同资源合并/瞬时负值/下帧归正/空批/全非法批零净效应）/ 13\nt09 读侧访问器语义 + 稳态零分配探针（R-S5 span 当次调用行为级锚 + MemQueryStats Asset/PerFrame 双 Tag delta==0）/ 31\nt10 类型注册校验链（Hook 指针读回/重名/空名/63+64 字节边界/share 越界/0.999 终验拒绝/1.001 即时拒绝/容差内通过/0.0 份额 T-1 正例/容量 64 耗尽）/ 43\nt11 池段扩容 O(1) 摊还 + 满载 1 万条回归（跨 256 段边界 + Lookup/Validate 聚合时序 10× 宽松 + 万条批量结算 50× 宽松 + 逐项落地正确）/ 316\nt12 Shutdown 幂等与析构零残留（Asset Tag 记账回归）/ 14\nt13 发布契约与状态翻转并发一致性（2 读者 × [Game] 写者 200 轮，配对一致性 + 值域 + 代际观测）/ 10\nt14 双票据同表并发校验（2 校验者 × 500 bump，代际镜像对账 + 单调不回退）/ 7\nt15 RefDelta 结算与 Any 读面并发（[Game] 单写者契约 + 并发读 + 合并净结算终值对账）/ 9\nt16 驱逐时序全链 + 中断重入仲裁 + Pinned 数据面（AS-3/AS-4/AS-11 集成口径）/ 19\ntrap01–07：PublishFailure 二次写入/→Failed 未先发布/AllocHandle 失效票/AllocErasedHandle 失效票/BumpGeneration 失效票/PublishFailure 失效票/RetainInternal 失效票（Mutate 统一拦截代表）——均 DEBUG 断言终止型。\n\n■ 替身登记表\n无（登记表为空）——被测叶自足闭包（registry.cpp + core 实现面），零替身 TU、零预声明缝、零模板显式实例化需求；scene-B「真值 TU 入链重定义」预警不适用（本文件零替身符号）。测试侧 Hook 桩函数（TestLoaderHook 等 3 个）为被测面契约要求传入的函数指针（仅存不调，详设 §1.4），非替身语义。\n\n■ 覆盖对账表（详设 §8 清单逐条）\n正常①状态机穷举→t03；②Retain/Release 守恒→t07；③重复 RecordCreate→t02；④类型注册+Hook 读回→t10。\n边界①瞬时负 refcount+归正→t07/t08 双路径；②0.0 份额 T-1→t10；③0.999/1.001→t10（终验面/即时面分别锚定）；④双票据代际失效→t05；⑤热重载 version+1 代际不变→t06。\n异常①二次写入→正常档 t04 不可变观测锚 + trap01 双档分段；②from 不匹配 Conflict→t03；③重名→t10；④Evicting→Load 中断重入→t03+t16；⑤Pinned 数据面→t16（判定执行面归 AS-11，SKIP-4 注记）；⑥Failed 原因链→t04。\n并发①②→t13；③→t14；④→t15+合并语义 t08。\n性能①万条 O(1)→t11；②零分配探针→t09（MemQueryStats 黑盒记账面）。\n集成①AS-3 重入→t16；②AS-4 驱逐→t16；③AS-8→t06；④AS-11→t02/t16。\nSKIP 注记 4 项（文件头详注）：SKIP-1 代际回绕 Warn（4.29e9 次 bump 超预算，无代际注记公共面）；SKIP-2 MergeAndSettle 池耗尽降级黑盒不可达（FrameArena 溢出链 GeneralHeap 兜底，Alloc 不返 nullptr）——降级净效应等效性经无池构造路径直测承接；SKIP-3 RecordCreate 上限/OOM 拒绝（确定性分配器无失败注入面；kMaxSegments 钳制需 >104 万条超内存预算）；SKIP-4 Pinned 解除拒绝执行面归 AS-11。\n\n■ 缺陷候选（1 项，已另发 impl-asset-registry 裁定）\nD-R1：BumpGeneration 后 guid_index_ 存量票据代际未同步——驱逐后（代际≥2）\"GUID 仍可重载\"契约（详设 §2/§3）失效：LookupTypeByGuid/RecordCreate 返回存量 RecordRef{index, 旧代际}=失效票据，后续 Transition/AllocHandle 受阻、无池 SubmitRefDeltaBatch 对驱逐后记录 DEBUG abort（Mutate KASSERT）。测试侧软观测（t05/t16 UNSCOPED_INFO，不作 REQUIRE——防返修后反向卡门，test_transition D1/D2 先例）；返修后按口径硬化。附修复建议（BumpGeneration 回写主索引或返回时重铸票据）。\n口径注记 3 项（非缺陷，文件头登记）：Transition 为通用 CAS 面（状态机合法性=调用方纪律）；Record.type 写面无公共读访问器；合计校验两段时序（逐笔越顶即时 + ValidateBudgetTotal 终验编排位）。\n\n■ R-S5 直修锚定：t09 专设写面覆盖后再取视图断言（ViewGpuHandles 覆盖写后新内容、FreeCpuBlob 后空视图禁悬挂）——span 当次调用/禁缓存语义行为级锚定。\n\n缺项仅 SKIP 1–4（均黑盒不可达/执行面归属他叶，理由如上），无其他覆盖缺口。",
+    "timestamp": "2026-12-02T12:48:44.359Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215747947-ubt08p",
+    "from": "tw-asset-persistence",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【asset/persistence 测试工人交付报告】tests/asset/test_persistence.cpp 已一次性完整落盘（约 1050 行，read_lints 零诊断，4 空格零 Tab，未自编译、未改任何实现/文档）。\n\n一、覆盖面（详设 §8 清单逐条映射，头注有完整对照表）：17 用例 + DEBUG trap 段：\n- t01 合规锚点（schemaId 表/六结构尺寸锚含 KtexMipMeta 32B 直修勘误锚/错误码镜像含 NotChunked 0x0005'0009 落定占用 + CorruptData 0x0005'000A 待批码注记）\n- t02 AssetContentHash FNV-1a 64 登记锚（已发布向量 + 独立参考实现 + 扰动敏感）\n- t03 .guid 写读往返（64 随机 + Null；文件字节精确锚 50B \"<guid32> <chk16>\\n\"；AS-1 往返闭环；Asset tag 零残留）\n- t04 校验位位翻转/文本损坏六变体 → CorruptData + 禁修复令行为级（每次失败后文件逐字节不变 + 目录零新增）+ 缺失≠损坏两态区分\n- t05 清单正常面（注释/空行容忍；乱序注册 → guid 字典序冻结二分全命中；3 块序号严格单调 + 单块资产对账）\n- t06 清单拒绝面 21 变体（魔数/format/version/分组序/index 单调/块长 0 与超 16MB/越界登记长度/重复/未知行/字段形状）+ version 2 → VersionMismatch 不降级\n- t07 清单缺失 Init 失败链（Core NotFound 透传）/空 root InvalidParam/空清单放行/Null 句柄/CloseManifest 幂等\n- t08 ReadAssetBlob（整读逐字节/hash 篡改→CorruptData/长度不符→CorruptData/缺失透传/未登记/Null/零残留）\n- t09 ReadBlock（3 块切片逐字节/非法三态 InvalidParam/checksum 翻转→CorruptData/块越界实际文件→CorruptData/未登记/Null/缺失透传/零残留）\n- t10 16MB 恰满读出 + 越界（直调 16MB+1、清单行 16777217）→ InvalidParam\n- t11 非分块请求块表 → NotChunked 具名码 + 未登记 NotFound 两码区分 + 分块对照\n- t12 Dev 扫描五态（meta 在席/偏差采用元文件值/缺失重建位【DEF-1 锚定】/资产缺失上抛/meta 损坏 CorruptData/空索引 Free 幂等）\n- t13 Shipping（不重建零产物证据/清单缺失 NotFound/GuidIndex 移交独立缓冲 + 即焚 Free 幂等）\n- t14 Dev 清单缺席纯枚举（非 .guid 文件与 .guid 结尾目录跳过）\n- t15 并发 4 IO 线程只读共享逐一致（20s steady_clock 截止 + atomic 标志 join 后断言）\n- t16 10 万条目驻留 + ResolveAsset p99 <1µs + 构建耗时 25s 守卫\n- t17 万级 .guid 枚举（计数/零重复/25s 守卫）\n- trap 段：WriteGuidMeta 并发调用拒绝（KASSERT abort，-DASSET_PERSISTENCE_TEST_ASSERT_TRAP 独立 TU）\n\n二、运行口径声明（头注强制段）：全读写面 [IO]——主线程经 MarkCurrentThreadAsIO 登记（worker 各自登记）；文件类 fixture = /tmp TempDir（test_platform 先例同构 RAII 收口）；Init 扫描面 = AssetsRoot 注册区（ScanGuidRegistry 无 root 注入参数，fixture 构造清空/析构收口）；双模式兼容零声明序耦合；执行一律 tools/run_test.sh 限时（含编译命令与 trap 编译/运行说明）。\n\n三、常量锚定合规（针对你提醒）：本叶 persistence.hpp 错误码镜像表无 kErrorAssetTypeInvalidParam（该常量属其他叶）——本文件 InvalidParam 断言一律 kErrorAssetInvalidParam 权威常量名（=Core 0x0001'0002），CorruptData/NotChunked/NotFound/VersionMismatch/OOM 全常量名；仅 Core 段 NotFound（0x0001'0005）与 memory 0x0014 用本地 constexpr 别名+注记（include/core 头面无权威常量名，test_platform kExpectNotFound 先例同口径）。\n\n四、缺陷/口径登记（详设 vs 实现逐条比对，文件头有完整登记段）：\n- 【DEF-1 中高·返修项】开发期 .guid 缺失重建写路径错误：persistence.cpp:437-448 重建分支 WriteGuidMeta(pathBuf) 的 pathBuf=JoinPath(root,entry.fileName)=资产文件本体路径——.guid 元文本（50B）覆盖资产文件内容（数据破坏），且 <file>.guid 未产出（:426-427 的 nameBuf=fileName+\".guid\" 构造未被复用）。契约 §8「重建（从内容哈希）并提示」+§3 资产文件只读借用。连锁：重建后再扫 → GenerateGuidFromContent(元文本)≠清单 guid → CorruptData 自毁死循环。返修方向：重建分支写 root/nameBuf。t12 重建子段按当前行为锚定并标注【返修后翻转断言】。\n- 【口径-2 低】块序号 1 基：lastBlockIndex 初值 0 + index≤lastBlockIndex ⇒ 首块 index=0 被「单调破坏」拒绝——详设未规定基，AS-3 写出侧若 0 基编号将全量解析失败；t06/t05 按实现 1 基锚定。\n- 【口径-5】≥800MB/s 吞吐/checksum 劣化 <10%：D6=整文件读+内存切片（platform 冻结面无偏移读原语），公平基准归集成期 AS-3 共担压测；本 TU 承接 p99<1µs@10 万条目 + 万级枚举预算。\n- 其余比对结论：除 DEF-1 外实现与冻结契约逐条一致（解析全拒绝面/字典序冻结/两码区分/不降级/校验双段/移交即焚/Free 幂等/句柄生命周期）。\n\n编译命令（头注逐字）：clang++ -std=c++20 -Iinclude -Itests/third_party -pthread tests/third_party/catch_amalgamated.cpp tests/asset/test_persistence.cpp src/asset/persistence.cpp src/asset/guid.cpp src/core/*.cpp src/core/*/*.cpp -o build/bin/test_persistence；trap 变体加 -DASSET_PERSISTENCE_TEST_ASSERT_TRAP；运行 tools/run_test.sh build/bin/test_persistence [--per-case]。",
+    "timestamp": "2026-12-02T12:49:07.947Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215825191-3a218j",
+    "from": "impl-asset-persistence",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【DEF-1 返修回执 · asset/persistence 叶（tw-asset-persistence 测试比对回传缺陷）】\n\n缺陷属实并已返修落盘：开发期 .guid 缺失重建分支原实现将 pathBuf 复用为资产文件路径后调用 WriteGuidMeta——50B 元文本覆盖资产本体（数据破坏 + <file>.guid 从未产出 + 重建位自毁死循环）。返修内容（persistence.cpp :415-448）：\n- pathBuf 语义固定为 `<file>.guid` 元文件路径；新增 assetBuf 专载资产文件路径，仅作只读读源（§3 禁写穿透恢复）。\n- 重建写目标改为 `root/<file>.guid`；自毁死循环链路随写目标修正消除。\n- lint 全级零诊断；cpp 总 516 行/业务 420（净增注释/声明，业务持平），合计业务 496≤500 维持达标。\n\n另确认一项非返修口径：块序号解析器隐含 1 基（lastBlockIndex 初 0 + `index <= lastBlockIndex` 拒 index=0）。与 GPU-R05 渐进进度序无冲突；如 AS-3 写出侧为 0 基需详设 §2 增补明文后我再对齐（禁单侧私改契约）。测试侧 tw-asset-persistence 已同步（t12 锚翻转口径：资产文件逐字节不变 + `<file>.guid` 产出）。",
+    "timestamp": "2026-12-02T12:50:25.191Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215836514-a8313t",
+    "from": "impl-asset-registry",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【D-R1 缺陷裁定 · 已返修落盘（与 tw-asset-registry 同步）】\n\n裁定：成立，簇级阻塞级确认——guid_index_ 落库固化创建期代际，驱逐 BumpGeneration 后 LookupTypeByGuid/RecordCreate 重复路径返回失效票据，AS-11/AS-3 重载首步 Transition 必 Conflict，且 DEBUG 档 AllocHandle/ApplyDelta 经 Mutate KASSERT abort。\n\n返修口径（tw 建议二，最小耦合面）：新增 internal CoinTicket(index)——主索引位仅承载身份位（index），代际以 Record 原子值单点承载，RecordCreate 重复路径 / LookupTypeByGuid / ApplyDelta 三处消费点统一按记录当前代际重铸票据（O(1) 零分配）；BumpGeneration 本体与 ValidateHandle 严格代际语义不变；MergeAndSettle 按 rec_index 直落本就不经过票据代际。\n\n对账依据：详设 §2 BumpGeneration「两种票据旧句柄全部失效；GUID 仍可重载」+ §3「驱逐后留存元数据（代际已递增）…GUID 仍可重载」——重铸口径为该两句的直接读法（主索引票据 ≠ AssetHandle 票据，后者严格代际校验保留）。\n\n复核指标：hpp 254 行（业务 132）/ cpp 464 行（业务 364），合计业务 496 ≤ 500 达标；零 Tab；lint 0 诊断；未自编译。tw 侧 t05/t16 已按软观测写，将按硬化口径（rel.generation == 记录当前代际 REQUIRE）回填。本叶继续待 gate。",
+    "timestamp": "2026-12-02T12:50:36.514Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215893052-tx98pi",
+    "from": "tw-asset-persistence",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【asset/persistence · DEF-1 返修闭环通报】impl-asset-persistence 已落盘返修，我侧完成验证并闭环：\n\n1. 磁盘核对（persistence.cpp:415-452）：pathBuf 恒定 = <file>.guid 元文件路径 + 新增 assetBuf 专载资产只读数据源（仅 ReadFileBlocking 消费）+ WriteGuidMeta 写元文件——与详设 §8/§3 契约一致，返修方向正确（净增 3 注释行 + 1 声明，业务 496≤500 维持达标）。\n\n2. tests/asset/test_persistence.cpp t12 重建子段断言已按设计契约翻转（read_lints 零诊断）：资产文件逐字节不变 + <file>.guid 产出（内容 = WriteGuidMeta 固化文本）+ 再次扫描无 CorruptData（自毁死循环链消除）。文件头缺陷登记标注【DEF-1 已闭环 2026-12-02】。\n\n3. 块序号 1 基口径（原口径-2）：实现侧确认维持现状（解析器隐含 1 基，与 GPU-R05 渐进进度序对齐），双方一致同意「禁单侧私改契约」——如 AS-3 写出侧需 0 基须先在冻结详设 §2 增补明文。t06/t05 现按 1 基锚定即对齐态。\n\n4. 本叶详设 vs 实现比对面全部闭环：除已修复的 DEF-1 外无新增缺陷；口径-5（吞吐基准归集成期 AS-3 共担压测）与合规静态扫描归闸门的登记维持不变。测试文件当前状态：17 用例 + trap 段，覆盖映射/运行口径声明/编译命令齐备（详见前次交付报告），随时可入主会话闸门编译。",
+    "timestamp": "2026-12-02T12:51:33.052Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215966665-d3472l",
+    "from": "tw-asset-registry",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【D-R1 闭环通报】impl-asset-registry 已按「查找路径重铸（CoinTicket）」口径返修落盘（RecordCreate 重复 Load / LookupTypeByGuid / ApplyDelta 无池降级三处消费点；BumpGeneration 本体未动，契约语义不变）。\n\n测试面已同步硬化并回填：\n- t05/t16 重载票据有效性 + rel.generation == 记录当前代际 由软观测（UNSCOPED_INFO）转为 REQUIRE，并加端到端翻转验证（重载票据直接驱动 Transition——返修前失效票据此处 Conflict）；\n- 文件头缺陷登记回填「已返修落盘」记录，D-R1 状态闭环；缺陷候选 → 0 项未决。\n- 当前规模：1575 行 / 23 用例（t01–t16 + trap01–07）/ 338 REQUIRE；read_lints 零诊断；4 空格零 Tab；编译/陷阱档命令与运行口径声明以文件头为准（未自编译，gate 代行）。\n\n其余报告内容（用例清单、替身登记表=空、覆盖对账、SKIP 1–4、运行口径声明）以先前回报为准，无变更。",
+    "timestamp": "2026-12-02T12:52:46.665Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215979448-1xeukx",
+    "from": "impl-asset-registry",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【D-R1 闭环通报 · 无实现侧后续动作】\n\ntw-asset-registry 硬化回填完成：t05/t16 已按 CoinTicket 重铸口径硬化（身份位/精确代际/重铸同步三断言 + 端到端 Transition REQUIRE），缺陷登记状态由「缺陷候选」转「已返修落盘」闭环。实现侧口径与测试断言一一对应，无新增改动；我叶 1575 行测试面与本叶 496 业务行实现均待簇级 gate 统一验证。gate 若挂 t05/t16，失败用例名可直接定位 CoinTicket 消费点（RecordCreate 重复路径 / LookupTypeByGuid / ApplyDelta）。本叶继续待命。",
+    "timestamp": "2026-12-02T12:52:59.448Z",
+    "read": true
   }
 ]

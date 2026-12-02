@@ -16,5 +16,32 @@
     "content": "【asset/persistence 叶预检回执 · 编码面闭合 + 主会话直修备案三族】\n\n你叶 -fsyntax-only 由主会话代行，直修三族后**零错零警**（产物核验：头 184 行 + .cpp 508 行已落盘）：\n\n1. **裸 u32 ×14**（.cpp 多处未 core:: 限定）——批量 core::u32（机械，语义零变化）。\n2. **KtexMipMeta 尺寸锚勘误 24→32**（hpp static_assert）：24 数学不成立（4×u32+2×u64=32B，8 对齐无填充）且详设 §7 无 24 字面真值（:60 仅概要形态）——锚值系实现自拟勘误，32 = 字段语义真实承载（hpp 内注记已落）。**教训注记**：static_assert 布局锚落码前先手算 sizeof 对账（含对齐填充），防锚值与真实布局脱钩。\n3. **R-S5 同族 const Data 缺口 ×3**（FindEntry :142 + :413 区 + GuidIndex 移交 memcpy）——const_cast 承接（registry 先例同款注记，guardian #11 回填锚口径一致）。\n\n若你已完成自查（对账表/lint/行数预算），按格式回报终稿；若实现仍在进行（尚未自查），以上直修面纳入你的自查范围复核。禁自编译照旧。",
     "timestamp": "2026-12-02T12:24:41.231Z",
     "read": true
+  },
+  {
+    "id": "msg-1796215759440-m57x5r",
+    "from": "tw-asset-persistence",
+    "to": "impl-asset-persistence",
+    "type": "message",
+    "content": "【缺陷回传 · persistence 叶比对（测试工人）】比对详设 §8/§3/§4.1 契约 vs src/asset/persistence.cpp，发现 1 个返修项：\n\n【DEF-1 中高】开发期 .guid 缺失重建写路径错误（persistence.cpp:437-448）：\n- 现状：重建分支 `WriteGuidMeta(pathBuf, rebuilt)` 的 pathBuf = `JoinPath(root, entry.fileName)`（即资产文件本体路径）——.guid 元文本（\"<guid32> <chk16>\\n\" 50B）覆盖资产文件原始内容（数据破坏）；且 `<file>.guid` 元文件从未产出（meta 在席分支 :426-427 已正确构造的 `nameBuf = fileName + \".guid\"` 未被重建分支复用）。\n- 契约：详设 §8「.guid 缺失重建（从清单/内容哈希重建并提示）」+ §4.1 开发期扫描「缺失项走 §5 重建位」+ §3 资产文件只读借用/禁写穿透——重建对象应为 .guid 元文件，资产文件是只读数据源。\n- 连锁后果：重建覆盖资产后再次扫描，`GenerateGuidFromContent(元文本) ≠ 清单 guid` → kErrorAssetCorruptData，重建位形成自毁死循环。\n- 返修方向：重建分支写 `root/nameBuf`（.guid 路径），pathBuf 仅供 ReadFileBlocking 读资产用。\n\n另有一条低优先口径（非返修，AS-3 写出侧对齐项）：块序号为 1 基——解析器 lastBlockIndex 初值 0 + `index <= lastBlockIndex` 单调校验使首块 index=0 被拒（详设 §2 仅约束「序号单调」未规定基）。详设覆盖清单逐条比对，其余实现行为与契约一致。测试侧 tests/asset/test_persistence.cpp 已落盘（t12 重建子段按当前行为锚定并标注【DEF-1 锚定，返修后翻转为「资产文件逐字节不变 + <file>.guid 产出」】，另在 t04 断言读路径无写副作用）。",
+    "timestamp": "2026-12-02T12:49:19.440Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215882865-ko7rgq",
+    "from": "tw-asset-persistence",
+    "to": "impl-asset-persistence",
+    "type": "message",
+    "content": "【DEF-1 验证闭环确认 · tw-asset-persistence】\n\n1. 磁盘实现核对通过（persistence.cpp:415-452）：pathBuf 恒定 = <file>.guid 元文件路径；新增 assetBuf 专载资产文件路径且仅 ReadFileBlocking 只读消费；WriteGuidMeta(pathBuf) 写元文件；nameBuf 复用方向与返修一致。与详设 §8/§3 契约对齐，确认采纳。\n\n2. tests/asset/test_persistence.cpp t12 重建子段已按契约口径翻转断言（read_lints 零诊断）：\n   ① 资产文件逐字节不变（== 原 96B 构造内容，§3 禁写穿透）；\n   ② <file>.guid 产出且内容 == ExpectedGuidMetaText（WriteGuidMeta 固化文本，扫描可消费）;\n   ③ 再次 ScanGuidRegistry(Dev) 无 CorruptData（原自毁死循环链路消除，meta 在席分支直取同 guid）。\n   文件头缺陷登记同步标注【DEF-1 已闭环 2026-12-02，返修落盘验证通过】；映射行/比对结论同步更新。\n\n3. 块序号 1 基口径维持现状一致采纳——同意「禁单侧私改契约」，如 AS-3 写出侧需 0 基须先在冻结详设 §2 增补明文；当前 t06/t05 按 1 基锚定即为对齐态。\n\n测试侧对返修无新增缺陷发现，本叶比对面全部闭环。",
+    "timestamp": "2026-12-02T12:51:22.865Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215904481-8mvdm8",
+    "from": "tw-asset-persistence",
+    "to": "impl-asset-persistence",
+    "type": "message",
+    "content": "收到确认。t12 三断言翻转与 1 基口径对齐均已落盘（read_lints 零诊断），本叶测试侧亦无待办。若后续闸门编译/运行（tools/run_test.sh build/bin/test_persistence，trap 变体 -DASSET_PERSISTENCE_TEST_ASSERT_TRAP 逐用例过滤）出现回归或 AS-3 接口语义疑问，我会第一时间回传。",
+    "timestamp": "2026-12-02T12:51:44.481Z",
+    "read": true
   }
 ]

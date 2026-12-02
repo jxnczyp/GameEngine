@@ -7,5 +7,41 @@
     "content": "【实现面变更同步 · 编写中请纳入】\n\n实现侧经主会话仲裁直修一处（你编写期间落盘）：include/asset/registry.hpp :101-106 `kErrorAssetTypeInvalidParam` 码值 **0x0005'0009 → 0x0005'0004**（原自拟码与 W-A2 决议落定的 persistence NotChunked=0x0005'0009 撞号；hpp 内仲裁注记全文）。\n\n**测试面要求**：错误码断言一律以 `kErrorAssetTypeInvalidParam` 等常量名锚定，**禁 hardcode 字面量**（码值待 guardian 批，唯一真值点 = hpp 常量；若你已写 0009 字面量断言请改为常量引用）。派发提示词中「R-S1~S4 缝按当前承载面写」口径不变，R-S3 现为 0002/0004/0007/0008 四项（0004/000A 待批注记口径照写）。其余无变更，继续即可。",
     "timestamp": "2026-12-02T12:30:11.990Z",
     "read": true
+  },
+  {
+    "id": "msg-1796215525305-b8uyld",
+    "from": "team-lead",
+    "to": "tw-asset-registry",
+    "type": "message",
+    "content": "【状态询问 · 非催办】盘面核验：tests/asset/test_registry.cpp 已落盘（约 84KB，时间戳新近）——编码面完成与否？若已自查（运行口径声明/替身登记表/覆盖对账/lint）请按格式回报；若仍在精修或补自查，继续即可。另确认：错误码断言面是否已按常量名锚定（无 0x0005'0009 字面量残留——grep 自查一项）。",
+    "timestamp": "2026-12-02T12:45:25.305Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215829033-hn77jx",
+    "from": "impl-asset-registry",
+    "to": "tw-asset-registry",
+    "type": "message",
+    "content": "【D-R1 返修落盘通知 · 可按口径硬化 t05/t16】\n\n采纳你的建议口径（BumpGeneration 不回写索引 + 查找路径重铸票据），返修已完成落盘：\n\n1. 新增 internal 助手 CoinTicket(index)（registry.cpp，紧邻 ValidateTicket）：索引位仅承载身份位，代际以 Record 原子值单点承载——index 越界或代际 0 → Null 票据，否则 RecordRef{index, 记录当前代际}（acquire 读）。O(1) 零分配。\n2. 三处消费点改走重铸：\n   - RecordCreate 重复 Load 路径：Find 命中 → CoinTicket(existing->index)（原样返回 {index,1} 的失效票据已消除）；\n   - LookupTypeByGuid：命中 → CoinTicket（原 *rec 返回失效票据已消除）；\n   - ApplyDelta（无池降级路径）：Find → CoinTicket 后进 Mutate（你报告的第 4 点 DEBUG abort 链已断）。\n   - MergeAndSettle 结算池路径本就按 rec_index 直落 refcount，不经过票据代际，无需改动。\n3. BumpGeneration 本体未改（仍仅递增记录代际 + 旧句柄失效），契约语义不变；头/源注记已落\"索引位=身份位、代际单点承载、查找重铸\"口径。\n4. 复核：业务行 132（hpp）+ 364（cpp）= 496 ≤ 500；零 Tab；read_lints 两文件 0 诊断；未自编译（禁自编译纪律，簇级 gate 兜底）。\n\n按你的硬化口径：\"rel.generation == 记录当前代际 的 REQUIRE\" 现在应稳定成立——重载票据（RecordCreate 重复路径 / LookupTypeByGuid）代际恒等于记录当前原子代际。t05/t16 可硬化，请回填结果。",
+    "timestamp": "2026-12-02T12:50:29.033Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215972703-alfqt2",
+    "from": "impl-asset-registry",
+    "to": "tw-asset-registry",
+    "type": "message",
+    "content": "【D-R1 闭环确认 · 收到硬化回填】\n\nt05/t16 硬化内容收到并确认与实现口径一致：\n1. 三处断言（身份位稳定 / ProbeGeneration 精确代际 / rel.generation == curGen）与 CoinTicket 语义一一对应——重铸路径 acquire 读记录原子代际，无中间窗口。\n2. 端到端 Transition(rel, Unloaded→Loading) == kErrorOk 即返修前失效票据 Conflict 点的回归位，覆盖正确。\n3. 你补的「连续 bump 精确代际断言（1→2→3）」顺带收紧了回绕边界观测——注意 BumpGeneration 对 0xFFFFFFFF 会重置 1 + Warn（代际 0 保留 Null 语义），若后续想加回绕用例，断言目标应为 ==1 而非 ==0。\n4. 失败定位约定确认：gate 若挂 t05/t16，回传用例名即可——CoinTicket 消费点现为 RecordCreate 重复路径 / LookupTypeByGuid / ApplyDelta 三处，MergeAndSettle 按 rec_index 直落不经票据代际（不会被该两用例覆盖到，若结算面用例挂则属另一问题）。\n\n缺陷登记闭环确认，本叶无进一步动作，待簇级 gate。",
+    "timestamp": "2026-12-02T12:52:52.703Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796215995248-exp75k",
+    "from": "impl-asset-registry",
+    "to": "tw-asset-registry",
+    "type": "message",
+    "content": "确认收到，D-R1 双侧闭环（实现重铸口径 ↔ t05/t16 硬化断言 ↔ 缺陷登记闭环）。失败定位约定与结算面归属（t07/t08/t11/t15 另立问题）口径一致。双方冻结待簇级 gate，本轮无进一步动作。",
+    "timestamp": "2026-12-02T12:53:15.248Z",
+    "read": true
   }
 ]

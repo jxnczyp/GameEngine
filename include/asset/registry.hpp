@@ -123,6 +123,7 @@ public:
     // -- Record 生命周期与状态翻转（详设 §2 签名逐字）-----------------------------
 
     // [Game] O(1) 摊还；Guid 已存在 = 返回既有 Record（重复 Load 计数语义数据位）；
+    // 既有票据按记录当前代际重铸（D-R1：驱逐代际递增后 GUID 仍可重载，§2/§3）。
     // 失败（上限/OOM/Null Guid）= Null 票据 + Warn（API-R04 不静默）。
     // flags 位面承载随 asset-E 演进（v1 无已定义创建位，参数面冻结保留）。
     [[nodiscard]] RecordRef RecordCreate(asset::Guid guid, std::span<const asset::Guid> deps,
@@ -168,7 +169,7 @@ public:
     [[nodiscard]] core::Result<ResourceTypeId> RegisterTypeStorage(const ResourceTypeDesc& desc);
     // [Game] 合计==1.0（f32 容差 1e-4）终验（§4 Init「失败=启动失败」编排位，R-S4）。
     [[nodiscard]] bool ValidateBudgetTotal() const noexcept;
-    [[nodiscard]] RecordRef LookupTypeByGuid(asset::Guid guid) noexcept; // [Game] 主索引；未登记 → Null 票据
+    [[nodiscard]] RecordRef LookupTypeByGuid(asset::Guid guid) noexcept; // [Game] 主索引；未登记 → Null 票据；命中按记录当前代际重铸（D-R1）
     [[nodiscard]] ResourceTypeDesc* LookupTypeDesc(ResourceTypeId type) noexcept; // [Game] Hook 指针读面（AS-3/AS-5/AS-4）；当次调用语义
     [[nodiscard]] float LookupTypeShare(ResourceTypeId type) const noexcept; // [Game] 份额读面（AS-4 账本按 share>0 过滤，T-1 联动位）；无效 → 0.0f
 
@@ -232,6 +233,9 @@ private:
     [[nodiscard]] Record& RecordAt(core::u32 index) const noexcept;   // index < record_count_ 前置
     [[nodiscard]] Record* Resolve(RecordRef record) const noexcept;   // [Any] 代际校验解析；失效 → nullptr
     [[nodiscard]] RecordRef ValidateTicket(core::u32 index, core::u32 generation) const noexcept;
+    // internal：主索引票据重铸（D-R1）——索引位仅承载身份位（index），代际以记录
+    // 原子值单点承载；BumpGeneration 不回写索引，查找路径统一按当前代际重铸（O(1)）。
+    [[nodiscard]] RecordRef CoinTicket(core::u32 index) const noexcept;
     [[nodiscard]] bool EnsureSegment(core::u32 segment_index) noexcept; // [Game] 增长面（§5 非稳态路径）
     [[nodiscard]] bool MergeAndSettle(std::span<const RefDelta> deltas) noexcept; // [Game] 结算池路径
     void ApplyDelta(const RefDelta& delta) noexcept;                  // [Game] 逐项净结算（降级路径）

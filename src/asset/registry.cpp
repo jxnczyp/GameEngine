@@ -118,7 +118,9 @@ RecordRef Registry::RecordCreate(asset::Guid guid, std::span<const asset::Guid> 
         return RecordRef::Null();
     }
     if (RecordRef* existing = guid_index_.Find(GuidKey{guid})) {
-        return *existing; // 已存在 = 既有 Record（重复 Load 计数语义数据位）
+        // 已存在 = 既有 Record（重复 Load 计数语义数据位）；按当前代际重铸（D-R1：
+        // 驱逐代际递增后 GUID 仍可重载，§2/§3——索引位仅身份位，不落创建期代际）
+        return CoinTicket(existing->index);
     }
     const core::u32 index = record_count_;
     if (!EnsureSegment(index / kRecordsPerSegment)) { // §5 增长面拒绝（不静默）
@@ -213,6 +215,14 @@ RecordRef Registry::ValidateTicket(core::u32 index, core::u32 generation) const 
     return cur == generation ? RecordRef{index, cur} : RecordRef::Null(); // 代际不符 → 旧句柄失效
 }
 
+RecordRef Registry::CoinTicket(core::u32 index) const noexcept { // internal 重铸（D-R1，[Game] 查找路径）
+    if (index >= record_count_) {
+        return RecordRef::Null();
+    }
+    const core::u32 cur = RecordAt(index).generation.load(std::memory_order_acquire);
+    return cur != 0 ? RecordRef{index, cur} : RecordRef::Null(); // 代际 0 保留 Null 语义
+}
+
 RecordRef Registry::ValidateHandle(AssetHandle<void> handle) const noexcept { // [Any]
     return handle.IsValid() ? ValidateTicket(handle.index, handle.generation) : RecordRef::Null();
 }
@@ -230,6 +240,8 @@ void Registry::BumpGeneration(RecordRef record) noexcept { // [Game]（驱逐序
         core::Log(core::LogLevel::Warn, "asset.registry", "记录代际回绕（index={}）", record.index);
     }
     r->generation.store(cur == 0xFFFFFFFFu ? 1u : cur + 1u, std::memory_order_release); // 代际 0 保留 Null
+    // 主索引不回写：索引位仅承载身份位，代际以记录单点承载；查找路径经 CoinTicket
+    // 重铸（D-R1）——"两种票据旧句柄全部失效；GUID 仍可重载"（详设 §2）。
 }
 
 // ---- 引用计数与 RefDelta（详设 §2.4/§2.5 语义逐字）-------------------------------
@@ -253,7 +265,7 @@ void Registry::ApplyDelta(const RefDelta& delta) noexcept { // [Game] 逐项净�
                   delta.guid.hi, delta.guid.lo);
         return;
     }
-    Mutate(*rec, "ApplyDelta", [&delta](Record& r) {
+    Mutate(CoinTicket(rec->index), "ApplyDelta", [&delta](Record& r) { // 重铸承载（D-R1）
         r.refcount.fetch_add(delta.delta, std::memory_order_relaxed);
     });
 }
@@ -356,7 +368,8 @@ RecordRef Registry::LookupTypeByGuid(asset::Guid guid) noexcept { // [Game] 主�
         return RecordRef::Null();
     }
     RecordRef* rec = guid_index_.Find(GuidKey{guid});
-    return rec != nullptr ? *rec : RecordRef::Null(); // 未登记 → 空可选值承载
+    return rec != nullptr ? CoinTicket(rec->index)  // 命中按记录当前代际重铸（D-R1）
+                          : RecordRef::Null();      // 未登记 → 空可选值承载
 }
 
 ResourceTypeDesc* Registry::LookupTypeDesc(ResourceTypeId type) noexcept { // [Game] Hook 指针读面
