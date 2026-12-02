@@ -222,21 +222,20 @@ def main():
                 ("RELEASE", f"build/bin_rel/test_{short}", extra),
                 ("NOEX", f"build/bin_noex/test_{short}", extra)]
         trap_bin = f"build/bin/trap_{short}"
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            futures = [pool.submit(_run, t, b, a) for t, b, a in runs]
-            if os.path.exists(trap_bin):
-                futures.append(pool.submit(
-                    subprocess.run,
-                    ["python3", "tools/run_trap_tests.py", short, "--", "--order", "decl"],
-                    capture_output=True, text=True, cwd=ROOT))
-            for f in futures:
-                r = f.result()
-                if isinstance(r, subprocess.CompletedProcess):
-                    print("== [TRAP] run_trap_tests：")
-                    print(r.stdout.strip()[-800:] or "(无输出)")
-                    ok = ok and r.returncode == 0
-                else:
-                    ok = ok and r
+        # 主会话直修（gate，2026-12-02）：三态实跑由并行改串行——EngineRoot =
+        # exe.parent.parent，三态二进制同驻 build/ 下共享同一 build/assets 注册区；
+        # 含进程级全局注册区用例（如 asset/persistence t17 万文件扫描）时并行实跑
+        # 互清互写注册区形成跨进程竞态（扫描计数缺额 + NOEX 态 abort）。编译保持
+        # 四态并行不回退；实跑逐态串行（trap 收尾，trap 二进制同在 build/bin 亦串行）。
+        for t, b, a in runs:
+            ok = _run(t, b, a) and ok
+        if os.path.exists(trap_bin):
+            r = subprocess.run(
+                ["python3", "tools/run_trap_tests.py", short, "--", "--order", "decl"],
+                capture_output=True, text=True, cwd=ROOT)
+            print("== [TRAP] run_trap_tests：")
+            print(r.stdout.strip()[-800:] or "(无输出)")
+            ok = ok and r.returncode == 0
     print("== 全闸门：通过" if ok else "== 闸门：存在失败")
     sys.exit(0 if ok else 1)
 

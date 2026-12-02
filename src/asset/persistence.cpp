@@ -268,7 +268,7 @@ core::ErrorCode ParseManifest(std::string_view root, ManifestState& out) {
 core::Result<ManifestHandle> OpenManifest(std::string_view root) {
     if (root.empty()) return core::MakeErr<ManifestHandle>(kErrorAssetInvalidParam, "OpenManifest root 为空");
     void* raw = core::MemAlloc(sizeof(persistence_detail::ManifestState),
-                               alignof(persistence_detail::ManifestState), core::MemTag::Asset);
+                               core::ContainerAlign<persistence_detail::ManifestState>(), core::MemTag::Asset); // 主会话直修（gate）：alignof=8 违反 MemAlloc 契约（kMinAlign=16）→ ContainerAlign 口径（containers.hpp 先例）
     if (raw == nullptr) return core::MakeErr<ManifestHandle>(kErrorAssetOutOfMemory, "ManifestState 驻留分配失败");
     persistence_detail::ManifestState* state =
         std::construct_at(static_cast<persistence_detail::ManifestState*>(raw));
@@ -401,7 +401,7 @@ namespace {
 core::Result<GuidIndex> MoveOutGuidIndex(const core::Vector<Guid>& guids) {
     GuidIndex out;
     if (guids.Size() == 0) return core::MakeOk(out); // 空索引合法（空包/空目录）
-    void* raw = core::MemAlloc(guids.Size() * sizeof(Guid), alignof(Guid), core::MemTag::Asset);
+    void* raw = core::MemAlloc(guids.Size() * sizeof(Guid), core::ContainerAlign<Guid>(), core::MemTag::Asset); // 主会话直修（gate）：alignof(Guid)=8 < kMinAlign=16 → ContainerAlign 口径
     if (raw == nullptr) return core::MakeErr<GuidIndex>(kErrorAssetOutOfMemory, "GuidIndex 移交缓冲分配失败");
     std::memcpy(raw, const_cast<core::Vector<Guid>&>(guids).Data(), guids.Size() * sizeof(Guid)); // R-S5 缝适配（同上）
     out.guids = static_cast<Guid*>(raw); out.count = guids.Size();

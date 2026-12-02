@@ -389,6 +389,15 @@ void Registry::SetType(RecordRef record, ResourceTypeId type) noexcept { // 写�
     Mutate(record, "SetType", [type](Record& r) { r.type = type; });
 }
 
+ResourceTypeId Registry::ReadType(RecordRef record) const noexcept { // 读侧 AS-4（R-S6：R-2 配对补全）
+    const Record* r = Resolve(record);
+    return r != nullptr ? r->type : kResourceTypeInvalid; // 失效票据 → Invalid（空值域承载）
+}
+
+void Registry::NoteGpuResidency(RecordRef record, core::u64 gpuBytes) noexcept { // 写侧 AS-5/AS-11 [Game]（R-S6）
+    Mutate(record, "NoteGpuResidency", [gpuBytes](Record& r) { r.gpuResidencyBytes = gpuBytes; }); // 覆盖写
+}
+
 void Registry::SetCpuBlob(RecordRef record, core::OwnedBuffer&& blob) noexcept { // 写侧 AS-3 [Game]
     Mutate(record, "SetCpuBlob", [&blob](Record& r) { r.cpuBlob = std::move(blob); }); // 一次性所有权移交
 }
@@ -454,6 +463,11 @@ core::u32 Registry::ReadVersion(RecordRef record) const noexcept { // 读侧 AS-
 core::u64 Registry::ReadLastUseFrame(RecordRef record) const noexcept { // 读侧 AS-4（LRU 键）
     const Record* r = Resolve(record);
     return r != nullptr ? r->lastUseFrame : 0;
+}
+
+core::u64 Registry::ReadGpuResidency(RecordRef record) const noexcept { // 读侧 AS-4（R-S6：驱逐出账对账源）
+    const Record* r = Resolve(record);
+    return r != nullptr ? r->gpuResidencyBytes : 0; // 失效票据 → 0（空值域承载）
 }
 
 bool Registry::IsPinned(RecordRef record) const noexcept { // 读侧 AS-4/AS-11

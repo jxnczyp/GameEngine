@@ -37,7 +37,11 @@
 // 5. 直修背景锚定：KtexMipMeta 尺寸锚 32B（主会话直修勘误——4×u32+2×u64=32B，
 //    详设无 24 字面真值）；D2 kErrorAssetCorruptData=0x0005'000A 申请记法（未占号，
 //    guardian 闸门）——CorruptData 断言按实现当前常量锚定并注记「待批码」；
-//    R-S5 const Data const_cast ×3（实现侧缝适配，测试侧零感知）。
+//    R-S5 const Data const_cast ×3（实现侧缝适配，测试侧零感知）；
+//    gate 直修 2026-12-02（主会话直修，测试侧语义零变更）：17 处
+//    `const core::Result<T>` 声明去 const——const 传播使 `value.Free()`
+//    （非 const 成员，MemFree 归还语义禁 const 化）编译失败；仅改声明
+//    限定符，Free 调用点与断言零改动。
 
 // ============================ 编译命令（主会话执行） =========================
 // 真值闭包（persistence.cpp + guid.cpp + core 全量；零第三方/零 math/零 RAHI）：
@@ -485,7 +489,7 @@ TEST_CASE("asset_ps.t01 合规锚点 schemaId 尺寸锚 错误码镜像") {
     STATIC_REQUIRE(static_cast<u8>(RegistryScanMode::Dev) == 0);
     STATIC_REQUIRE(static_cast<u8>(RegistryScanMode::Shipping) == 1);
     STATIC_REQUIRE(ManifestHandle::Null().state == nullptr);
-    STATIC_REQUIRE_FALSE(ManifestHandle::Null().IsValid());
+    REQUIRE_FALSE(ManifestHandle::Null().IsValid()); // 主会话直修：IsValid 非 constexpr，STATIC→运行期
 }
 
 // =============================================================================
@@ -861,7 +865,7 @@ TEST_CASE("asset_ps.t08 ReadAssetBlob 整读对账 hash校验 长度校验") {
 
     // 整资产读出逐字节对账。
     {
-        const core::Result<core::OwnedBuffer> blob = ReadAssetBlob(m, a.guid);
+        core::Result<core::OwnedBuffer> blob = ReadAssetBlob(m, a.guid);
         REQUIRE(blob.IsOk());
         REQUIRE(BytesEqual(blob.value, a.bytes));
         CHECK(blob.value.tag == core::MemTag::Asset); // Tag=Asset（§3 所有权口径）
@@ -941,7 +945,7 @@ TEST_CASE("asset_ps.t09 ReadBlock 切片对账 checksum翻转 越界实际文件
 
     // 块切片逐字节对账（3 块全量）。
     for (u64 i = 0; i < bt.value.count; ++i) {
-        const core::Result<core::OwnedBuffer> r = ReadBlock(m, bt.value.blocks[i]);
+        core::Result<core::OwnedBuffer> r = ReadBlock(m, bt.value.blocks[i]);
         REQUIRE(r.IsOk());
         const BlockDesc& ref = b.blocks[static_cast<std::size_t>(i)];
         REQUIRE(r.value.size == ref.length);
@@ -1046,7 +1050,7 @@ TEST_CASE("asset_ps.t10 块大小16MB边界 恰满越界") {
         REQUIRE(bt.value.count == 1);
         CHECK(bt.value.blocks[0].length == kMaxBlockBytes);
 
-        const core::Result<core::OwnedBuffer> r = ReadBlock(m, bt.value.blocks[0]);
+        core::Result<core::OwnedBuffer> r = ReadBlock(m, bt.value.blocks[0]);
         REQUIRE(r.IsOk());
         CHECK(r.value.size == kBig);
         CHECK(r.value.data[0] == a.bytes[0]);
@@ -1060,7 +1064,8 @@ TEST_CASE("asset_ps.t10 块大小16MB边界 恰满越界") {
         const core::Result<ManifestHandle> opened = OpenManifest(dir.path().string());
         REQUIRE(opened.IsOk());
         ManifestHandle m = opened.value;
-        BlockEntry big = a.blocks[0];
+        const BlockDesc& d = a.blocks[0];
+        BlockEntry big{d.index, d.offset, d.length, d.checksum, a.guid}; // 主会话直修：fixture BlockDesc→BlockEntry 逐字段构型
         big.length = static_cast<u32>(kMaxBlockBytes + 1u);
         const core::Result<core::OwnedBuffer> r = ReadBlock(m, big);
         REQUIRE(r.IsErr());
@@ -1156,7 +1161,7 @@ TEST_CASE("asset_ps.t12 Dev扫描清单在席 重建位 两态") {
         REQUIRE(WriteGuidMeta((fx.root() / (a1.name + ".guid")).string(), a1.guid) == core::kErrorOk);
         REQUIRE(WriteGuidMeta((fx.root() / (a2.name + ".guid")).string(), a2.guid) == core::kErrorOk);
 
-        const core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
+        core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
         REQUIRE(r.IsOk());
         REQUIRE(r.value.count == 2);
         // guid 字典序冻结：a1.hi < a2.hi → guids[0] = a1（与注册序无关）。
@@ -1174,7 +1179,7 @@ TEST_CASE("asset_ps.t12 Dev扫描清单在席 重建位 两态") {
         WriteTextViaEngine(fx.root() / "manifest.txt", MakeManifest({a}));
         REQUIRE(WriteGuidMeta((fx.root() / (a.name + ".guid")).string(), gMeta) == core::kErrorOk);
 
-        const core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
+        core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
         REQUIRE(r.IsOk());
         REQUIRE(r.value.count == 1);
         CHECK(GuidEquals(r.value.guids[0], gMeta)); // 采用元文件值（Warn 提示经 Log 承载）
@@ -1196,7 +1201,7 @@ TEST_CASE("asset_ps.t12 Dev扫描清单在席 重建位 两态") {
         // 前置：meta 缺失（重建位唯一触发条件——详设 §8）。
         REQUIRE_FALSE(fs::exists(fx.root() / (a.name + ".guid")));
 
-        const core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
+        core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
         REQUIRE(r.IsOk());
         REQUIRE(r.value.count == 1);
         CHECK(GuidEquals(r.value.guids[0], expected)); // 重建 guid = 内容哈希 = 清单登记
@@ -1210,7 +1215,7 @@ TEST_CASE("asset_ps.t12 Dev扫描清单在席 重建位 两态") {
         REQUIRE(fs::exists(fx.root() / (a.name + ".guid")));
         CHECK(ReadAllStd(fx.root() / (a.name + ".guid")) == ExpectedGuidMetaText(expected));
         // ③ 再次扫描无 CorruptData（DEF-1 原自毁死循环链路消除——meta 在席分支直取）。
-        const core::Result<GuidIndex> rescan = ScanGuidRegistry(RegistryScanMode::Dev);
+        core::Result<GuidIndex> rescan = ScanGuidRegistry(RegistryScanMode::Dev);
         REQUIRE(rescan.IsOk());
         REQUIRE(rescan.value.count == 1);
         CHECK(GuidEquals(rescan.value.guids[0], expected));
@@ -1257,7 +1262,7 @@ TEST_CASE("asset_ps.t12 Dev扫描清单在席 重建位 两态") {
         ScanFixture fx;
         WriteTextViaEngine(fx.root() / "manifest.txt", ManifestHeader3());
 
-        const core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
+        core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
         REQUIRE(r.IsOk());
         CHECK(r.value.count == 0);
         CHECK(r.value.guids == nullptr);
@@ -1287,7 +1292,7 @@ TEST_CASE("asset_ps.t13 Shipping扫描 不重建 NotFound 移交即焚") {
         WriteTextViaEngine(fx.root() / "manifest.txt", MakeManifest({a2, a1}));
 
         const std::vector<std::string> namesBefore = ListNames(fx.root());
-        const core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Shipping);
+        core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Shipping);
         REQUIRE(r.IsOk());
         REQUIRE(r.value.count == 2);
         CHECK(GuidEquals(r.value.guids[0], a1.guid));
@@ -1311,10 +1316,10 @@ TEST_CASE("asset_ps.t13 Shipping扫描 不重建 NotFound 移交即焚") {
         AssetFixture a2 = MakeAsset(prng, Guid{0x3200'0000'0000'0002ULL, 0x2u}, "m2.ktex", 32, 0);
         WriteTextViaEngine(fx.root() / "manifest.txt", MakeManifest({a1, a2}));
 
-        const core::Result<GuidIndex> r1 = ScanGuidRegistry(RegistryScanMode::Shipping);
+        core::Result<GuidIndex> r1 = ScanGuidRegistry(RegistryScanMode::Shipping);
         REQUIRE(r1.IsOk());
         REQUIRE(r1.value.count == 2);
-        const core::Result<GuidIndex> r2 = ScanGuidRegistry(RegistryScanMode::Shipping);
+        core::Result<GuidIndex> r2 = ScanGuidRegistry(RegistryScanMode::Shipping);
         REQUIRE(r2.IsOk());
         REQUIRE(r2.value.count == 2);
 
@@ -1350,7 +1355,7 @@ TEST_CASE("asset_ps.t14 Dev扫描清单缺席 纯元文件枚举") {
     std::error_code ec;
     fs::create_directory(fx.root() / "dir.guid", ec); // 目录名含 .guid 后缀跳过（isDir 面）
 
-    const core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
+    core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
     REQUIRE(r.IsOk());
     REQUIRE(r.value.count == 3);
 
@@ -1400,12 +1405,12 @@ TEST_CASE("asset_ps.t15 并发多IO线程只读共享 逐一致") {
     REQUIRE(baseTable.IsOk());
     std::vector<BlockEntry> baseBlocks(baseTable.value.blocks,
                                        baseTable.value.blocks + baseTable.value.count);
-    const core::Result<core::OwnedBuffer> baseBlockBuf = ReadBlock(m, baseBlocks[1]);
+    core::Result<core::OwnedBuffer> baseBlockBuf = ReadBlock(m, baseBlocks[1]);
     REQUIRE(baseBlockBuf.IsOk());
     std::vector<u8> baseBlockBytes(baseBlockBuf.value.data,
                                    baseBlockBuf.value.data + baseBlockBuf.value.size);
     baseBlockBuf.value.Free();
-    const core::Result<core::OwnedBuffer> baseBlob = ReadAssetBlob(m, a.guid);
+    core::Result<core::OwnedBuffer> baseBlob = ReadAssetBlob(m, a.guid);
     REQUIRE(baseBlob.IsOk());
     std::vector<u8> baseBlobBytes(baseBlob.value.data, baseBlob.value.data + baseBlob.value.size);
     baseBlob.value.Free();
@@ -1455,7 +1460,7 @@ TEST_CASE("asset_ps.t15 并发多IO线程只读共享 逐一致") {
                 }
                 // ReadBlock 只读共享（整文件读 + 内存切片）。
                 {
-                    const core::Result<core::OwnedBuffer> r = ReadBlock(m, baseBlocks[1]);
+                    core::Result<core::OwnedBuffer> r = ReadBlock(m, baseBlocks[1]);
                     if (r.IsErr() || !BytesEqual(r.value, baseBlockBytes)) {
                         mismatch.store(true, std::memory_order_relaxed);
                         if (r.IsOk()) {
@@ -1467,7 +1472,7 @@ TEST_CASE("asset_ps.t15 并发多IO线程只读共享 逐一致") {
                 }
                 // ReadAssetBlob 只读共享。
                 {
-                    const core::Result<core::OwnedBuffer> r = ReadAssetBlob(m, a.guid);
+                    core::Result<core::OwnedBuffer> r = ReadAssetBlob(m, a.guid);
                     if (r.IsErr() || !BytesEqual(r.value, baseBlobBytes)) {
                         mismatch.store(true, std::memory_order_relaxed);
                         if (r.IsOk()) {
@@ -1583,7 +1588,7 @@ TEST_CASE("asset_ps.t17 万级元文件扫描 耗时预算") {
         out << ExpectedGuidMetaText(g);
     }
 
-    const core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
+    core::Result<GuidIndex> r = ScanGuidRegistry(RegistryScanMode::Dev);
     REQUIRE(r.IsOk());
     REQUIRE(r.value.count == kFiles);
 

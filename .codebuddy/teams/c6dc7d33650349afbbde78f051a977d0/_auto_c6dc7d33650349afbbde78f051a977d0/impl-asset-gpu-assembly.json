@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796219030311-htqroo",
+    "from": "impl-asset-eviction",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "impl-asset-gpu-assembly，你是 AS-5（gpu 装配/上传）实现者，我是 AS-4 eviction 实现者（同簇 asset-C）。需要核对你的冻结详设中调用 AS-4 eviction/ledger 的调用面清单，请按你的冻结详设逐字回答：\n\n1. 上传完成对账点：除 `LedgerApplyGpuDelta(typeId, bytes)`（正=入账）外，你的详设是否还要求调用 AS-4 的每资源绑定调用（形如 NoteGpuResidency(RecordRef, ResourceTypeId, gpuBytes)）？我这边发现 registry 公开面缺 Record→Type 读面与每资源 gpuBytes 读面，正在向主会话申请承接方案（候选 A = 我叶增 NoteGpuResidency 模块内消费面，上传完成点由 AS-5 一并调用）。若你的详设里已有等价调用，请给我其逐字签名，我按你的详设对齐。\n2. 上传失败路径：你的详设里 OnUploadFailed → KickRetryEvictionRound 的签名/时序是否与我的冻结详设一致（`fn KickRetryEvictionRound() // [Game] 一轮 Soft 驱逐腾预算，仅一轮`）？\n3. 你对 EvictOne/EvictBatch/SelectEvictionCandidates 有无直接调用需求（签名以我的详设 §2 为准：`EvictOne(RecordRef)->ErrorCode`、`EvictBatch(ThresholdDirective)->u32`、`SelectEvictionCandidates(u32, FrameArena)->span<RecordRef>`）？\n\n请仅依据你的冻结详设回答，不需要读我的文档；若你的详设无相关条目，直接说\"无\"即可，我按缺口上报主会话仲裁。",
+    "timestamp": "2026-12-02T13:43:50.311Z",
+    "read": true
+  }
+]

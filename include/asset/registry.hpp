@@ -23,6 +23,13 @@
 //   R-S4 ValidateBudgetTotal：详设 §4 Init「合计=1.0 校验，失败=启动失败」的
 //        编排终验承接位——逐笔 RegisterTypeStorage 只能做单笔/越顶校验
 //        （合计==1.0 无法在序列中途判定），终验面为 §4 自身要求（非新增对外）。
+//   R-S6 驱逐侧扩面缝（主会话裁定 2026-12-02，asset-C eviction 裁定申请二）：
+//        ①ReadType——R-2 方案 A 写/读面配对补全（SetType 无配对读面，evictor
+//          钩子按类型派发必需）；②NoteGpuResidency/ReadGpuResidency + Record
+//          .gpuResidencyBytes——每资源 GPU 驻留字节出账面（详设 §4.3 LedgerApply
+//          释放对账守恒必需；正向入账绑定 = AS-5/AS-11 上传完成对账点，集成缝
+//          归 AS-11 波次）；均为模块内消费面（非新增对外），asset-B 快/全闸门
+//          重跑收口。
 // 线程（THR-R03）：state/failure/句柄代际原子承载；写 [Game]（Transition/
 //           PublishFailure 另许 [IO 回调线程]）；读 [Any] 无锁；RefDelta 结算/
 //           类型注册/字段写面 [Game] 单写者；代际表读写分离（读 [Any] 原子、
@@ -176,6 +183,8 @@ public:
     // -- Record 字段细粒度写/读面（R-2 方案 A：细粒度 + 写侧叶归属登记）------------
 
     void SetType(RecordRef record, ResourceTypeId type) noexcept;         // 写侧 AS-3 [Game]
+    [[nodiscard]] ResourceTypeId ReadType(RecordRef record) const noexcept; // 读侧 AS-4（R-S6：R-2 配对补全——evictor 钩子按类型派发）；无效 → kResourceTypeInvalid
+    void NoteGpuResidency(RecordRef record, core::u64 gpuBytes) noexcept; // 写侧 AS-5/AS-11 [Game]（R-S6：上传完成对账点绑定；覆盖写）
     void SetCpuBlob(RecordRef record, core::OwnedBuffer&& blob) noexcept; // 写侧 AS-3 [Game]（解码块一次性所有权移交）
     void WriteGpuHandles(RecordRef record, std::span<const core::u64> handles); // 写侧 AS-5 [Game]（句柄值集覆盖写；RAHI 销毁权归 evictor 钩子）
     void SetVersion(RecordRef record, core::u32 version) noexcept;        // 写侧 AS-8 [Game]（热重载 version 单调递增）
@@ -188,6 +197,7 @@ public:
     [[nodiscard]] std::span<const core::u64> ViewGpuHandles(RecordRef record) const noexcept; // 读侧 AS-4；当次调用语义
     [[nodiscard]] core::u32 ReadVersion(RecordRef record) const noexcept;        // 读侧 AS-8
     [[nodiscard]] core::u64 ReadLastUseFrame(RecordRef record) const noexcept;   // 读侧 AS-4（LRU 键 O(1) 零分配）
+    [[nodiscard]] core::u64 ReadGpuResidency(RecordRef record) const noexcept;   // 读侧 AS-4（R-S6：驱逐出账对账源；无效 → 0）
     [[nodiscard]] bool IsPinned(RecordRef record) const noexcept;                // 读侧 AS-4/AS-11（LRU/Pinned 判定）
 
 private:
@@ -208,6 +218,7 @@ private:
         core::Vector<core::u64> gpuHandles;     // RAHI 句柄值承载；销毁权归 AS-4 evictor 钩子
         core::OwnedBuffer cpuBlob{};            // 一次性；Ready 后仅 mesh 类保留（A-ARB-2/6 默认表述）
         ResourceTypeId type = kResourceTypeInvalid;
+        core::u64 gpuResidencyBytes = 0;        // 每资源 GPU 驻留字节（R-S6：NoteGpuResidency 覆盖写 / 驱逐出账源；Bump 不清——重载经 AS-5 再绑定）
     };
 
     struct MergeEntry {              // RefDelta 结算池槽位（FrameArena bump，帧界回收）

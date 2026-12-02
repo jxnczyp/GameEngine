@@ -425,9 +425,15 @@ TEST_CASE("asset_rg.t03 状态机 CAS 穷举与 Conflict 仲裁面") {
             // 每对 (from,to) 独立记录——穷举互不串扰
             const asset::RecordRef rec = reg.RecordCreate(MakeGuid(seq++), {}, asset::LoadFlags{});
             REQUIRE(rec.IsValid());
-            DriveTo(reg, rec, from); // 发布契约前置由 DriveTo 承接（to==Failed 分支）
+            DriveTo(reg, rec, from); // 发布契约前置由 DriveTo 承接（from==Failed 分支）
 
             // from 匹配 → CAS Ok（含 from==to 同值 CAS——写同值成功）
+            if (to == asset::LoadState::Failed && from != asset::LoadState::Failed) {
+                // 主会话直修（gate）：to==Failed 的翻转需先 PublishFailure（§5 行 2
+                // 发布契约配对——DriveTo 仅覆盖 from==Failed 分支；每对独立记录，
+                // 无二次写入面）
+                reg.PublishFailure(rec, MakeFailureInfo(0x42u, "matrix publish to"));
+            }
             REQUIRE(reg.Transition(rec, from, to) == core::kErrorOk);
             REQUIRE(reg.ReadLoadState(rec) == to);
 
@@ -568,13 +574,20 @@ TEST_CASE("asset_rg.t05 双票据同表代际与失效语义") {
     REQUIRE(!vhOld.IsValid());
 
     // ---- 新票据 = 代际 2；连续 bump 单调（回绕重置分支归 SKIP-1）----
-    const asset::AssetHandle<void> h2 = reg.AllocHandle(rec);
+    // 主会话直修（gate）：BumpGeneration 后旧 rec 票据同表失效（AllocHandle 对
+    // 失效票据 DEBUG KASSERT，registry.cpp:198 契约面）——重取走 GUID 重铸通道
+    // （D-R1 CoinTicket 口径，§2「GUID 仍可重载」；与下方 :591 rel 段同源）。
+    asset::RecordRef cur = reg.LookupTypeByGuid(g);
+    REQUIRE(cur.IsValid());
+    const asset::AssetHandle<void> h2 = reg.AllocHandle(cur);
     REQUIRE(h2.IsValid());
     REQUIRE(h2.generation == 2u);
     REQUIRE(reg.ValidateHandle(h2).IsValid());
-    REQUIRE(reg.ValidateErasedHandle(reg.AllocErasedHandle(rec)).IsValid());
-    reg.BumpGeneration(rec);
-    const asset::AssetHandle<void> h3 = reg.AllocHandle(rec);
+    REQUIRE(reg.ValidateErasedHandle(reg.AllocErasedHandle(cur)).IsValid());
+    reg.BumpGeneration(cur);
+    cur = reg.LookupTypeByGuid(g);
+    REQUIRE(cur.IsValid());
+    const asset::AssetHandle<void> h3 = reg.AllocHandle(cur);
     REQUIRE(h3.generation == 3u);
     REQUIRE(!reg.ValidateHandle(h2).IsValid());
     REQUIRE(reg.ValidateHandle(h3).IsValid());
@@ -1161,21 +1174,17 @@ TEST_CASE("asset_rg.t13 发布契约与状态翻转并发一致性") {
                     return;
                 }
                 const asset::FailureInfo f = reg.ReadFailure(rec);
-                if (s == asset::LoadState::Failed) {
-                    // 配对一致：Failed 可查 → 发布内容可见
-                    if (f.code != infos[i].code || f.message.View() != infos[i].message.View()) {
-                        bad.store(true, std::memory_order_relaxed);
-                        return;
-                    }
-                } else {
-                    // 未 Failed → 空；防翻转竞态误报：复读 state，若已 Failed 则为
-                    // 读序窗口（s 采样先于翻转）——非发布配对违约
-                    if (!f.message.IsEmpty() && reg.ReadLoadState(rec) == asset::LoadState::Failed) {
-                        // f 采样于翻转后、s 采样于翻转前——窗口内一致性成立，不判负
-                    } else if (!f.message.IsEmpty()) {
-                        bad.store(true, std::memory_order_relaxed); // 未 Failed 且未翻转 → 违约
-                        return;
-                    }
+                // 主会话直修（gate）：并发翻转下状态采样与 f 采样存在读序窗口——
+                // s=Failed 采样后写者可立即回翻 Unloaded（f 复读为空），反向亦然；
+                // 唯一无歧义不变量 = 「f 非空必等于首发信息」（f 非空 ⇒ ReadFailure
+                // 态自检通过 = 采样点处于 Failed 窗口 ⇒ 发布可见性 + 发布后不可变
+                // §4 同时得证）；空 f 与任意态组合均为合法读序（态-内容配对的
+                // 单线程验证归 t04，违例路径归 trap TU）。
+                if (!f.message.IsEmpty() &&
+                    (f.code != infos[i].code ||
+                     f.message.View() != infos[i].message.View())) {
+                    bad.store(true, std::memory_order_relaxed); // 内容 ≠ 首发信息 → 违约
+                    return;
                 }
                 const asset::RecordRef probe = reg.ValidateHandle(asset::AssetHandle<void>{
                     rec.index, static_cast<u32>(localMaxGen + 1)});
@@ -1251,7 +1260,8 @@ TEST_CASE("asset_rg.t14 双票据同表并发校验") {
     REQUIRE(EnsureHeapReady());
     asset::Registry reg(16);
 
-    const asset::RecordRef rec = reg.RecordCreate(MakeGuid(950), {}, asset::LoadFlags{});
+    const asset::Guid g950 = MakeGuid(950);
+    const asset::RecordRef rec = reg.RecordCreate(g950, {}, asset::LoadFlags{});
     REQUIRE(rec.IsValid());
     const asset::ErasedLoadHandle e0 = reg.AllocErasedHandle(rec); // 代际 1 旧票据
     REQUIRE(e0.IsValid());
@@ -1308,12 +1318,17 @@ TEST_CASE("asset_rg.t14 双票据同表并发校验") {
     }
 
     // ---- [Game] 写者：连续 bump + 镜像/最新票据发布 ----
+    // 主会话直修（gate）：BumpGeneration 后旧票据失效（§2 契约面，AllocErasedHandle
+    // 对失效票据 DEBUG KASSERT）——写者每轮经 GUID 重铸通道重取（LookupTypeByGuid
+    // → CoinTicket，D-R1 口径）再签发最新票据。
     constexpr int kBumps = 500;
+    asset::RecordRef cur = rec;
     for (int i = 0; i < kBumps; ++i) {
-        reg.BumpGeneration(rec);
+        reg.BumpGeneration(cur);
         genMirror.store(genMirror.load(std::memory_order_relaxed) + 1u,
                         std::memory_order_relaxed);
-        latest.store(reg.AllocErasedHandle(rec), std::memory_order_relaxed);
+        cur = reg.LookupTypeByGuid(g950);
+        latest.store(reg.AllocErasedHandle(cur), std::memory_order_relaxed);
         if (bad.load(std::memory_order_relaxed)) {
             break;
         }
@@ -1445,7 +1460,7 @@ TEST_CASE("asset_rg.t16 驱逐时序全链与中断重入仲裁") {
     reg.RetainInternal(rec);
     const asset::AssetHandle<void> h = reg.AllocHandle(rec);
     const asset::ErasedLoadHandle eh = reg.AllocErasedHandle(rec);
-    REQUIRE(h.IsValid() && eh.IsValid());
+    REQUIRE((h.IsValid() && eh.IsValid())); // 主会话直修：Catch && 守卫整体括号
 
     // ---- AS-3 中断重入仲裁（§5 行 1：Evicting→Load 中断重入路径）----
     REQUIRE(reg.Transition(rec, asset::LoadState::Unloaded, asset::LoadState::Loading) ==
@@ -1470,15 +1485,20 @@ TEST_CASE("asset_rg.t16 驱逐时序全链与中断重入仲裁") {
     reg.BumpGeneration(rec); // 代际递增步
     REQUIRE(!reg.ValidateHandle(h).IsValid()); // 旧句柄失效
     REQUIRE(!reg.ValidateErasedHandle(eh).IsValid());
-    REQUIRE(reg.Transition(rec, asset::LoadState::Evicting, asset::LoadState::Unloaded) ==
+    // 主会话直修（gate）：bump 后 rec 旧票据失效（§2「两种票据旧句柄全部失效」）
+    // ——收口翻转与留存元数据读写面须持重铸票据（LookupTypeByGuid→CoinTicket，
+    // D-R1 口径）；用失效票据读面落空值域承载，会掩盖留存语义断言。
+    const asset::RecordRef recBumped = reg.LookupTypeByGuid(g);
+    REQUIRE(recBumped.IsValid());
+    REQUIRE(reg.Transition(recBumped, asset::LoadState::Evicting, asset::LoadState::Unloaded) ==
             core::kErrorOk);
     // 留存元数据（§3：驱逐后留存元数据——Unloaded 态、代际已递增）
-    REQUIRE(reg.ReadLoadState(rec) == asset::LoadState::Unloaded);
-    REQUIRE(reg.ReadVersion(rec) == 5u);
-    REQUIRE(reg.ReadRefcount(rec) == 2);
-    REQUIRE(reg.ReadLastUseFrame(rec) == 100u);
-    REQUIRE(reg.IsPinned(rec));
-    REQUIRE(reg.ViewGpuHandles(rec).size() == 2u); // 句柄值留存（销毁权归 evictor 钩子）
+    REQUIRE(reg.ReadLoadState(recBumped) == asset::LoadState::Unloaded);
+    REQUIRE(reg.ReadVersion(recBumped) == 5u);
+    REQUIRE(reg.ReadRefcount(recBumped) == 2);
+    REQUIRE(reg.ReadLastUseFrame(recBumped) == 100u);
+    REQUIRE(reg.IsPinned(recBumped));
+    REQUIRE(reg.ViewGpuHandles(recBumped).size() == 2u); // 句柄值留存（销毁权归 evictor 钩子）
     REQUIRE(ProbeGeneration(reg, rec.index) == 2u); // 代际已递增
 
     // ---- GUID 重载语义【D-R1 返修硬化：RecordCreate 重复路径同走重铸】----
@@ -1493,10 +1513,10 @@ TEST_CASE("asset_rg.t16 驱逐时序全链与中断重入仲裁") {
             core::kErrorOk);
 
     // ---- AS-11 Pinned 数据面（解除拒绝判定执行面归 AS-11——SKIP-4 注记）----
-    reg.SetPinned(rec, false);
-    REQUIRE(!reg.IsPinned(rec));
-    reg.SetPinned(rec, true);
-    REQUIRE(reg.IsPinned(rec));
+    reg.SetPinned(recBumped, false);
+    REQUIRE(!reg.IsPinned(recBumped));
+    reg.SetPinned(recBumped, true);
+    REQUIRE(reg.IsPinned(recBumped));
 }
 
 // =============================================================================

@@ -1,0 +1,34 @@
+{
+  "name": "_auto_c6dc7d33650349afbbde78f051a977d0",
+  "mainConversationId": "c6dc7d33650349afbbde78f051a977d0",
+  "workspacePath": "/Volumes/data/work/GameEngine",
+  "createdAt": "2026-12-02T13:37:40.820Z",
+  "options": {
+    "workspacePath": "/Volumes/data/work/GameEngine",
+    "isAutoTeam": true
+  },
+  "isAutoTeam": true,
+  "members": [
+    {
+      "memberId": "impl-asset-migrator@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-asset-migrator",
+      "role": "实现 asset/migrator 叶",
+      "sessionId": "58a3506977b64e128397cfe6ed3e2498",
+      "status": "running"
+    },
+    {
+      "memberId": "impl-asset-gpu-assembly@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-asset-gpu-assembly",
+      "role": "实现 asset/gpu_assembly 叶",
+      "sessionId": "5b370aad6a8849fd821b1d9231e91219",
+      "status": "running"
+    },
+    {
+      "memberId": "impl-asset-eviction@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-asset-eviction",
+      "role": "实现 asset/eviction 叶",
+      "sessionId": "89175f09be804aa4ad8dbe4cd050833f",
+      "status": "running"
+    }
+  ]
+}
