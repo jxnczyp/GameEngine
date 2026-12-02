@@ -1,0 +1,34 @@
+{
+  "name": "_auto_d3c32211975e48b7b50996dfcbf14b19",
+  "mainConversationId": "d3c32211975e48b7b50996dfcbf14b19",
+  "workspacePath": "/Volumes/data/work/GameEngine",
+  "createdAt": "2026-12-02T01:43:03.812Z",
+  "options": {
+    "workspacePath": "/Volumes/data/work/GameEngine",
+    "isAutoTeam": true
+  },
+  "isAutoTeam": true,
+  "members": [
+    {
+      "memberId": "pipeline-orchestrator@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "pipeline-orchestrator",
+      "role": "orchestrator 派发 scene-B 编码",
+      "sessionId": "f6876681f82a46868ba9a126f13e62dd",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-scene-codec@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-scene-codec",
+      "role": "实现 scene/codec 叶编码",
+      "sessionId": "2fc150a721a7460cb41711b89d956b12",
+      "status": "running"
+    },
+    {
+      "memberId": "impl-scene-levelops@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "impl-scene-levelops",
+      "role": "实现 scene/level_ops 叶编码",
+      "sessionId": "e210bf4381084f00826759e5667ca098",
+      "status": "running"
+    }
+  ]
+}

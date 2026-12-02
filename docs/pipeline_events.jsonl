@@ -34,3 +34,6 @@
 {"ts": "2026-12-01T03:06:08", "event": "update", "cluster": "core-E", "phase": "tested", "note": "diag+jobs 双叶 full 闸门通过（jobs trap 2/2 守卫）；返修：ReleaseNode 并发清扫双推竞态（声明制重构+回滚路径分立 ReleaseUnpublishedNode），并发用例 10/10+全量 3/3 零失败"}
 {"ts": "2026-12-01T03:12:40", "event": "update", "cluster": "core-F", "phase": "testing", "note": "runtime.cpp 322 行落盘；双档编译零警告+core 全链链接 smoke 5/5；附带修正 eventbus 默认容量 1000→1024（非 2 幂违反 chan pow2 约束，叶内测试显式 1024 曾掩盖）"}
 {"ts": "2026-12-01T03:39:09", "event": "update", "cluster": "core-F", "phase": "tested", "note": "runtime 测试闭环：full 闸门全绿（20 用例 49901 断言，3 例预期 DEBUG SKIP）；稳定性双档 10/10。返修链：①eventbus Shutdown 复位 initialized+释放队列（重 Init 契约闭环）；②diag TLS 失效协议（registryGen 代际，悬挂 buffer/名称缓存）；③runtime workerCount 编排层钳位 + 重复 Init/负 timeScale 断言 NDEBUG 包夹（RELEASE 错误码口径）；④test 文件 u32 前置 using 修正"}
+{"ts": "2026-12-01T17:42:38", "event": "block", "target": "scene-C", "cluster": "scene-C", "ticket": "GATE-ASSET-MODULE-1"}
+{"ts": "2026-12-01T17:42:38", "event": "block", "target": "scene-D", "cluster": "scene-D", "ticket": "GATE-ASSET-MODULE-1"}
+{"ts": "2026-12-01T17:45:25", "event": "update", "cluster": "scene-B", "phase": "implementing", "note": "v1.7 逐叶并行派发 implementer ×2（codec/level_ops）；提示词经 dispatch_sceneB.json 逐字落盘 docs/dispatch_sceneB_{codec,levelops}.txt，主会话拉起 impl-scene-codec/impl-scene-levelops（orchestrator 无 subagent 派发工具，方案 A 记档 #M10）"}

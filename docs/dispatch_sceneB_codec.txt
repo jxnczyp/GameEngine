@@ -1,0 +1,599 @@
+【派发：module-implementer 逐叶并行 · scene/codec（簇 scene-B，v1.8 单提示词自足+v1.10 陷阱注入+v1.11 规则全量自足）】
+唯一真值：docs/scene/codec_detailed_design.md（本叶冻结详设）。下方内联副本为派发时逐字原文+哈希校验，如怀疑与磁盘文件漂移，以磁盘文件为准并回报主会话，禁止按猜测的旧版编码。
+零再读纪律（v1.11，强制）：下方已内联编码所需的**全部**规则原文（本叶详设/上游契约/engine_rules 编码相关小节/宪法/已知陷阱清单），禁止再 Read/Grep 这些文档。唯一允许的磁盘读取：上游公共头文件（src/ 下 .hpp，仅核对 include 路径与签名，可选）。
+上游依赖叶的**实现代码可能尚不存在**：严格按其冻结详设契约编码（include 其公开头文件路径/签名/线程标注/错误码），禁止等待、禁止自行桩实现上游接口、禁止修改任何契约。集成正确性由簇级编译验证兜底。
+产出：仅按详设契约实现，禁新增对外接口。
+落盘纪律：每个产物文件**一次性完整 write 落盘**（每文件恰好一次写入，禁止渐进 Edit/多次补写），落盘后自查行数与完整性再返回。
+产物布局（机读契约，禁自创）：公共头 include/scene/codec.hpp；include 根=项目根，一律写 "scene/codec.hpp" 形式；命名空间 engine::scene（单行风格，禁嵌套两行）；头保护 #pragma once
+实现落位：src/scene/（.cpp）
+预估 340 行
+===== 本叶冻结详设（逐字全文 · sha256:1e2baeb63e764ab5 · docs/scene/codec_detailed_design.md）=====
+# Scene 叶子详设：S-5a 编解码器（codec）
+
+> 文档版本：v1.1（2026-11-28，module-designer 首版产出；v1.1 = 批次 2 叶子评审放行项回填）　评审状态：**评审通过（批次 2 叶子评审，2026-11-28）**（叶子精细设计闸门）
+> 【已冻结落卷 2026-11-29】评审通过+工单清账完成，本详设为权威生效版本；此后修改须经 guardian 闸门
+> 上位文档：`docs/scene_module_detailed_design.md` v1.2 §2.4（FormatKind/双格式）、§3（8B 对齐条目）、§7（schemaId=0x0003、文本格式规则）、§8（往返/Guid/POD/损坏用例）
+> 拆分文档：`docs/scene/split_L1.md` §3 S-5a 行、§4 依赖子图（拓扑序第 1 位）、§5 统一禁令
+> 叶子标记：S-5a【叶子，停止拆分】· 持久化轴最底层 · 模块内零依赖 · 预估业务 C++ ≈340 行（**≤500 达标**）
+
+## 0. 评审记录
+
+| 轮次 | 结论 | 意见摘要 |
+|---|---|---|
+| — | 待评审 | 首版产出，待 engine-architecture-guardian 评审（无历史轮次） |
+| R1 | 通过（批次 2 叶子评审，2026-11-28） | 63 叶全通过；本叶放行结论与倾向值回填见 §9 对应项（推荐结论留档可人工改判，LEAF-BATCH2-RELEASE 复用口径），无实质设计改动 |
+
+---
+
+## 1. 模块定位与边界
+
+### 1.1 单一职责
+双格式的**纯编解码**：缩进 JSON 超集文本（.kscene/.kprefab）与 .kbin 二进制的节点读写、资源 Guid 文本引用编解码、Math POD 块拷贝。**不认识实体/组件/关卡语义**——只认节点树与字节块。
+
+### 1.2 明确不做什么
+- 不做实体遍历与 ComponentSerializerHooks 分发（S-5b）；
+- 不做版本迁移（S-5b）——本叶只**读写原始版本头字段**，不比较、不决策；
+- 不做 Play 快照事务载体（S-5b）；
+- 不理解任何组件字段语义（一切字段为不透明键值/字节块）；
+- 不做格式 schema 演进决策（"字段只增不改位宽、废弃字段保留编号"的执行归 S-5b 迁移链）；
+- 不做损坏数据的静默修复/截断（显式失败原则）。
+
+### 1.3 依赖边界
+- **允许依赖**：模块内无（序列化轴最底层）；模块级 Core（BinaryWriter/BinaryReader/Result/arena 语义）、Math（POD 类型块拷贝，MEM-R08 口径经 Math 类型定义）；
+- **禁止依赖**：Renderer/RAHI/Physics/Editor/App 一切符号（banned_edges Scene 行 + X08）；**ECS/Asset 全部符号**（本叶无实体/资源概念，Guid 仅作文本处理）；版本迁移逻辑；组件字段语义。
+
+---
+
+## 2. 对外公开 API 契约
+
+> 线程标注：全部 [Game]（与调用方同线程）；本叶为纯函数式无全局态，**不同实例可并发使用**（无共享可变状态）。
+> ABI 档位：FormatKind 枚举 **v1-frozen**（详设 §2.4 定义落位本叶）；文本 Transform 字段名（position/rotation/scale）**冻结**；节点树视图 NodeTree 为 **internal**（结构演进不承诺，唯一定义点本叶契约头）。
+
+```
+enum FormatKind { TextDebug(.kscene/.kprefab), BinaryRuntime(.kbin) }   // 05 §3.2 双格式
+
+// 节点树视图（编解码中间形态，内存归调用方 arena；非实体语义——节点/键值块/字节块三层）
+type NodeTree { ... }                                    // internal；唯一定义点=本叶契约头
+
+fn EncodeText(const NodeTree&, TextWriter&) -> Result<void>            // [Game]；缩进 JSON 超集写出
+fn DecodeText(TextReader&, FrameArena&) -> Result<NodeTree>            // [Game]；近零分配解析（arena 承载）
+fn EncodeBinary(const NodeTree&, BinaryWriter&) -> Result<void>        // [Game]；数据段 8B 对齐写出
+fn DecodeBinary(BinaryReader&, FrameArena&) -> Result<NodeTree>        // [Game]
+fn EncodeGuidRef(Guid, TextWriter&) -> Result<void>                    // [Game]；Guid→文本（ASSET-R01）
+fn DecodeGuidRef(string_view) -> Result<Guid>                          // [Game]；文本→Guid
+fn CopyMathPodBlocks(const NodeTree& src, NodeTree& dst) -> Result<void>
+                                                       // [Game]；Math POD 块拷贝（MEM-R08 位精确）
+// 版本头字段原语（只读写字段本身；校验与迁移决策归 S-5b）
+fn ReadSchemaVersionHeader(Reader&) -> Result<SchemaVersionFields>     // [Game]
+fn WriteSchemaVersionHeader(Writer&, SchemaVersionFields) -> Result<void>  // [Game]
+```
+
+- **错误码**：结构损坏/解析失败 → Result{0x0001 段 InvalidParam}（Core 通用段，不新增 Scene 段编号）；版本头**字段读取**失败同上；版本头**校验失败**（不匹配）的失败码归 S-5b 判定侧（复用 0x0005_0003，声明见 `scene_errors.h` 模块级契约头——本叶不引用判定）。所有 Scene 段编号唯一定义点 = `scene_errors.h`，本叶零私增。
+- **约束**：签名级契约，无实现体；NodeTree 内存生命周期 = 调用方 arena（见 §3）。
+
+---
+
+## 3. 数据模型、所有权、生命周期、指针约束
+
+| 项 | 规则 |
+|---|---|
+| NodeTree 所有权 | 归**调用方 arena**（FrameArena）——近零分配加载，arena 释放即全量回收；本叶不持有跨调用状态 |
+| 生命周期 | Decode 产物有效期 ≤ arena 生命周期；Encode 消费输入的有效期 = 调用期间；无缓存、无惰性句柄 |
+| 指针/引用约束 | 输出 span/视图全部指向调用方 arena 内存，禁止本叶内部分配后外借；"禁止缓存 Entity/组件指针"统一禁令在本叶**天然不适用**（无实体概念），以声明式禁令登记防越界 |
+| 对齐 | 二进制数据段一律 8B 对齐写出（详设 §3 对齐条目）；Math POD 块按源布局位精确拷贝 |
+| MemTag | 全部临时内存随调用方 arena，本叶无常驻内存；统一禁令中 Tag=Scene 口径与本叶无关（transition 上下文归 S-4） |
+
+---
+
+## 4. 关键时序流程
+
+- **初始化**：无（纯函数层，无 Init/Shutdown，无注册表）；
+- **编码时序**：调用方（S-5b）构建 NodeTree → EncodeText/EncodeBinary 单遍写出 → 校验和对齐收尾 → Result 返回；
+- **解码时序（异步/同步均适用）**：Reader → ReadSchemaVersionHeader（仅字段读出）→ 结构解析（近零分配）→ 交叉引用（Guid 文本）解析 → NodeTree 返回；任何步骤失败即中止返回错误（不产出半截 NodeTree）；
+- **销毁**：无（无资源）；arena 由调用方释放。
+
+---
+
+## 5. 异常失败路径与降级策略
+
+| 失败场景 | 处理 | 降级/隔离 |
+|---|---|---|
+| 文本结构损坏（非法 JSON 超集/嵌套不闭合） | DecodeText 显式失败 InvalidParam（带行列定位建议信息通道） | 不静默截断、不跳过 |
+| 二进制位翻转/截断 | DecodeBinary 校验失败显式失败 | 不静默；损坏用例见 §8 |
+| Guid 文本格式非法 | DecodeGuidRef 失败（不产出空 Guid） | 不静默 |
+| 对齐违规输入 | DecodeBinary 显式失败 | — |
+| arena 耗尽（OOM） | 透传调用方 arena 分配失败结果 | 本叶不做内存降级策略 |
+| 未知字段/版本号 | **保留透传**（节点/字节块原样保留）——解释与迁移决策归 S-5b | 本叶不丢弃未知数据（字段只增原则的承载侧配合） |
+
+**降级策略声明**：本叶唯一口径为"显式失败，无静默降级"。
+
+---
+
+## 6. 性能预算、复杂度、热点、压测指标
+
+| 项 | 预算 | 复杂度 |
+|---|---|---|
+| 双格式编解码（Scene 往返总账 <20ms @1 万实体的份额） | 编解码份额以基准测定为准，约束=总账 <20ms（详设 §6 序列化往返行，份额划分待基准数据，见 §9） | O(字节数) |
+| 解码分配 | 近零分配（arena 预留 + 单遍解析，无逐节点堆分配） | MEM-R05 |
+| 热点 | 文本 parser、二进制数据段拷贝 | 单遍扫描 |
+
+**压测验收**：双格式往返 diff 为空；Math POD 块拷贝位精确（golden 字节比对）；损坏注入（位翻转/截断/非法 JSON）全显式失败；1 万实体 .kbin 解码在 arena 预算内完成（分配计数=0 通用堆分配）。
+
+---
+
+## 7. 序列化/持久化规则
+
+- 本叶即 Scene 持久化的格式底层：schemaId=0x0003（Core §7 登记表）共用——文本与二进制同 schema 同版本号（05 §3.2）；
+- 文本格式规则：缩进 JSON 超集——节点=实体占位、键值块=组件占位、资源=GUID 字符串、Transform 字段名冻结（position/rotation/scale）；
+- 版本兼容原则（字段只增不改位宽、废弃字段保留编号）在本叶的落实方式 = **未知数据透传不丢弃**；演进执行归 S-5b 迁移链；
+- Play 快照与本叶无关（归 S-5b，非持久化产物）。
+
+---
+
+## 8. 单元测试清单
+
+| 类别 | 用例 |
+|---|---|
+| 正常 | 双格式往返 diff 为空（文本→树→二进制→树→文本 全等）；Guid 文本引用往返；Math POD 块拷贝位精确（golden）；Transform 冻结字段名写出校验；未知字段透传保留 |
+| 边界 | 空节点树；超深嵌套文本（解析栈上限行为=显式失败）；大字节块（arena 边界）；8B 对齐边界值；空 Guid 引用 |
+| 异常 | 位翻转注入 → 显式失败；截断注入；非法 JSON 定位信息正确；对齐违规注入；版本头字段缺失 |
+| 并发 | 多实例并行编/解码无共享态（无全局可变数据断言）；同一 NodeTree 并发只读 Encode 安全 |
+
+---
+
+## 9. 待权衡候选方案清单
+
+| # | 决策点 | 候选方案 | 联动 |
+|---|---|---|---|
+| S-5a-ARB-1 | 文本 parser 容错等级 | A=严格（超集外全拒）；B=宽松（容忍尾随逗号/注释） | **跨叶**：影响 S-5b 编辑器重存路径与 CI 校验口径。**放行结论（批次 2 叶子评审，2026-11-28）：倾向=A**（严格——与 §5 "显式失败，无静默降级"唯一口径一致；推荐结论留档，可人工改判） |
+| S-5a-ARB-2 | .kbin 是否引入完整性校验字段（checksum） | A=版本头扩展 checksum；B=依赖外部完整性手段 | **跨叶**：版本头布局变更牵动 S-5b 校验侧与 Asset .kbin 同源口径（0x0005_0003 复用）。**放行结论（批次 2 叶子评审，2026-11-28）：倾向=B**（依赖外部完整性手段——维持版本头 v1-frozen 布局不扩张；checksum 需求立项时随版本头演进一并评估——推荐结论留档，可人工改判） |
+| S-5a-ARB-3 | 二进制端序口径 | A=固定小端（跨平台一致）；B=本机端序（性能优先） | **跨叶**：S-5b/Asset .kbin 同源格式声明。**放行结论（批次 2 叶子评审，2026-11-28）：倾向=A**（固定小端——跨平台一致，与 Asset .kbin 同源格式声明统一；端序换算开销可忽略——推荐结论留档，可人工改判） |
+| S-5a-ARB-4 | 编解码在 20ms 总账中的份额划分 | A=按字节占比实测后定子预算；B=仅约束总账不拆分 | **跨叶**：S-5b（遍历/钩子份额）联合压测口径。**放行结论（批次 2 叶子评审，2026-11-28）：倾向=A**（实测后定子预算——与"份额划分待基准数据"现行口径一致，M4 联测承载；推荐结论留档，可人工改判） |
+===== 全局规则摘录（逐字 · sha256:201abc79efaec3f3 · rules/engine_rules.yaml 编码相关小节全量：error_segments/symbol_bans/api_rules/mem_tag_enum/memory_rules/thread_rules/gpu_rules/ecs_rules/asset_rules/perf_budgets；其余小节为构建/路由/仲裁元数据，与本叶编码无关，禁止再读）=====
+error_segments:
+  0x000B: {module: Animation,    note: 动画采样/骨骼姿势/混合域错误（姿势上限/采样失败类）}
+  0x000C: {module: Input,        note: 输入设备/绑定映射域错误（设备不可用/绑定失效类）}
+  0x000D: {module: Audio,        note: 音频设备/混音/资源解码域错误（DeviceLost/MixerFail 类）}
+  0x000E: {module: UI,           note: UI 图形资源未就绪/样式度量不匹配/元素未找到（GraphicNotReady/StyleResourceMismatch/ElementNotFound）}
+  0x000F: {module: Network,      note: socket/监听/帧收发域错误（ListenFailed 等）}
+  0x0010: {module: Profiler,     note: 导出失败/关断态请求/Zone 注册冲突/并发导出冲突（0001~0004）}
+  0x0011: {module: Navigation,   note: 导航查询/烘焙/存储域错误（PathNotFound/OutOfRange 等）}
+  0x0012: {module: Localization, note: 本地化表回退链/表槽位耗尽域错误（TextNotFound/TableSlotExhausted 等）}
+  0x0013: {module: Streaming,    note: 流式请求非法/队列容量/批次句柄/策略非法（RequestInvalid 等 0001~0005）}
+
+# ============ 符号边界扫描（DEP-R03~R08）============
+
+symbol_bans:
+  - rule_id: DEP-R04
+    check_type: symbol_scan
+    what: vulkan_native
+    patterns: ["vk[A-Z]", "Vk[A-Z]", "#include <vulkan"]
+    allowed_dirs: ["src/rahi/backends/vulkan/"]
+  - rule_id: DEP-R05
+    check_type: include_graph
+    what: null_backend_compiles
+    # CI 配置层面校验：Null 后端必须编译通过
+  - rule_id: DEP-R06
+    check_type: symbol_scan
+    what: jolt_native
+    patterns: ["JPH::", "#include <Jolt"]
+    allowed_dirs: ["src/physics/"]
+    # ---- 2026-11-28 注记（工单包⑩ W-2 已决议·路线②，world 详设 v1.1 回填）----
+    # 模块内加严：JPH:: 符号扫描限 6 白名单叶（world/shape_build/body_registry/body_sync/stepper/query），
+    # 非 全 src/physics/（见 docs/physics/split_L1.md §1.3/§5）。机读双向校验落位：
+    # ① JPH:: 符号扫描限 6 白名单叶（其余 5 叶 contracts/writeback/events/stats/facade 零 JPH:: 命中）；
+    # ② JoltPassport 持有者名单核对（名单=world/shape_build/body_registry/body_sync/stepper/query；
+    #    world 叶为唯一签发点且自身访问形态维持直持不经 Passport；Passport 禁出 6 叶集，
+    #    出叶面扫描禁传 writeback/events/stats/facade 及模块外）。
+  - rule_id: DEP-R07
+    check_type: symbol_scan
+    what: imgui_native
+    patterns: ["ImGui::", "ImVec", "#include <imgui"]
+    allowed_dirs: ["src/editor/", "src/core/debug/overlay/"]   # 调试覆盖层白名单
+  - rule_id: DEP-R08
+    check_type: include_graph
+    what: third_party_whitelist
+    allowed_third_party: [imgui, jolt, stb, tinygltf]
+    allowed_dirs_by_lib:
+      stb: [src/asset/loaders/, tools/]
+      tinygltf: [src/asset/importers/, tools/]
+  # DEP-R12（宪法 v1.8，2026-12-01，人工直接指令）：include/ 公共头禁止引用 src/ 下任何
+  # 头（含 ../src/... 相对路径，同模块契约头也不例外）；被公共头消费的契约头必须落 include/
+  - rule_id: DEP-R12
+    check_type: include_graph
+    what: public_header_no_src_include
+    patterns: ['#include "\\.\\./src/', '#include "src/']
+    scan_dirs: ["include/"]
+    note: 扫描 include/ 全域 #include 落点，解析至 src/ 下即违规（契约头归属 include/，实现细节头归 src/）
+  - rule_id: DEP-R03
+    check_type: pattern
+    what: platform_ifdef_leak
+    patterns: ["#ifdef _WIN32", "#ifdef __APPLE__", "#ifdef __ANDROID__", "#if defined(__linux__)"]
+    # ARB-D06 修订（人工决议 APP-DEP-R03-1，2026-11-28）：增补 App 平台入口，限定仅此单目录，不得泛化
+    allowed_dirs: ["src/core/platform/", "src/rahi/backends/", "src/app/platform_entry/"]
+    note: src/app/platform_entry/ 为分平台编译单元（每平台一个 main_*.cpp，构建系统按平台选择性编译），源码内零平台宏
+  # ---- DEP-R10 机读条目增补（第二批叶子评审 P2-2 增补，2026-11-29，依据 guardian 评审报告 2026-11-29）----
+  # 边禁令见 banned_edges DEP-R10 行；本条为 pattern 扫描面增补（docs/network/ 各叶 §8 合规用例
+  # 所述「FRepLayout/ReplicationGraph/快照复制/属性同步对标符号 pattern 扫描」自此机读可执行）；
+  # 扫描对象 = UE 复制层对标符号/表述，src/network/ 全域禁命中
+  - rule_id: DEP-R10
+    check_type: pattern
+    what: ue_replication_layer_ban
+    patterns: ["FRepLayout", "ReplicationGraph", "FRepMovement", "snapshot replication"]
+    allowed_dirs: []
+    note: 网络不做内置网络快照/自动复制——UE 复制层对标符号/表述全域禁命中（与 banned_edges DEP-R10 边禁令互补，schema 同 DEP-R03 pattern 条目风格）
+
+# ============ 授权 API 名单（API-R01 定性 + DEP-R04/GPU-R03 授权点的 [AUTO] 校验入口）============
+
+api_rules:
+  - rule_id: API-R01
+    check_type: pattern
+    what: public_api_types
+    banned_in_public_headers: ["T*", "&*", "raw pointer return"]
+    evidence_hints: 启发式扫描公共头文件返回裸指针；需评审确认
+    enforcement: ARB-assisted
+  - rule_id: API-R02
+    check_type: pattern
+    what: pimpl_leak
+    patterns: ["*Internal", "Impl*"]
+    banned_in: public headers
+    enforcement: AUTO
+  - rule_id: API-R04
+    check_type: pattern
+    what: exception_escape
+    evidence_hints: 公共接口标注 [[noexcept-ish]] / 错误码；静态工具仅提示
+    enforcement: ARB-assisted
+  - rule_id: API-R06
+    check_type: pattern
+    what: cached_raw_reference
+    evidence_hints: 成员变量中缓存其他模块对象指针/引用，评审抽查
+    enforcement: ARB-assisted
+
+# ============ 内存规则（MEM）============
+# MemTag 枚举清单（权威定义 = Core 详设 §2.3；枚举版本递增记录：
+#   v1-frozen → v1.1 修订，ARB-D06 + 人工决议 R-ARB-6+S-ARB-5，2026-11-28 增补 RAHI/Scene 两值——
+#   RAHI 内部内存（命令池/staging/句柄表）记 Tag=RAHI，Scene 活跃 transition 上下文记 Tag=Scene；
+#   v1.1 → v1.2 增补，宪法 v1.5，ARB-D06 同批一次性决议，工单包 ⑪~⑲ 合并登记，2026-11-29，
+#   归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md：追加 9 值
+#   Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming
+#   （11→20 值，u8 底层位段与宽度不变；既有 11 值与编号次序不变；
+#   工单包⑥ BT-3 决议「维持 11 值紧凑、拒绝扩展位预留」的紧凑结论保留，
+#   本次增补即 ⑥ 决议预留的「未来增 Tag 一律走 ARB-D06」通道之行使（工单 AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2）；
+#   UE LLM tag 按子系统独立注册口径沿用））
+
+mem_tag_enum: [PerFrame, Asset, ECS, Renderer, Physics, Editor, String, Temp, Serialization, RAHI, Scene, Animation, Input, Audio, UI, Network, Profiler, Navigation, Localization, Streaming]
+
+memory_rules:
+  - rule_id: MEM-R01
+    check_type: symbol_scan
+    what: raw_heap_alloc
+    banned_patterns: ["\\bmalloc\\s*\\(", "\\bfree\\s*\\(", "\\bnew\\s+(?!Engine)", "\\bdelete\\s+"]
+    allowed_dirs: ["src/core/memory/"]
+    note: 容器必须绑定引擎 allocator
+  - rule_id: MEM-R02
+    check_type: pattern
+    what: arena_escape
+    enforcement: ARB-assisted
+    evidence_hints: FrameArena 分配对象的指针存入长期容器时告警
+  - rule_id: MEM-R04
+    check_type: struct_assert
+    what: handle_generation
+    enforcement: AUTO
+    note: Handle<T> 类型模板强制携带 gen 字段；API 封死裸索引访问
+  - rule_id: MEM-R05
+    check_type: runtime_metric
+    what: steady_state_allocs_per_frame
+    budget: {max: 0, unit: allocs/frame, phase: steady_state}
+    on_breach: warn_then_review
+  - rule_id: MEM-R07
+    check_type: runtime_metric
+    what: vram_budget
+    budget:
+      desktop_max_gb: 4.0
+      mobile_max_gb: 1.5
+      lru_evict_start_pct: 85
+    on_breach: warn_then_review
+
+# ============ 线程规则（THR）============
+
+thread_rules:
+  roles: [Game, Render, Worker, IO, Physics]
+  rules:
+  - rule_id: THR-R01
+    check_type: pattern
+    what: thread_affinity_annotation
+    require_annotation: true   # 公共 API 必须标注线程归属
+    enforcement: AUTO(annotation)-plus-ARB
+  - rule_id: THR-R02
+    enforcement: ARB
+    # v2 修订（ARB-D06，人工决议 E-ARB-5⊃E-ARB-4，2026-11-28）：结构变更（archetype 迁移/增删组件）
+    # 仅主线程可变；组件值按 System 声明读写集可并行写（UE Mass FMassProcessor 读写集口径）
+    evidence_hints: 结构变更仅主线程口径下的可变访问点集中审查 + System 声明读写集与实际组件写访问一致性核对（并行写冲突面）
+  - rule_id: THR-R03
+    enforcement: ARB
+    evidence_hints: 跨线程共享可变状态评审
+  - rule_id: THR-R06
+    check_type: symbol_scan
+    what: raw_thread_creation
+    banned_patterns: ["std::thread\\s*\\(", "pthread_create", "NSThread"]
+    # ---- allowed_dirs = 模块自建线程白名单（封闭、逐条登记、不得泛化）----
+    # v1.5 增补（宪法 v1.5，ARB-D06，工单包 ⑪~⑲，2026-11-29，归档 MODULE-BATCH-ARB11-19.md）三行：
+    #   src/audio/    — AudioMixerThread 专用混音线程，设备回调驱动（工单 AU-1①，AU-ARB-1 路线①）
+    #   src/network/  — NetworkIOThread 专用收发线程，socket 收发/分片/心跳（工单 NW-1①，NW-ARB-1 路线①；
+    #                   C-ARB-6 先例不外溢 Network 的登记已含 NW-1 决议）
+    #   src/profiler/ — ProfilerSamplerThread 专属采样线程（工单 PF-2B，PF-ARB-2 路线B）
+    #   白名单性质 = C-ARB-6 资源模块先例的扩展（宪法 THR-R06 v1.5 注记）；白名单外自行建线程仍一律违规
+    allowed_dirs: ["src/core/jobs/", "src/core/platform/", "src/asset/io/", "src/physics/", "src/audio/", "src/network/", "src/profiler/"]
+    # 2026-11-28 登记（LEAF-BATCH2-RELEASE ⑫ W-3，UE 对标放行）：Jolt JobSystem 内部线程池以单条目登记
+    #（登记主体="JobSystem 内部线程池"，非逐线程登记；UE Chaos TaskGraph 公共池同构）
+    note: Jolt JobSystem 内部线程池以单条目登记（登记主体="JobSystem 内部线程池"，非逐线程登记；UE Chaos TaskGraph 公共池同构；来源 LEAF-BATCH2-RELEASE ⑫，2026-11-28）
+  - rule_id: THR-R08
+    enforcement: ARB
+    evidence_hints: 检查无超时 Wait；关停步骤共享 5 秒单调时钟截止时间，由 Core 平台独立 watchdog 监督并在到期时执行 ProcessTerminate(3)
+
+# ============ GPU 同步规则（GPU）============
+
+gpu_rules:
+  - rule_id: GPU-R01
+    check_type: runtime_metric
+    what: in_flight_frames
+    budget: {value: 2, allowed: [2, 3]}
+  - rule_id: GPU-R03
+    enforcement: ARB-assisted
+    evidence_hints: 手写 barrier 必须出现在 RAHI 显式屏障 API（函数名清单核对）
+  - rule_id: GPU-R05
+    check_type: runtime_metric
+    what: upload_chunk_size
+    budget: {max_mb: 16}
+
+# ============ ECS 规则（ECS）============
+
+ecs_rules:
+  - rule_id: ECS-R01
+    check_type: struct_assert
+    what: chunk_size
+    budget: {bytes: 16384, tunable_with_regression: true}
+  - rule_id: ECS-R02
+    check_type: pattern
+    what: component_raw_pointer
+    banned_in_component_fields: ["*", "&", "std::unique_ptr", "std::shared_ptr"]
+    enforcement: AUTO   # 组件注册表 + 字段类型静态反射检查
+  - rule_id: ECS-R03
+    enforcement: AUTO   # API 封死裸索引访问
+  - rule_id: ECS-R05
+    check_type: struct_assert
+    what: system_rw_conflict
+    enforcement: AUTO   # 调度器启动时校验读写集，冲突系统串行
+    # v1.6 校验边界修订（2026-11-29 架构收口修订批，宪法 v1.6）：启动期校验仅覆盖声明层
+    #（引用 ID 已注册/单例漏纳入/闭包相交/串行组划分——仅凭 SystemDecl 可判定项）；
+    # 访问级一致性由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言
+    # + RELEASE 接口封闭承接（rwset_validator §2.6 权威细则）
+  - rule_id: ECS-R06
+    check_type: pattern
+    what: duplicate_component_registration
+    enforcement: AUTO
+
+# ============ 资源规则（ASSET）============
+
+asset_rules:
+  - rule_id: ASSET-R01
+    check_type: pattern
+    what: path_based_asset_ref
+    evidence_hints: 非白名单模块出现资产路径字符串字面量告警
+    enforcement: ARB-assisted
+  - rule_id: ASSET-R03
+    check_type: struct_assert
+    what: lru_state_machine
+    states: [Temporary, Pinned, Warmup]
+    evictable_states: [Temporary]
+    enforcement: AUTO
+  - rule_id: ASSET-R04
+    check_type: include_graph
+    what: asset_dependency_cycle
+    enforcement: AUTO
+  - rule_id: ASSET-R06
+    check_type: runtime_metric
+    what: main_thread_io_wait
+    budget: {max_ms_per_frame: 1.0}
+
+# ============ 性能红线（PERF，与 docs/06 同源）============
+
+perf_budgets:
+  - rule_id: PERF-R01
+    what: draw_calls_per_frame
+    budget: {desktop_max: 1500, mobile_max: 800}
+    on_breach: warn_3_builds_then_fail
+  - rule_id: PERF-R02
+    what: cpu_frame_budget_ms
+    budget: {game_thread: 8.0, render_thread: 8.0, at_fps: 60}
+  - rule_id: PERF-R03
+    what: triangles_per_frame
+    budget: {desktop_max_m: 3.0, mobile_max_m: 1.0}
+  - rule_id: PERF-R04
+    what: asset_load_main_thread_stall_ms_per_frame
+    budget: {max: 1.0}
+  - rule_id: PERF-R05
+    what: hot_rebuild_time_s
+    budget: {max: 60, platform: macOS_M1, scope: incremental_game_code}
+  - rule_id: PERF-R06
+    what: gpu_frame_budget_ms
+    budget: {desktop_60fps_max: 16.6, mobile_30fps_max: 33.3}
+    note: 软红线；GPU-R01/MEM-R07 为硬约束
+
+# ============ 仲裁辅助规则（宪法中的 [ARB] 条目，静态工具仅提供证据）============
+===== 架构宪法全文（逐字 · sha256:2da631b714980324 · docs/03_constitution.md）=====
+# 03 · 架构规约宪法（Constitution v1.8）
+
+> **本文档是全部规则的唯一权威源**。其他文档引用规则条目，不得复制修改后的版本。
+> 机读同步清单：`../rules/engine_rules.yaml`（校验 Agent 消费，编号与本文一一对应）。
+> 修改宪法：每条规则变更需记录修订记录（§10），破坏性规则变更走人工仲裁（ARB-D06）。
+
+规则归属标记：**[AUTO]** 静态可自动校验（CI/校验 Agent 执行）｜**[ARB]** 语义级规则，静态工具只能部分检测，需评审与人工裁决。
+
+---
+
+## 第 1 章 依赖规则（DEP）
+
+| 编号 | 规则 | 归属 | 校验方式 |
+|---|---|---|---|
+| **DEP-R01** | 模块依赖必须且只能来自 01 文档 §3.1 边清单；构建后 include 图必须与 YAML `dag_edges` 一致，**禁止循环依赖** | [AUTO] | include 图扫描 + 拓扑排序 |
+| **DEP-R02** | 上层可依赖下层，下层禁止依赖上层；未在边清单中的同层依赖一律违规 | [AUTO] | 同上 |
+| **DEP-R03** | 平台适配（macOS/iOS/Win/Linux/Android）只能出现在 Core 的平台子层与 RAHI 后端子层；其余模块禁止出现平台条件编译（`#ifdef _WIN32` 等），平台差异须经 Core 注入的平台接口。例外白名单增补：App 平台入口目录 `src/app/platform_entry/`（v1.2，仅此单目录，不得泛化）；该目录强制采用分平台编译单元写法——每平台一个 `main_*.cpp`，构建系统按平台选择性编译，源码内零平台宏 | [AUTO] | ifdef 扫描（白名单目录外报警） |
+| **DEP-R04** | Vulkan 原生 API 只允许出现在 `src/rahi/backends/vulkan/` 目录 | [AUTO] | 符号/头文件扫描 |
+| **DEP-R05** | 后端可替换性：RAHI 必须维护 Null 后端（无 GPU 空实现）可编译，保证 RAHI 抽象未泄漏后端细节 | [AUTO] | CI 编译配置 |
+| **DEP-R06** | Jolt 符号只允许出现在 `src/physics/` | [AUTO] | 符号扫描 |
+| **DEP-R07** | ImGui 符号只允许出现在 `src/editor/` 与 Core 调试覆盖层白名单目录 | [AUTO] | 符号扫描 |
+| **DEP-R08** | 新增第三方依赖必须走仲裁 ARB-D01；白名单外 include 直接拒绝 | [AUTO] | 依赖清单核对 |
+| **DEP-R09** | 事件总线只允许单向发布/订阅；禁止用事件实现"回调后修改发布者状态"的隐式循环 | [ARB] | 评审 |
+| **DEP-R10** | Network 不允许直接依赖 ecs、scene；网络到实体的映射必须通过上层 App/Scene 的适配层转发，引擎不做内置网络快照/自动复制 | [AUTO] | include 图扫描（banned_edges） |
+| **DEP-R11** | audio/navigation/localization 不能反向依赖 scene/renderer；profiler 不依赖任何业务模块（Profiler 对 Core/Math 等基座/L1 数据模块的引用不触禁；业务→Profiler 方向为显式允许边，逐条登记于 01 §3.1） | [AUTO] | include 图扫描（banned_edges） |
+| **DEP-R12** | `include/` 下公共头文件禁止以任何方式引用 `src/` 下头文件（含 `../src/...` 相对路径引用，同模块契约头也不例外）；凡被公共头消费的契约/公共类型头必须物理落于 `include/`（实现细节头仍归 `src/`，且 src 侧经 `-Iinclude` 以 `模块/头名` 形式引用公共头） | [AUTO] | include 图扫描（include/ 全域 `#include` 落点解析检查） |
+
+## 第 2 章 接口兼容规则（API）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **API-R01** | 公共接口参数/返回只允许：值类型、`Handle<T>`、`std::span`、`std::string_view`、引擎自有 POD | [AUTO+ARB] |
+| **API-R02** | 实现类（Pimpl/`*Internal`）不得出现在公共头文件；公共头文件禁止 include 其他模块实现头 | [AUTO] |
+| **API-R03** | 已发布接口签名冻结；演进仅允许：新增重载/新函数 → 标记废弃（≥2 个里程碑）→ 移除。破坏性变更需仲裁 ARB-D06 | [ARB] |
+| **API-R04** | 公共接口禁止异常逃逸；异步接口必须有显式的成功/失败终态 | [AUTO](静态标注) + [ARB] |
+| **API-R05** | 无依赖边的模块间通信仅限三条通道：数据拉取、事件总线、服务注入（01 §6） | [ARB] |
+| **API-R06** | 一切跨模块共享的"长期存活对象"必须以代际句柄引用，禁止裸指针/引用缓存超过一帧（MEM-R03 例外清单除外） | [ARB] |
+
+> **v1.4 修订注记（ARB-D06，工单包 ⑨，2026-11-28）——RenderView/多 View ABI 修订**（本注记为 ABI 修订权威登记，原 v1-frozen 表述保留于各归属文档并加 v1.4 注记）：
+> - RenderView 单结构 → **RenderViewSet**（views 数组承载，与 UE FSceneViewFamily 同构）；类型唯一定义点不变（renderer_common_types.h）；
+> - Camera API 由 MainCamera 唯一改为**激活相机集**（注册返回句柄；激活集由 App/Editor 维护）；
+> - ExtractFrame 签名由 out-of-band Result 通道修订为 **Result\<RenderViewSet\>**（API-R04 显式成功/失败终态口径不变，out-of-band 通道废止、历史注记保留）。
+> - 本修订经 ARB-D06 授权窗口一次性落定（API-R03 破坏性变更通道），不改变 API-R01~R06 任何规则正文。
+
+## 第 3 章 内存规则（MEM）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **MEM-R01** | 所有堆分配必须经 Core 分配器并携带 MemTag（PerFrame / Asset / ECS / Renderer / Editor / Temp / String…），禁止直接调用 `malloc/free/new/delete` 于引擎代码（`std::vector` 等容器必须绑定引擎 allocator） | [AUTO] |
+| **MEM-R02** | 帧内临时分配使用帧线性分配器（Frame Arena），每帧整体重置；Arena 分配的对象禁止跨帧持有 | [AUTO+ARB] |
+| **MEM-R03** | 长期对象按模块使用独立 Arena/池；跨模块传递所有权必须显式（unique_ptr 或句柄），禁止共享裸所有权 | [ARB] |
+| **MEM-R04** | 一切句柄（`Handle<T>`）携带代际计数；句柄使用点必须校验代际；销毁句柄指涉对象时代际递增 | [AUTO](模式检查) |
+| **MEM-R05** | 游戏循环稳态（无加载、无场景切换）每帧 0 堆分配；超限必须优化或申请豁免（PERF 面板监控） | [AUTO](运行时打点) |
+| **MEM-R06** | GPU 资源销毁必须经 RAHI 帧尾安全队列延迟执行；禁止在命令缓冲录制期间销毁其引用的资源 | [AUTO+ARB] |
+| **MEM-R07** | 显存预算硬顶：桌面 4GB / 移动 1.5GB（详见 06），Asset LRU 必须在触顶前主动驱逐 | [AUTO](运行时监控) |
+| **MEM-R08** | 禁止内存布局未定义的类型跨边界传递（序列化类型必须 trivially copyable 或走显式序列化器） | [ARB] |
+
+> **v1.5 修订注记（MemTag 枚举 v1.1 → v1.2，ARB-D06，工单包 ⑪~⑲ 合并登记为同批一次性 ARB-D06 决议，2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）**：
+> - MemTag 枚举新增 9 值：`Animation / Input / Audio / UI / Network / Profiler / Navigation / Localization / Streaming`（追加于既有 11 值之后，11→20 值；`u8` 底层位段与宽度不变）；
+> - **既有 11 值及其编号次序不变**；工单包 ⑥ 决议（BT-3，维持 11 值紧凑、拒绝扩展位预留）的紧凑结论保留，本次增补系经 ARB-D06 授权窗口以同批一次性决议落定（即 ⑥ 决议预留的「未来增 Tag 一律走 ARB-D06」通道之正当行使），v1.2 增补来源 = 工单包 ⑪~⑲（AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2）；
+> - UE LLM tag 按子系统独立注册口径沿用（FLLMTagDef/LLM_SCOPE 同构，v1.1 已采纳，本次仅扩展注册面）；
+> - 权威定义点不变：Core 详设 §2.3（枚举版本递增记录续记 v1.2）。
+
+## 第 4 章 线程规则（THR）
+
+线程角色定义：**主线程 Game**（逻辑/系统更新）、**渲染线程 Render**（帧图执行/提交，M3 前允许与主线程合并）、**工作线程池**（Job System）、**IO 线程**（Asset 加载）、**物理线程**（Jolt 步进）。**v1.5 增补（详见 04 §2.1）**：模块自建线程三角色 AudioMixerThread / NetworkIOThread / ProfilerSamplerThread（创建权 = 模块自建，v1.5 登记白名单）。
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **THR-R01** | 每个 API/类在头文件标注线程归属：`[Game] / [Render] / [Any] / [IO] / [Physics]`；跨线程调用未标注接口需走消息队列 | [AUTO](标注检查) |
+| **THR-R02** | 结构变更（archetype 迁移/增删组件）仅主线程可变；组件值按 System 声明读写集可并行写（v2，详见 04 §2） | [AUTO+ARB] |
+| **THR-R03** | 跨线程通信仅允许：Job 依赖、SPSC/MPSC 消息队列、双缓冲交换；禁止无界共享可变状态 | [AUTO+ARB] |
+| **THR-R04** | IO 线程禁止触碰 ECS/Renderer；其产物（解码后的 Blob）经消息队列交主线程装配 | [ARB] |
+| **THR-R05** | Renderer 读 ECS 通过帧提取（Frame Extract）产生的只读渲染数据，渲染线程禁止回写 ECS | [ARB] |
+| **THR-R06** | 游戏系统不得自行 `std::thread`；并行只能通过 Job System 提交（避免线程失控与优先级混乱）。**v1.5 修订（ARB-D06，工单包 ⑪~⑲，2026-11-29）**：增补「模块自建线程白名单」三个登记目录（系 C-ARB-6 资源模块先例的**性质扩展**——登记主体为模块专属线程、白名单封闭逐条登记、不得泛化）：`src/audio/`（AU-ARB-1 路线①，AudioMixerThread 专用混音线程，设备回调驱动）、`src/network/`（NW-ARB-1 路线①，NetworkIOThread 专用收发线程，socket 收发/分片/心跳）、`src/profiler/`（PF-ARB-2 路线B，ProfilerSamplerThread 专属采样线程）；登记依据工单 AU-1①/NW-1①/PF-2B，Network 的登记已含 NW-1 决议（C-ARB-6 先例不外溢 Network 之疑点由 NW-1 决议覆盖）。白名单外自行建线程仍一律违规 | [AUTO](符号扫描) |
+| **THR-R07** | 物理步进回调内禁止直接修改任意 ECS 状态；事件经队列在同步点投递 | [ARB] |
+| **THR-R08** | 主循环内禁止无限等待：任何 `Wait` 必须有超时或依赖闭环证明（防死锁评审项）。关停调用保留模块内有界等待，由 Core 平台层独立 watchdog 监督 App 各关停步骤的 5 秒截止时间。到期由 watchdog 直接执行进程级终止 | [ARB] |
+| **THR-R09** | 关停顺序固定：停止产帧 → 排空队列 → 撤销 Job → 销毁 GPU 资源 → 关设备 → 关窗口；模块不得偏离此序自毁。正常设备的 GPU 完成状态须经确认方可销毁，纯账本残留可告警后继续。已确认 DeviceLost 按短路路径处置 | [ARB] |
+
+## 第 5 章 GPU 同步规则（GPU）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **GPU-R01** | 帧并发（in-flight）固定 N=2（可经仲裁调至 3）；CPU 永远不等待第 N 帧之前的 fence（除非显式 Flush 白名单） | [AUTO](运行时断言) |
+| **GPU-R02** | 队列分族：Transfer 队列负责上传、Graphics 队列负责渲染、Compute 队列负责异步计算；跨队列同步只用 semaphore，同队列内只用 barrier | [ARB] |
+| **GPU-R03** | 资源屏障由 FrameGraph 自动推导；手写 barrier 必须出现在 RAHI 的显式屏障 API 且带注释 | [AUTO+ARB] |
+| **GPU-R04** | 每个提交的命令缓冲必须绑定 fence 并在完成回调中回收其帧池资源 | [AUTO](RAHI 内部断言) |
+| **GPU-R05** | 上传必须经 RAHI UploadQueue 分块执行，单次上传块 ≤ 16MB（移动端友好），上传完成回调不得做重活 | [ARB] |
+| **GPU-R06** | Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建。**v1.4 实施细则修订（ARB-D06，工单包 ⑧，2026-11-28）**：重建=全局事件不变；池化目标（RenderTargetPool 管辖）**不随 swapchain/Device 重建随建随毁**，重建期池化目标句柄经**代际失效语义**处理（对齐 MEM-R04）；非池化目标随建随毁口径不变（原 v1.0~v1.3 细则原文=「Swapchain 重建（resize/旋转）是全局事件，帧图必须支持在任意 Pass 边界处理重建（渲染目标随建随毁）」，保留于 §10 修订记录作历史记录）。**v1.6 重建执行点与失效语义修订（2026-11-29 架构收口修订批，用户直接授权，待 guardian 事后复核）**：① 重建**执行点 = 帧边界安全点**（Pass 边界检查点仅承担发现与推迟——发现后当前帧若可自洽则完成，否则本帧中止收口：未提交命令 Reset、已获取交换链图像作废、本帧同步状态废弃，fg_execute §4.1）；② 重建完成后**禁止沿用任何引用旧附件句柄的命令/旧 CompiledFrame/旧屏障表/旧池租借计划**（编译计划全量失效，fg_compile §4）；③ **兼容池项复用三条件 = 同一逻辑设备 + 设备仍有效 + GPU 完成条件满足（在飞 fence 确认零引用）**；④ **DeviceLost = 进入明确终止路径（App 优雅关停 → 重启装配），不做运行中完整设备热重建**，跨设备池化复用为零；⑤ 三类重建处置边界（同设备交换链重建/Surface 丢失/逻辑设备丢失更换）落定于 fg_execute §4.1 | [ARB] |
+
+## 第 6 章 ECS 规则（ECS）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **ECS-R01** | 存储结构：Archetype + 稀疏集索引；chunk 大小 16KB（可调但改动须回归性能测试） | [AUTO](结构断言) |
+| **ECS-R02** | 组件是纯数据 POD/值类型；**禁止组件内裸指针、`std::unique_ptr`、引用**；对外引用一律 `Handle<T>` | [AUTO] |
+| **ECS-R03** | 实体是代际句柄；悬垂访问返回空且告警，禁止通过索引直访 | [AUTO](API 层面封死) |
+| **ECS-R04** | 组件指针仅在本帧同步点内有效；结构变更（增删组件）经命令队列在同步点执行 | [AUTO+ARB] |
+| **ECS-R05** | System 必须声明读写组件集（用于调度排序与未来并行）；读写冲突的 System 串行化。**v1.6 校验边界修订（2026-11-29 架构收口修订批，用户直接授权，待 guardian 事后复核）**：启动期校验**仅覆盖声明层**（引用组件 ID 已注册、单例漏纳入、闭包相交/串行组划分——仅凭 SystemDecl 可判定项）；**实际访问与声明的一致性不在启动期判定**（条件分支中的未声明访问启动时不可见），由**受限访问接口 + DEBUG 观测面**承接：并行执行前系统组件写访问必须经声明派生的 QueryView 访问面（越界写无接口入口，RELEASE 在违规访问发生前即不可达），DEBUG 下经 ObserveRwsetAccess 断言拦截；系统经受限接口外入口访问 World = 违规（world_facade 对系统上下文暴露受限 WorldView）——rwset_validator §2.6 为权威细则 | [AUTO](调度器校验) |
+| **ECS-R06** | 组件类型全局注册，禁止局部静态重复注册；类型 ID 稳定（序列化依赖） | [AUTO] |
+
+## 第 7 章 资源规则（ASSET）
+
+| 编号 | 规则 | 归属 |
+|---|---|---|
+| **ASSET-R01** | 一切资源以 GUID 引用；禁止以路径/文件名跨模块引用资源 | [AUTO](扫描字符串字面量) |
+| **ASSET-R02** | 加载 API 一律异步语义；同步加载仅限启动关键路径白名单（编译期登记） | [ARB] |
+| **ASSET-R03** | 资源生命周期三态：临时（引用计数）/常驻（Pinned）/预加载（Warmup）；LRU 只驱逐临时态 | [AUTO](状态机检查) |
+| **ASSET-R04** | 依赖加载必须拓扑排序，禁止循环依赖的资产引用 | [AUTO] |
+| **ASSET-R05** | 热重载以资产为单位原子替换；持有旧句柄的使用方经句柄代际感知替换 | [ARB] |
+| **ASSET-R06** | 主线程每帧等待 IO 完成的累计时间 ≤ 1ms（超限即回调改异步/分帧） | [AUTO](运行时打点) |
+
+## 第 8 章 性能红线（PERF）
+
+性能红线详见 [06 性能红线](06_performance_redlines.md)；宪法收录其硬红线子集（PERF-R01~R06），语义同源，此处不重复列值。**红线被突破时的流程**：构建标签警告 → 连续 3 个构建超线升级为构建失败 → 豁免须仲裁（ARB-D02）。
+
+## 第 9 章 静态可校验 vs 人工仲裁的分界原则
+
+- **[AUTO] 判据**：规则可以表达为"结构/符号/数值"层面的可判定条件（include 图、符号扫描、打点阈值、状态机检查）→ 交给校验 Agent。
+- **[ARB] 判据**：规则需要理解意图、上下文或权衡（接口演进、豁免审批、线程交互正确性、结构变更时序）→ 人工评审；静态工具仅提供**辅助证据**（标注、启发式警告）。
+- 机读清单中 `[AUTO]` 条目必须给出 `check_type`（include_graph / symbol_scan / runtime_metric / pattern）；`[ARB]` 条目只需 `evidence_hints`。
+
+## 第 10 章 修订记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.0 | 2026-11-27 | 首次颁布：DEP×9 / API×6 / MEM×8 / THR×9 / GPU×6 / ECS×6 / ASSET×6 条规则 |
+| v1.1 | 2026-11-28 | THR-R02 修订（ARB-D06，人工决议 E-ARB-5⊃E-ARB-4）：主句「ECS World 状态仅主线程可变；其他线程只读快照」→「结构变更（archetype 迁移/增删组件）仅主线程可变；组件值按 System 声明读写集可并行写」（原句保留于此作历史记录，UE Mass FMassProcessor 读写集口径为对标依据）；同步修订 engine_rules.yaml 与 docs/04 §2.3。E-ARB-4（单例非 Game 线程只读访问）作为子集一并落定：GetSingletonRead [Any] 只读语义保留 |
+| v1.2 | 2026-11-28 | DEP-R03 修订（ARB-D06，人工决议 APP-DEP-R03-1）：allowed_dirs 白名单增补 `src/app/platform_entry/`（原句保留于此作历史记录：平台适配只能出现在 Core 的平台子层与 RAHI 后端子层，其余模块禁止出现平台条件编译；仅增补此单目录，措辞限定不得泛化；UE 独立 Launch 模块 + 分平台编译单元为同构对标依据）。同步采纳方案 A 工程实践为强制写法约束：app 平台入口采用分平台编译单元（每平台一个 main_*.cpp，构建系统按平台选择性编译，源码内零平台宏）。方案 B（薄壳迁入 Core 平台子层）否决；EXEMPT 永续豁免路线不采纳。同步修订 engine_rules.yaml DEP-R03 allowed_dirs |
+| v1.3 | 2026-11-28 | 9 模块 DAG 追加（animation/input/audio/ui/network/profiler/navigation/localization/streaming）+ DEP-R10/R11 新增（同源人工输入 2026-11-28，合并登记为一条修订，不拆分）：DEP-R10 登记 Network 禁直连 ecs/scene、网络到实体映射经上层 App/Scene 适配层转发、引擎不做内置网络快照/自动复制；DEP-R11 登记 audio/navigation/localization 禁反向依赖 scene/renderer、profiler 不依赖任何业务模块。同步修订 engine_rules.yaml（banned_edges 正式编号落定、dag_edges 业务→Profiler 13 条显式允许边）与 docs/01 §3.1/§3.2/§5.1 |
+| v1.4 | 2026-11-28 | GPU-R06 实施细则修订 + RenderView/多 View ABI 修订（ARB-D06，人工决议=同源批次 2 叶子评审工单包 ⑧+⑨ 合并登记，2026-11-28，**不拆两行**；归档 docs/arbitration_records/LEAF-BATCH2-ARB6-10.md）。工单包 ⑧（RD-L-04+09，路线①，UE 池化口径支持）：GPU-R06 原细则「重建=全局事件、帧图任意 Pass 边界处理重建、渲染目标随建随毁」修订为——重建=全局事件不变，池化目标（RenderTargetPool 管辖）不随 swapchain/Device 重建随建随毁，池化目标句柄经代际失效语义处理（对齐 MEM-R04）；非池化目标随建随毁口径不变；连带 stats 显存记账口径变更（renderTargetBytes 按池化持有量记账）与 lifecycle Destroy 序重排（池化目标释放序列置于 swapchain 销毁之后）。工单包 ⑨（RD-L-12+RD-L-21-camera，路线①，UE FSceneViewFamily 同构）：RenderView 单结构→RenderViewSet（views 数组承载）、Camera API 由 MainCamera 唯一改为激活相机集（注册返回句柄、激活集由 App/Editor 维护）、ExtractFrame 签名由 out-of-band Result 通道修订为 Result\<RenderViewSet\>（原 v1-frozen 表述保留于 §2 注记及各归属文档加 v1.4 注记）。同步修订 engine_rules.yaml（GPU-R06 evidence_hints、abi_pending_freeze 三项挂起清账注记「v1.4 已修订（多 View 化）」）与 renderer 各叶详设 |
+| v1.5 | 2026-11-29 | 合并登记工单包 ⑪~⑲（ARB-D06 同批一次性决议，2026-11-29，归档 docs/arbitration_records/MODULE-BATCH-ARB11-19.md）：① MemTag 枚举 v1.1→v1.2 九 Tag 增补（Animation/Input/Audio/UI/Network/Profiler/Navigation/Localization/Streaming，11→20 值，u8 位段不变；工单 AN-3/IN-3/AU-4/UI-4/NW-2/PF-1/NV-2/LC-2/ST-2；⑥ 决议「维持 11 值紧凑」结论保留，UE LLM tag 独立注册口径沿用）；② THR-R06 allowed_dirs 三增补（src/audio/ AU-ARB-1 路线①专用混音线程、src/network/ NW-ARB-1 路线①专用收发线程、src/profiler/ PF-ARB-2 路线B专属采样线程；模块自建线程白名单性质 = C-ARB-6 资源模块先例扩展，C-ARB-6 先例不外溢 Network 的登记已含 NW-1 决议）；③ 04 §2.1 三线程角色增补（AudioMixerThread/NetworkIOThread/ProfilerSamplerThread，创建权=模块自建 v1.5 登记白名单，关停序归 lifecycle 模块关停段联动）；④ Core 详设 §1.2 线程创建权封闭面修订（扩展为 ARB-D06 登记白名单：资源模块 C-ARB-6 + Audio 混音 + Network 收发 + Profiler 采样，工单 AU-1①/NW-1①/PF-2B）。同步修订 engine_rules.yaml（mem_tag_enum v1.2 九值、THR-R06 allowed_dirs 三行） |
+| v1.6 | 2026-11-29 | 架构收口修订批（用户直接授权修订批，**待 guardian 事后复核**——不属 ARB-D06 通道既有批处理，生效口径以本行登记为准）：① **GPU-R06 重建执行点与失效语义细化**：重建执行点=帧边界安全点（Pass 边界仅发现与推迟）、录制中止收口语义（未提交命令 Reset/已获取图像作废/同步状态废弃，fg_execute §4.1）、重建后禁止沿用旧附件命令与旧编译计划（fg_compile §4 全量失效边界）、兼容池项复用三条件（同设备+设备有效+GPU 完成零在飞）、DeviceLost=终止路径不做运行中热重建；既有 v1.4 池化细则不取代、叠加生效。② **ECS-R05 校验边界修订**：启动期校验范围收窄至声明层可判定项（取代 rwset_validator 既有"任意漏声明均在启动时捕获"表述与 M2 验收项同措辞——原因：条件分支中的未声明访问仅凭 SystemDecl 不可判定，原表述不可兑现）；访问级一致性由受限访问接口（声明派生 QueryView）+ DEBUG ObserveRwsetAccess 断言 + RELEASE 接口封闭承接（rwset_validator §2.6 权威细则）。③ 跨模块 GPU 关停统一时序（renderer/lifecycle §4.5 权威节）与 App 四段关停状态机 + 进程级终止兜底 ProcessTerminate(3)（App §4.5、THR-R09 v1.6 注记）登记。同步修订 engine_rules.yaml（GPU-R06/ECS-R05 evidence_hints、THR-R09 v1.6 注记、build_profiles 新增） |
+| v1.7 | 2026-11-29 | ARB-D06 同批裁决 1A / 2B / 3A / 4A。THR-R08 登记 Core 平台独立关停 watchdog，THR-R09 明确正常设备销毁前的 GPU 完成证明。Profiler 裁剪及导出完成条件见 09 裁决记录。 |
+| v1.8 | 2026-12-01 | DEP-R12 新增（人工直接指令，工程目录分层规则）：`include/` 公共头禁止引用 `src/` 下任何头文件（含同模块契约头）；被公共头消费的契约头必须物理落于 `include/`。同步修复既有违规两处：`rahi_abi.h` 由 `src/rahi/` 迁至 `include/rahi/`（src/rahi 14 处 include 改为 `rahi/rahi_abi.h`）、`ecs_public_types.h` 由 `src/ecs/` 迁至 `include/ecs/`（src/ecs 9 处 include 改为 `ecs/ecs_public_types.h`）；`docs/rahi/split_L1.md` §2 契约头归属路径同步。guardian 批次 2 意见记档「ecs_public_types.h/scene_errors.h 模块级头物理位置口径」由此落定。同步修订 engine_rules.yaml（symbol_bans 增 DEP-R12 条目） |
+===== 已知陷阱清单（逐字 · sha256:3488ac5d53cfebae · rules/known_pitfalls.md；历史返修类别前置消解，编码前通读，命中即按正确做法写）=====
+# 已知陷阱清单（编码/测试期前置注入）
+
+登记口径（2026-11-30 v1.10）：math/core 各簇返修实录机械归集（源：docs/pipeline_events.jsonl
+各簇 tested 条目）。消费方式：pipeline_runner.py 派发 implementer / test-writer 时
+将本文件全文逐字注入提示词（附 sha256 前16位哈希守卫）。命中任意一条即按"正确做法"
+编码，禁止重现同类缺陷；新增返修类别由主会话在簇收官时增补维护。
+
+## 编码陷阱（implementer 侧）
+
+1. **类内 static constexpr 常量在自身类型未完整处非法**（math 簇 #M1，跨 5 叶同模式）
+   → 改用同名静态成员函数形式（`Vec2::Zero()`、`Mat4::Identity()` 等），语义不变。
+2. **vexing parse**：`T p(args);` 被解析为函数声明（platform 簇连带 5 错误）
+   → 用花括号初始化或多加一对括号。
+3. **construct_at 返回指针**：调用表达式不能直接当对象使用（chan.hpp:106 先例）；
+   辅助类型在 `engine::core` 下时禁写冗余 `detail::` 限定（containers DenseIterator 先例）。
+4. **MemAlloc 对齐契约是 16**，不是 8（platform/binser/containers 三处同犯）。
+5. **跨叶同名类型冲突**（binser/platform 双 `OwnedBuffer` → binser 改名 `BinaryBuffer`）：
+   叶内类型严格用详设指定名；无指定名时加叶前缀，禁与已知叶类型重名。
+6. **owned 数据指针为 const 时不可 MemFree**（BinaryReader 增 `owned_` 成员先例）。
+7. **libc++ 缺 clock_cast** → 手写可移植换算；`directory_iterator` 成员访问用 `->`；
+   `std::deque` 无 `remove_if` → erase-remove 惯用法。
+8. **lambda 跨线程捕获**：worker/线程参数一律按值捕获，禁引用捕获悬垂
+   （geometry worker 按值捕获 t 先例）。
+9. **超限行数**：预估 >500 行须在拆分期申请豁免并登记，禁编码后补票（jobs 豁免先例）。
+
+## 测试陷阱（test-writer 侧）
+
+10. **Catch2 v3.11 默认执行序为随机序**（eventbus/platform 实测确认）：单实例
+    生命周期/结构依赖声明序的用例必须 `--order decl` 运行，且把该口径写进测试文件头
+    注释；每用例自持状态（用例内自建自毁，守卫类清理），禁跨用例隐式依赖。
+11. **测试名/标签禁用 `&&`**（macOS clang 语义陷阱，fix_catch_and.py 机械修复先例）。
+12. **超大分配压力用例**：≥2^40 字节的分配在 macOS overcommit 下会"成功"，随后
+    memset 挂死（containers 4TB 先例）→ 触发失败路径用 2^45+ 量级，或改用失败
+    注入而非真实分配；所有等待/轮询必须带 steady_clock 截止时间。
+13. **观测 NDEBUG 防御路径**需显式 `-DKESTREL_ASSERT_LEVEL=0`（memory RELEASE 档先例）；
+    RELEASE 态编译口径为 `-DNDEBUG`。
+14. **压力分档**：压力/压测类用例加 `[stress]` 标签，迭代规模做成文件内常量
+    `STRESS_SCALE`（调试档默认千级——并发缺陷千次级迭代即可复现），并支持
+    `-DSTRESS_FULL` 切全量档；快闸门跑调试档，终局全闸门 `-DSTRESS_FULL` 跑全量。

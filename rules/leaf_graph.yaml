@@ -32,6 +32,12 @@ layout:
     math:
       header_only: true
       note: split_L1 §1 header-only 务实原则——禁止任何 .cpp/编译单元，全部实现 inline 于公共头；include/math/{leaf}.hpp 为唯一产物落位
+    rahi:
+      note: 抽象面公共面已聚合 include/rahi/rahi.hpp + ABI 契约头 include/rahi/rahi_abi.h（公共 ABI 唯一定义点）；实现落 src/rahi/{leaf}.cpp + src/rahi/rahi_{leaf}_internal.h；后端落 src/rahi/backends/（null/vk 子目录）
+    scene:
+      note: S-1 hierarchy 公共契约头实际落位 include/scene/scene_hierarchy.h（#M9 先例，Payload v1-frozen 唯一定义点）；后续叶子默认 include/scene/{leaf}.hpp；模块级契约头 scene_errors.h 各叶共用禁私增编号
+    app:
+      note: 模块级契约头 include/app/engine_config.h（APP-2 唯一定义点）/ include/app/engine_main.h（APP-3 契约头）/ include/app/app_runtime_state.h（APP-3 填充、APP-4 只读）；分平台编译单元 src/app/platform_entry/（DEP-R03 白名单，每平台一个 main_*.cpp、源码零平台宏）
 
 module_edges:
   core: []
@@ -177,3 +183,181 @@ leaves:
     design_doc: docs/core/runtime_detailed_design.md
     exempt: false
     notes: 编排叶，依赖全部 9 叶，禁反向依赖
+  # ============ rahi 15 叶（split_L1 §3 + split_L2 §3；2026-12-01 编码期对账补登记：14 叶已实现并 tested，#M8/#M9 口径）============
+  - id: rahi/device
+    module: rahi
+    deps: []
+    est_lines: 350
+    design_doc: docs/rahi/device_detailed_design.md
+    exempt: false
+    notes: 层内无入边（纯输入侧）；模块级 Core/Math；Profiler 禁触（TW-DEV-2 勘误）；模块级 Core/Math/Profiler 依赖按模块级边已实现口径编码
+  - id: rahi/resource
+    module: rahi
+    deps: [rahi/device]
+    est_lines: 450
+    design_doc: docs/rahi/resource_detailed_design.md
+    exempt: false
+    notes: 句柄表 Tag=RAHI（R-ARB-6）；OBS2 真实档挂账（vk_resource 开放寻址删除断探测链）
+  - id: rahi/framesync
+    module: rahi
+    deps: [rahi/device, rahi/resource]
+    est_lines: 250
+    design_doc: docs/rahi/framesync_detailed_design.md
+    exempt: false
+    notes: 帧槽环 + semaphore 池
+  - id: rahi/swapchain
+    module: rahi
+    deps: [rahi/device, rahi/resource]
+    est_lines: 220
+    design_doc: docs/rahi/swapchain_detailed_design.md
+    exempt: false
+    notes: 重建状态机；Present 执行归 command
+  - id: rahi/command
+    module: rahi
+    deps: [rahi/device, rahi/resource, rahi/framesync, rahi/swapchain]
+    est_lines: 450
+    design_doc: docs/rahi/command_detailed_design.md
+    exempt: false
+    notes: OBS1 真实档挂账（vk_command Submit fence.id 无校验直接索引，建议补 DEBUG KASSERT）
+  - id: rahi/upload
+    module: rahi
+    deps: [rahi/resource, rahi/command]
+    est_lines: 300
+    design_doc: docs/rahi/upload_detailed_design.md
+    exempt: false
+    notes: 16MB 拆分 + 代际票据 + staging 复用（Tag=RAHI）
+  - id: rahi/stats_obs
+    module: rahi
+    deps: [rahi/resource, rahi/framesync, rahi/upload]
+    est_lines: 150
+    design_doc: docs/rahi/stats_obs_detailed_design.md
+    exempt: false
+    notes: →Profiler 显式边唯一出口；两条补断言挂账（vk RecordTimestamp 接缝 / MEM-R05）
+  - id: rahi/null_backend
+    module: rahi
+    deps: []
+    est_lines: 150
+    design_doc: docs/rahi/null_backend_detailed_design.md
+    exempt: false
+    notes: 仅实现 rahi_backend.h 接缝，层内零出边；null_backend 详设 v1.2 落卷
+  - id: rahi/vk_device
+    module: rahi
+    deps: []
+    est_lines: 450
+    design_doc: docs/rahi/vk_device_detailed_design.md
+    exempt: false
+    notes: VK-1；stub 档测试（本机无 SDK，真实档 GAP-VK* 清单挂账）
+  - id: rahi/vk_command
+    module: rahi
+    deps: [rahi/vk_device]
+    est_lines: 450
+    design_doc: docs/rahi/vk_command_detailed_design.md
+    exempt: false
+    notes: VK-3；stub 档测试（DIF-VK* 差异登记于各文件头）
+  - id: rahi/vk_upload
+    module: rahi
+    deps: [rahi/vk_device, rahi/vk_command]
+    est_lines: 320
+    design_doc: docs/rahi/vk_upload_detailed_design.md
+    exempt: false
+    notes: VK-6；唯一平级边 VK-6→VK-3
+  - id: rahi/vk_resource
+    module: rahi
+    deps: [rahi/vk_device]
+    est_lines: 450
+    design_doc: docs/rahi/vk_resource_detailed_design.md
+    exempt: false
+    notes: VK-2；stub 档测试
+  - id: rahi/vk_swapchain
+    module: rahi
+    deps: [rahi/vk_device]
+    est_lines: 330
+    design_doc: docs/rahi/vk_swapchain_detailed_design.md
+    exempt: false
+    notes: VK-4；DIF-VKS-2 Present stub 恒 Ok 不对称，真实档随 GAP-VKS-3 翻转
+  - id: rahi/vk_pipeline
+    module: rahi
+    deps: [rahi/vk_device]
+    est_lines: 400
+    design_doc: docs/rahi/vk_pipeline_detailed_design.md
+    exempt: false
+    notes: VK-5；stub 档测试
+  # ============ scene 7 叶（split_L1 §2/§3 + L2 下钻 S-5a/S-5b；2026-12-01 补登记：hierarchy tested（#M9），其余 frozen）============
+  - id: scene/hierarchy
+    module: scene
+    deps: []
+    est_lines: 280
+    design_doc: docs/scene/hierarchy_detailed_design.md
+    exempt: false
+    notes: S-1；#M9 已闭环 tested（include/scene/scene_hierarchy.h + src/scene/hierarchy.cpp + tests/scene/test_scene_hierarchy.cpp 7 用例 3115 断言）；模块级 ECS/Math/Core（均已实现）
+  - id: scene/codec
+    module: scene
+    deps: []
+    est_lines: 340
+    design_doc: docs/scene/codec_detailed_design.md
+    exempt: false
+    notes: S-5a 序列化轴最底层，模块内零依赖；模块级仅 Core/Math；禁 ECS/Asset 符号
+  - id: scene/level_ops
+    module: scene
+    deps: [scene/codec]
+    est_lines: 280
+    design_doc: docs/scene/level_ops_detailed_design.md
+    exempt: false
+    notes: S-5b 解码 IR 唯一定义点；模块级 ECS/Core/Math（ECS 已实现）；S-5b-ARB-4 共享分发器唯一归属本叶
+  - id: scene/instantiate
+    module: scene
+    deps: [scene/hierarchy, scene/level_ops]
+    est_lines: 300
+    design_doc: docs/scene/instantiate_detailed_design.md
+    exempt: false
+    notes: S-2；模块级另需 Asset（LoadState/SubmitRefDeltas）——Asset 未实现，派发闸门 GATE-ASSET-MODULE-1
+  - id: scene/prefab
+    module: scene
+    deps: [scene/instantiate, scene/level_ops]
+    est_lines: 220
+    design_doc: docs/scene/prefab_detailed_design.md
+    exempt: false
+    notes: S-3；模块级另需 Asset（PrefabHandle）——派发闸门 GATE-ASSET-MODULE-1；S-ARB-2 挂起，M6 扁平实现冻结
+  - id: scene/transition
+    module: scene
+    deps: [scene/instantiate]
+    est_lines: 400
+    design_doc: docs/scene/transition_detailed_design.md
+    exempt: false
+    notes: S-4；模块级另需 Asset（LoadState 查询）与 Profiler（提交耗时打点）——两模块均未实现，派发闸门 GATE-ASSET-MODULE-1
+  - id: scene/facade
+    module: scene
+    deps: [scene/hierarchy, scene/level_ops, scene/transition]
+    est_lines: 200
+    design_doc: docs/scene/facade_detailed_design.md
+    exempt: false
+    notes: S-6 门面；S-6-ARB-2 方案 B（零 Profiler 符号）；模块级另需 Asset（资源类型注册）——派发闸门 GATE-ASSET-MODULE-1；App 只读查询面冻结二项
+  # ============ app 4 叶（split_L1 v1.2；2026-12-01 补登记：全部 frozen；上游模块未实现，簇暂不入状态库）============
+  - id: app/config_source
+    module: app
+    deps: []
+    est_lines: 150
+    design_doc: docs/app/config_source_detailed_design.md
+    exempt: false
+    notes: APP-2 纯输入侧无 App 内出边；EngineConfig 唯一定义点 include/app/engine_config.h；模块级仅 Core
+  - id: app/assembler
+    module: app
+    deps: [app/config_source]
+    est_lines: 430
+    design_doc: docs/app/assembler_detailed_design.md
+    exempt: false
+    notes: APP-3 装配序+关停逆序不切分；EngineMain 契约头 include/app/engine_main.h；模块级依赖 Editor/Renderer/Physics/Scene/Asset/ECS/RAHI/Core/Math（大部分未实现，派发闸门 GATE-UPSTREAM-MODULES）
+  - id: app/platform_entry
+    module: app
+    deps: [app/config_source, app/assembler]
+    est_lines: 180
+    design_doc: docs/app/platform_entry_detailed_design.md
+    exempt: false
+    notes: APP-1 薄壳；DEP-R03 白名单 src/app/platform_entry/；每平台入口 ≤40 行硬约束；RAHI 一切符号禁触（X03/X12）
+  - id: app/mainloop_driver
+    module: app
+    deps: [app/assembler]
+    est_lines: 270
+    design_doc: docs/app/mainloop_driver_detailed_design.md
+    exempt: false
+    notes: APP-4；app_runtime_state.h 只读消费侧 + shutdownRequest 写侧；APP4-T4 模块级 Scene 只读查询面（facade）

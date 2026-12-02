@@ -1,8 +1,15 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-01T03:39:09",
+  "updated_at": "2026-12-01T17:45:25",
   "arbitration": {
-    "blocked": {}
+    "blocked": {
+      "scene-C": [
+        "GATE-ASSET-MODULE-1"
+      ],
+      "scene-D": [
+        "GATE-ASSET-MODULE-1"
+      ]
+    }
   },
   "leaves": [
     {
@@ -72,6 +79,106 @@
     {
       "id": "core/runtime",
       "status": "tested"
+    },
+    {
+      "id": "rahi/device",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/resource",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/framesync",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/swapchain",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/command",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/upload",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/stats_obs",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/null_backend",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/vk_device",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/vk_command",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/vk_upload",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/vk_resource",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/vk_swapchain",
+      "status": "tested"
+    },
+    {
+      "id": "rahi/vk_pipeline",
+      "status": "tested"
+    },
+    {
+      "id": "scene/hierarchy",
+      "status": "tested"
+    },
+    {
+      "id": "scene/codec",
+      "status": "implementing"
+    },
+    {
+      "id": "scene/level_ops",
+      "status": "implementing"
+    },
+    {
+      "id": "scene/instantiate",
+      "status": "frozen"
+    },
+    {
+      "id": "scene/prefab",
+      "status": "frozen"
+    },
+    {
+      "id": "scene/transition",
+      "status": "frozen"
+    },
+    {
+      "id": "scene/facade",
+      "status": "frozen"
+    },
+    {
+      "id": "app/config_source",
+      "status": "frozen"
+    },
+    {
+      "id": "app/assembler",
+      "status": "frozen"
+    },
+    {
+      "id": "app/platform_entry",
+      "status": "frozen"
+    },
+    {
+      "id": "app/mainloop_driver",
+      "status": "frozen"
     }
   ],
   "clusters": [
@@ -177,6 +284,146 @@
         "core-E"
       ],
       "phase": "tested"
+    },
+    {
+      "id": "rahi-A",
+      "leaves": [
+        "rahi/device",
+        "rahi/resource"
+      ],
+      "est_lines": 800,
+      "deps": [],
+      "phase": "tested"
+    },
+    {
+      "id": "rahi-B",
+      "leaves": [
+        "rahi/framesync",
+        "rahi/swapchain"
+      ],
+      "est_lines": 470,
+      "deps": [
+        "rahi-A"
+      ],
+      "phase": "tested"
+    },
+    {
+      "id": "rahi-C",
+      "leaves": [
+        "rahi/command",
+        "rahi/upload"
+      ],
+      "est_lines": 750,
+      "deps": [
+        "rahi-A",
+        "rahi-B"
+      ],
+      "phase": "tested"
+    },
+    {
+      "id": "rahi-D",
+      "leaves": [
+        "rahi/stats_obs",
+        "rahi/null_backend"
+      ],
+      "est_lines": 300,
+      "deps": [
+        "rahi-B",
+        "rahi-C"
+      ],
+      "phase": "tested"
+    },
+    {
+      "id": "vk-A",
+      "leaves": [
+        "rahi/vk_device"
+      ],
+      "est_lines": 450,
+      "deps": [],
+      "phase": "tested"
+    },
+    {
+      "id": "vk-B",
+      "leaves": [
+        "rahi/vk_command",
+        "rahi/vk_upload"
+      ],
+      "est_lines": 770,
+      "deps": [
+        "vk-A"
+      ],
+      "phase": "tested"
+    },
+    {
+      "id": "vk-C",
+      "leaves": [
+        "rahi/vk_resource",
+        "rahi/vk_swapchain"
+      ],
+      "est_lines": 780,
+      "deps": [
+        "vk-A"
+      ],
+      "phase": "tested"
+    },
+    {
+      "id": "vk-D",
+      "leaves": [
+        "rahi/vk_pipeline"
+      ],
+      "est_lines": 400,
+      "deps": [
+        "vk-A"
+      ],
+      "phase": "tested"
+    },
+    {
+      "id": "scene-A",
+      "leaves": [
+        "scene/hierarchy"
+      ],
+      "est_lines": 280,
+      "deps": [],
+      "phase": "tested"
+    },
+    {
+      "id": "scene-B",
+      "leaves": [
+        "scene/codec",
+        "scene/level_ops"
+      ],
+      "est_lines": 620,
+      "deps": [
+        "scene-A"
+      ],
+      "phase": "implementing"
+    },
+    {
+      "id": "scene-C",
+      "leaves": [
+        "scene/instantiate",
+        "scene/prefab"
+      ],
+      "est_lines": 520,
+      "deps": [
+        "scene-A",
+        "scene-B"
+      ],
+      "phase": "pending"
+    },
+    {
+      "id": "scene-D",
+      "leaves": [
+        "scene/transition",
+        "scene/facade"
+      ],
+      "est_lines": 600,
+      "deps": [
+        "scene-A",
+        "scene-B",
+        "scene-C"
+      ],
+      "phase": "pending"
     }
   ]
 }

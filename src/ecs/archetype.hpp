@@ -37,7 +37,8 @@ struct ComponentIdSet {
     u64 words[kWords] = {};
 
     void Set(ComponentId id) noexcept {
-        KASSERT(id < kWords * 64, "ComponentIdSet 位宽上限 65536（u16 全空间）");
+        static_assert(kWords * 64 >= 65536,
+                      "ComponentIdSet 位宽须覆盖 u16 全空间（编译期锚点，去运行期恒真比较）");
         words[id / 64] |= u64{1} << (id % 64); // ComponentId = u16，恒在位宽内
     }
     void Clear(ComponentId id) noexcept { words[id / 64] &= ~(u64{1} << (id % 64)); }
@@ -186,7 +187,11 @@ public:
             // const 只读下标：core::Vector 无 const operator[]（containers.hpp v1.1
             // 冻结面）——const_cast 仅消解 const 性，值语义不变（[Any] 只读路径）
             const Archetype* arch = const_cast<core::Vector<Archetype*>&>(table_)[i];
-            if (withMask.Contains(arch->mask) == false) {
+            // DEF-ECS-1（scene S-1 联测暴露）：with 过滤语义 = arch 拥有 with 全部
+            // 组件（arch.mask ⊇ withMask）——原 `withMask.Contains(arch->mask)` 方向
+            // 反了（要求 arch ⊆ with：多组件 archetype 全漏匹配；单组件 archetype
+            // 碰巧等价，tests/ecs 单组件用例未暴露）。without 排除语义不变。
+            if (arch->mask.Contains(withMask) == false) {
                 continue;
             }
             bool excluded = false;
