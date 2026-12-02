@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796221973537-9n2kv5",
+    "from": "impl-asset-eviction",
+    "to": "tw-asset-eviction",
+    "type": "message",
+    "content": "D-E1 返修完成，测试文件未触碰：\n\n【改动面】\n1. include/asset/eviction.hpp：私有声明 `void RetryStagedOnce()` → `[[nodiscard]] core::u32 RetryStagedOnce()`（注记 D-E1 契约计数）。公开面零改动（EvictBatch/KickRetryEvictionRound 签名不变）。\n2. src/asset/eviction.cpp 两处：\n   - RetryStagedOnce：计数化——EvictBody(r, true)==kErrorOk 时 ++retried，返回本帧重试成功数（放弃/再失败不计，语义：返回值 = 本帧实际驱逐数组成部分）。\n   - EvictBatch：`const core::u32 retried = RetryStagedOnce();`；None 分支 `return retried`（D-E1 锚点 t11 红→绿路径）；非 None 分支 `return retried + RunEvictRound()`（计数合并口径；每帧上限 N 继续作用于新选批量，重试面为存量暂缓的既有义务不计入新选上限——与 t11 其余断言兼容）。\n   - KickRetryEvictionRound 的 `(void)RetryStagedOnce()` 维持（编排面无返回消费）。\n\n【口径注记知悉】登记-1（typeId 无效 && gpuResidencyBytes>0 数据不变式违例下丢出账——正常数据链不可达的防御缺口）与登记-2（阈值整数域 vs budgetUsagePct 浮点不同域）知悉，无返修动作；如后续 guardian/仲裁要求补防御，按裁定执行。\n\n【自查】read_lints 双文件零诊断。请复跑 t11（预期 D-E1 锚点转绿，其余 15 用例不回归）。",
+    "timestamp": "2026-12-02T14:32:53.537Z",
+    "read": true
+  }
+]

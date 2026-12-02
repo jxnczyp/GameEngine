@@ -17,9 +17,22 @@
 //   G-S3 GpuAssemblyHookOutput：gpuAssembler 钩子 void* record 指向目标（产出承接
 //        槽）——asset_type_hooks.h 未落位，本头镜像承载钩子↔本叶接缝（registry
 //        R-S2 同构；契约头落位后对账迁移）；
-//   G-S4 错误码镜像常量（0x0005'0006 详设给定 / 0x0005'0005 申请记法）：模块级
-//        asset_errors.h 唯一定义点未落位，镜像先例 = registry.hpp R-S3（落位后
-//        降级 include 承接；申请记法待主会话/Core §7 裁定，不占号）。
+//   G-S4 错误码 include 承接（迁移批，主会话裁定 2026-12-02）：asset_errors.h
+//        唯一定义点已落位，本地镜像常量撤除——0x0005'0006 详设给定 / 0x0005'0005
+//        Core §7 终态锚定（core_module_detailed_design.md §7 账本）/ 0x0005'000B
+//        StateConflict / 0x0001 段通用镜像，值序均与真值头一致（禁两处真值）。
+//   D-G3 GA-5 方案 A 承载：回调线程 CAS 翻转 + [Game] 帧首排水（DrainPendingReady）
+//        执行 WriteGpuHandles 与 AssetLoaded 发布；硬性序约束：同一排水批内必须先
+//        WriteGpuHandles 再 AssetLoaded 发布（批内序不可换——下游凭事件取
+//        ViewGpuHandles，事件后行保证取面非空，序倒置=可观测违约）；"Ready 先可见、
+//        句柄后落"一帧内窗口为方案 A 固有语义（裁定批复，不重开权衡）。
+//   D-G4 钩子已建 RAHI 资源在"上传完成晚于驱逐"丢弃路径无人承接——AS-11 波次对账项
+//        （驱逐兜底口径归 AS-11 统计复核 + asset_errors.h 波次统一收口）；本叶维持
+//        丢弃路径 Warn 不静默。
+//   D-G5 RAHI 回调 trampoline 形态（簇级编译返修裁定）：UploadTrampoline 保持
+//        static、经 userData（稳定槽位指针）反查 owner 实例后转发实例编排入口
+//        （OnUploadComplete/OnUploadFailed）；InFlightEntry.owner 反查位由提交期
+//        写入；零全局态、零新增对外面。
 // 线程（THR-R01）：ProcessAssemblyBudget/AssemblyCommitOne/钩子调用/直通判定/
 //           在途登记写面 [Game]；OnUploadComplete/OnUploadFailed [RAHI 回调线程]
 //           （翻转经 AS-2 原子 CAS；AssetLoaded 发布转投 [Game] 队列——详设 §9
@@ -31,10 +44,12 @@
 // =============================================================================
 #pragma once
 
+#include "asset/asset_errors.h"
 #include "asset/decoders.hpp"
 #include "asset/registry.hpp"
 #include "core/base_types.hpp"
 #include "core/containers.hpp"
+#include "core/eventbus.hpp"
 #include "core/memory.hpp"
 #include "rahi/rahi_abi.h"
 
@@ -44,19 +59,16 @@
 
 namespace engine::asset {
 
-// ---- 错误码镜像常量（G-S4；真值源 = Core §7 登记表 + asset_errors.h 落位降级）----
-inline constexpr core::ErrorCode kErrorAssetUploadFailed = 0x0005'0006;  // 详设 §2/§5 给定（RAHI OOM 上传失败）
-inline constexpr core::ErrorCode kErrorAssetDecodeFailed = 0x0005'0005;  // 【申请记法 D-G2，不占号】钩子失败行
-                                                                         // "AssemblyFailed→DecodeFailed 段语义"
-                                                                         // 承载；编号分配权归 Core §7/AS-11
-inline constexpr core::ErrorCode kGpuAssemblyInvalidParam = 0x0001'0002; // Core 通用段镜像（Init 时序/装配缺陷）
-inline constexpr core::ErrorCode kGpuAssemblyOutOfMemory = 0x0001'0001;  // Core 通用段镜像（预分配失败）
+// ---- 错误码：include 承接（asset_errors.h 唯一定义点；G-S4 迁移批，禁两处真值）----
+// 0x0005'0005 DecodeFailed（Core §7 终态锚定，D-G2 升格）/ 0x0005'0006 UploadFailed
+// （详设 §2/§5 给定）/ 0x0005'000B StateConflict / 0x0001'0001~0002 Core 通用段。
 
 // ---- internal 常量（叶内编排面，v1-evolving）------------------------------------
 inline constexpr core::u32 kGpuAssemblyMaxHookHandles = 16;              // 钩子单次产出句柄上限（零分配承接槽）
 inline constexpr core::u32 kGpuAssemblyMaxCommitBatch = 64;              // 单帧批暂存上限（1ms 截断归 AS-3 侧）
 inline constexpr core::u32 kGpuAssemblyDefaultMaxInFlight = 256;         // 在途登记容量默认值（Init 预分配固化）
-inline constexpr core::u32 kGpuAssemblyPayloadRingSlots = 256;           // AssetLoaded 载荷环（帧界有效期承载）
+inline constexpr core::u32 kGpuAssemblyPayloadRingSlots = 1024;          // AssetLoaded 载荷环（帧界有效期承载；与事件总线
+                                                                         // 单帧 ≤1000 告警阈值同量纲对齐，裁定批复）
 inline constexpr core::u16 kAssetLoadedEventTypeTag = 1;                 // 事件 typeTag（载荷 = 句柄票据 8B）
 inline constexpr std::string_view kAssetLoadedEventName = "asset.asset_loaded"; // eventbus 注册名（GA-2 方案 A）
 
@@ -95,9 +107,13 @@ struct AssemblyConsumeReport {
 // ---- 桥接缝函数指针类型（G-S2；AS-11 Init 装配期注入）------------------------------
 // [Game] 取一批装配消息（≤max 条），返回实际填充数；1ms 预算截断/顺延归 AS-3 侧。
 using PollBatchFn = core::u32 (*)(GpuAssemblyMessage* out, core::u32 max, void* user_data);
-// AS-3 再提交通道（详设 §4 失败行"自动重试 1 次"执行位；回调线程可调，通道侧承接）。
+// AS-3 再提交通道（详设 §4 失败行"自动重试 1 次"执行位）；G-S2 线程裁定（主会话
+// 2026-12-02）：投递语义（回调线程可调 = 仅投递请求），[Game] 帧界代执行（AS-11
+// 注入投递闭包；AS-3 内部链含 [Game] 单写者面，不可回调线程直调）。
 using RetryResubmitFn = void (*)(RecordRef record, void* user_data);
-// AS-4 KickRetryEvictionRound 一轮触发（详设 §4 失败行；回调线程可调，AS-4 侧承接）。
+// AS-4 KickRetryEvictionRound 一轮触发（详设 §4 失败行）；G-S2 线程裁定同型：投递
+// 语义（回调线程可调 = 仅投递请求），[Game] 帧界代执行（AS-11 注入投递闭包；AS-4
+// 时间轮/registry [Game] 单写者写面不可回调线程直调）。
 using KickEvictionFn = void (*)(void* user_data);
 
 // ---- Init 装配参数（详设 §4 初始化行：钩子经 Init 桥接；本叶无自有线程）------------
@@ -106,9 +122,9 @@ struct GpuAssemblyConfig {
     rahi::RhiDevice* device = nullptr;        // RAHI EnqueueUpload 通道（GPU-R05）
     PollBatchFn poll_batch = nullptr;         // AS-3 PollAssemblyBatch 桥接（[Game]）
     void* poll_user_data = nullptr;
-    RetryResubmitFn retry_resubmit = nullptr; // AS-3 再提交通道桥接（回调线程可调）
+    RetryResubmitFn retry_resubmit = nullptr; // AS-3 再提交通道桥接（投递语义，[Game] 帧界代执行）
     void* retry_user_data = nullptr;
-    KickEvictionFn kick_eviction = nullptr;   // AS-4 驱逐一轮桥接（回调线程可调）
+    KickEvictionFn kick_eviction = nullptr;   // AS-4 驱逐一轮桥接（投递语义，[Game] 帧界代执行）
     void* kick_user_data = nullptr;
     core::u32 max_in_flight = kGpuAssemblyDefaultMaxInFlight; // 在途登记容量（Init 预分配）
 };
@@ -166,6 +182,7 @@ private:
     // 在途登记表条目（§3 自有数据：RecordRef + 上传句柄票据，随完成/失败销毁）。
     struct InFlightEntry {
         bool in_use = false;
+        GpuAssembly* owner = nullptr; // D-G5：静态 trampoline 经 userData 槽位反查实例（零全局态，Shutdown 前 in_use=false）
         RecordRef record{};
         ResourceTypeId type = kResourceTypeInvalid;
         ErasedLoadHandle ticket{}; // AssetLoaded 事件载荷票据（GA-2 方案 A，[Game] 提交期分配）
@@ -215,7 +232,7 @@ private:
     // AssetLoaded 发布面（GA-2 方案 A：载荷 = 句柄票据；环槽承载"发布者保证至帧末
     // 有效"契约；仅 [Game] 写）
     core::EventId asset_loaded_event_id_ = core::kInvalidEventId;
-    core::u32 payload_ring_next_ = 0;
+    core::u32 frame_publish_count_ = 0; // 单帧发布计数（载荷环覆盖检测 + 槽位取模；帧界 = ProcessAssemblyBudget 入口复位）
     ErasedLoadHandle payload_ring_[kGpuAssemblyPayloadRingSlots] = {};
 
     core::u32 consecutive_over_budget_ = 0; // PERF-R04 连续超限计数（§5 告警流程）

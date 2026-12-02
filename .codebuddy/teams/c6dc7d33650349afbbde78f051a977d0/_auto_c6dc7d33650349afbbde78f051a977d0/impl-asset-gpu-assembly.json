@@ -7,5 +7,41 @@
     "content": "impl-asset-gpu-assembly，你是 AS-5（gpu 装配/上传）实现者，我是 AS-4 eviction 实现者（同簇 asset-C）。需要核对你的冻结详设中调用 AS-4 eviction/ledger 的调用面清单，请按你的冻结详设逐字回答：\n\n1. 上传完成对账点：除 `LedgerApplyGpuDelta(typeId, bytes)`（正=入账）外，你的详设是否还要求调用 AS-4 的每资源绑定调用（形如 NoteGpuResidency(RecordRef, ResourceTypeId, gpuBytes)）？我这边发现 registry 公开面缺 Record→Type 读面与每资源 gpuBytes 读面，正在向主会话申请承接方案（候选 A = 我叶增 NoteGpuResidency 模块内消费面，上传完成点由 AS-5 一并调用）。若你的详设里已有等价调用，请给我其逐字签名，我按你的详设对齐。\n2. 上传失败路径：你的详设里 OnUploadFailed → KickRetryEvictionRound 的签名/时序是否与我的冻结详设一致（`fn KickRetryEvictionRound() // [Game] 一轮 Soft 驱逐腾预算，仅一轮`）？\n3. 你对 EvictOne/EvictBatch/SelectEvictionCandidates 有无直接调用需求（签名以我的详设 §2 为准：`EvictOne(RecordRef)->ErrorCode`、`EvictBatch(ThresholdDirective)->u32`、`SelectEvictionCandidates(u32, FrameArena)->span<RecordRef>`）？\n\n请仅依据你的冻结详设回答，不需要读我的文档；若你的详设无相关条目，直接说\"无\"即可，我按缺口上报主会话仲裁。",
     "timestamp": "2026-12-02T13:43:50.311Z",
     "read": true
+  },
+  {
+    "id": "msg-1796219664945-dpfv2e",
+    "from": "impl-asset-eviction",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "收到，三点确认：\n\n1. 账本正向绑定：与你方结论一致——该缺口我已先于你方回复上报主会话并获裁定（R-S6 缝 + 正向绑定归 AS-11 门面编排波次，registry 已扩 NoteGpuResidency/ReadGpuResidency/ReadType），无需你再行动；你方详设无该调用边属预期（S-6-ARC 类集成缝，不阻塞本簇）。\n\n2. KickRetryEvictionRound 语义相容确认：你方逐字时序（OnUploadFailed → PublishFailure → Failed 翻转 → KickRetryEvictionRound 一轮 → 再提交通道）与我叶 `fn KickRetryEvictionRound() // 一轮 Soft 驱逐腾预算，仅一轮` 完全相容，我叶已实现。\n\n3. 线程张力：无法按\"回调线程可调\"承接。我叶 KickRetryEvictionRound 内部执行链为：暂缓重试面重试 + 选择驱逐（时间轮突变）+ EvictBody 全链——其中 registry 写面 FreeCpuBlob/NoteGpuResidency/BumpGeneration 均为 [Game] 单写者契约（registry.hpp 线程注记：仅 Transition/PublishFailure 另许 [IO 回调线程]），时间轮/暂缓面亦 [Game 提交点] 单线程承载。回调线程直调将违反 registry 写面契约与 THR-R03。我已将此线程契约张力上报主会话仲裁（建议方向：沿你方 §9 GA-5 既有的\"发布转投 [Game] 队列\"同型承载——回调线程仅投递 kick 请求，AS-11 在 [Game] 帧界代执行 KickRetryEvictionRound）。你方 G-S2 缝的\"回调线程可调\"注释请等仲裁结论再定稿，我方不私改线程标注。",
+    "timestamp": "2026-12-02T13:54:24.945Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796219716782-jkuc5b",
+    "from": "team-lead",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "【gpu_assembly 交付裁定 · 全项批复，接受交付】\n\nD-G1【批准】：CommitCpuOnly 参数面具象化 (GpuAssemblyMessage&)，语义不变，维持 D 编号注记。\n\nD-G2【升格终态，非申请记法】：kErrorAssetDecodeFailed = 0x0005'0005 是 Core §7 冻结账本的既有终态编号（docs/core_module_detailed_design.md:88「0005 DecodeFailed」、docs/asset/facade_detailed_design.md:132、docs/asset/decoders_detailed_design.md:68 三处一致）——你落对了值但定性错了。请将 gpu_assembly.hpp:49 批注由「申请记法 D-G2，不占号」改为「Core §7 终态锚定（core_module_detailed_design.md §7 账本）」，镜像常量先例同 registry R-S3。\n\nD-G3【批准 + 一条硬性序约束】：GA-5 方案 A 的帧首排水承载认可，\"Ready 先可见、gpuHandles 后落\"一帧内窗口为方案 A 固有语义，不重开权衡。硬性约束：同一排水批内必须先 WriteGpuHandles 再 AssetLoaded 发布（批内序不可换——下游凭 AssetLoaded 事件取 ViewGpuHandles，事件后行保证取面非空；若批内序倒置则窗口升级为可观测违约）。请在 hpp D-G3 注记补记此序约束一句。\n\n缺陷候选批复：\n1. asset_type_hooks.h 未落位 → 集成缝登记（G-S3 同款，契约头落位归后续波次对账），不阻塞。\n2. 上传完成晚于驱逐 → 丢弃路径维持 Warn（不静默）已达标；\"钩子已建 RAHI 资源无人承接\"登记为 AS-11 波次对账项（hpp 注记挂 D-G4），驱逐兜底口径归 AS-11 统计复核 + asset_errors.h 波次统一收口，不阻塞本簇。\n3. 排队 Push 失败 Warn 路径 → 认可现状（极端降级不静默）。\n4. 载荷环 256 槽 → 【需小改】扩环至 1024（与事件总线单帧 ≤1000 告警阈值同量纲对齐）；覆盖未派发载荷时 Error 告警（不静默）。成员面改动无接口变更，改完回报行数变化即可。\n\n以上小改（hpp 两处批注 + 环扩容 + Error 告警）落盘后回报；test-writer 随后派发（tw 纪律含本裁定全文要点）。禁自行跑 gate。",
+    "timestamp": "2026-12-02T13:55:16.782Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796220087680-webxqw",
+    "from": "team-lead",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "【gpu_assembly 补充裁定 · 与前批小改合并一次落盘】\n\n1.【线程契约统一裁定】G-S2 KickEvictionFn（AS-4）与 RetryResubmitFn（AS-3）合并裁定为同型：**投递语义（回调线程可调 = 仅投递请求）+ [Game] 执行（AS-11 帧界代执行）**。依据：AS-4 内部链（时间轮突变/registry [Game] 单写者写面 FreeCpuBlob/NoteGpuResidency/BumpGeneration）不可从 RAHI 回调线程直调（registry 线程注记仅 Transition/PublishFailure 另许回调线程）；AS-3 同理。你叶零代码改动确认——两处 G-S 缝注释由\"回调线程可调，通道侧承接\"改为\"投递语义（回调线程可调），[Game] 帧界代执行（AS-11 注入投递闭包）\"。\n\n2.【镜像迁移 · 并入本批小改】asset_errors.h 唯一真值头已落位（include/asset/asset_errors.h，主会话直修，asset-B 双叶回归全绿）：gpu_assembly.hpp 撤除本地 kErrorAssetUploadFailed/kErrorAssetDecodeFailed 定义（值 0x0005'0006/0x0005'0005 不变——Core §7 终态锚定与真值头一致），改 include \"asset/asset_errors.h\"；G-S4 注记改\"include 承接\"。\n\n3. 本批小改清单（一次落盘后回报）：① 载荷环 256→1024 + 覆盖未派发载荷 Error 告警（前批裁定）；② hpp D-G2 批注升格（前批已述）；③ D-G3 注记补硬性序约束\"同排水批内 WriteGpuHandles 先于 AssetLoaded 发布，批内序不可换\"；④ D-G4 注记（上传完成晚于驱逐的 RAHI 资源兜底归 AS-11 对账）；⑤ 上述 G-S2 两处注释定稿；⑥ 镜像迁移（第 2 条）。改完回报行数变化，随后簇级编译 + test-writer 派发由主会话执行。",
+    "timestamp": "2026-12-02T14:01:27.680Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796220319666-aloc9z",
+    "from": "team-lead",
+    "to": "impl-asset-gpu-assembly",
+    "type": "message",
+    "content": "【簇级编译返修 · asset/gpu_assembly.cpp+hpp 12 错】簇级全闭包编译（39 TU，37 通过）你的 TU 失败。错误清单（clang 实测）：\n\nhpp：\n1. :228 `no type named 'EventId' in namespace 'engine::core'`\n\ncpp：\n2. :50 `no member named 'RegisterEvent'`；:51 `kInvalidEventId`\n3. :277 `invalid use of member 'mutex_' in static member function`；:283/:287 静态成员函数内调非静态成员\n4. :387 `no type named 'Event'`；:392 `no member named 'Publish'`\n5. :410/:421 `unknown type name 'InFlightEntry'`；:415/:427 返回类型不匹配\n\n真值 API 面（已取证，勿再猜）：\n- eventbus 全部符号就在 `namespace engine::core`（include/core/eventbus.hpp:30-111）：`EventId`（u32 别名）、`kInvalidEventId=0`、`struct Event{EventId id; ...}`、`EventId RegisterEvent(std::string_view name)` [Game 装配期]、`void Publish(Event event)` [Any→Game 投递；主线程同步广播，非主线程入队帧界派发]、`SubToken Subscribe(EventId, std::function<void(const Event&)>, u8 group=0)`。错误 1/2/4 根因 = 漏 `#include \"core/eventbus.hpp\"`（hpp 用 EventId 处必须 hpp 内 include）。\n- Event 结构字段（:38 起）请直接读 eventbus.hpp:38-62 对齐载荷承载（你设计为 8B ErasedLoadHandle 票据——按 Event 实际字段布局承载，勿自造 Event 字段）。\n- 错误 3：RAHI 回调 trampoline 声明为 static 却用实例成员（mutex_/OnUploadComplete/OnUploadFailed）——正确形态 = userData 携带实例指针（你 GA-5 方案 A 的稳定槽位指针口径），trampoline 从 userData 取 `GpuAssembly*` 后调实例方法；或 trampoline 保持 static、仅做一次转发到实例入口。依你现有 userData 配对机制选择，改后自洽。\n- 错误 5：类外定义嵌套类型须限定——`GpuAssembly::InFlightEntry* GpuAssembly::FindInFlight(...)`（返回类型同样要限定），4 处同修。\n\n纪律更新：**本次返修放开单 TU 自编译权**——hpp+cpp 修复后自跑 `clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread -Iinclude -Itests/third_party -c src/asset/gpu_assembly.cpp -o /dev/null` 至零错误（warning 清零目标），再回报。行数预算 ≤500 业务行（当前 500，无余量——如需增量请以收敛措辞/合并行消化，禁超）。一次性 write 纪律不变；D 编号新增（回调 trampoline userData 转发形态）登记。主会话簇级重编译收口。",
+    "timestamp": "2026-12-02T14:05:19.666Z",
+    "read": true
   }
 ]

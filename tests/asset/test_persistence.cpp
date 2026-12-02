@@ -481,7 +481,7 @@ TEST_CASE("asset_ps.t01 合规锚点 schemaId 尺寸锚 错误码镜像") {
     STATIC_REQUIRE(kErrorAssetNotFound == 0x0005'0001u);            // Guid 未登记
     STATIC_REQUIRE(kErrorAssetVersionMismatch == 0x0005'0003u);     // 清单版本不支持
     STATIC_REQUIRE(kErrorAssetNotChunked == 0x0005'0009u);          // W-A2 决议 A 落定占用
-    STATIC_REQUIRE(kErrorAssetCorruptData == 0x0005'000Au);         // D2 申请记法（待批码）
+    STATIC_REQUIRE(kErrorAssetCorruptData == 0x0005'0002u);         // 主会话直修（asset_errors.h 落位裁定）：归位 Core §7 终态 0002——原 D2 申请记法 000A 撤销
     STATIC_REQUIRE(kErrorAssetInvalidParam == 0x0001'0002u);        // Core 通用段镜像
     STATIC_REQUIRE(kErrorAssetOutOfMemory == 0x0001'0001u);         // Core 通用段镜像
 

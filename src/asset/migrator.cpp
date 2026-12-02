@@ -13,9 +13,12 @@
 // =============================================================================
 
 #include "asset/migrator.hpp"
+#include "core/containers.hpp"
 
 #include <array>
 #include <atomic>
+#include <cstdint>
+#include <cstdio>
 #include <cstddef>
 
 namespace engine::asset {
@@ -181,9 +184,10 @@ namespace std {
 template <>
 struct hash<engine::asset::detail::MigratorKey> {
     std::size_t operator()(const engine::asset::detail::MigratorKey& k) const noexcept {
-        // FNV-1a 64 双字混合（同源常量族，persistence.hpp hash 算法登记口径）
-        core::u64 h = 0xCBF2'9CE4'8422'2325ull;
-        const auto mix = [&h](core::u32 v) {
+        // FNV-1a 64 双字混合（同源常量族，persistence.hpp hash 算法登记口径）；
+        // 本特化落于 namespace std——engine::core 别名不可见，std::uint64_t 承载。
+        std::uint64_t h = 0xCBF2'9CE4'8422'2325ull;
+        const auto mix = [&h](std::uint32_t v) {
             h ^= v;
             h *= 0x0000'0100'0000'01B3ull;
             h ^= h >> 32;
@@ -262,7 +266,7 @@ core::Result<core::OwnedBuffer> RunMigrationChain(core::u32 schema_id, core::u32
 
     detail::MigratorState& state = detail::MigratorRegistryState();
     core::FrameArena scratch; // 逐次调用内建 scratch【D3】；禁跨任务持有由生命周期满足
-    if (!scratch.Init(kMigratorScratchBytes)) {
+    if (!scratch.Init(detail::kMigratorScratchBytes)) {
         blob.Free();
         return core::MakeErr<core::OwnedBuffer>(
             kErrorAssetMigrationFailed, "RunMigrationChain scratch 初始化失败（资源不足归入执行失败）");
@@ -273,10 +277,12 @@ core::Result<core::OwnedBuffer> RunMigrationChain(core::u32 schema_id, core::u32
         const detail::MigratorEntry* entry = state.table.Find(detail::MigratorKey{schema_id, v});
         if (entry == nullptr) {
             cur.Free();
-            return core::MakeErr<core::OwnedBuffer>(
-                kErrorAssetMigratorMissing,
-                "RunMigrationChain 链缺失：相邻级未注册（schema={:#x} 缺 v{}->v{}）", schema_id, v,
-                v + 1u);
+            char ctx[160]; // MakeErr ctx 预格式化（2 参签名，无格式化形参）
+            std::snprintf(ctx, sizeof(ctx),
+                          "RunMigrationChain 链缺失：相邻级未注册（schema=0x%x 缺 v%u->v%u）",
+                          static_cast<unsigned>(schema_id), static_cast<unsigned>(v),
+                          static_cast<unsigned>(v + 1u));
+            return core::MakeErr<core::OwnedBuffer>(kErrorAssetMigratorMissing, ctx);
         }
         core::Result<core::OwnedBuffer> step =
             entry->fn(std::span<const core::u8>{cur.data, cur.size}, scratch);
@@ -288,10 +294,12 @@ core::Result<core::OwnedBuffer> RunMigrationChain(core::u32 schema_id, core::u32
 #endif
         if (step.IsErr()) {
             cur.Free();
-            return core::MakeErr<core::OwnedBuffer>(
-                kErrorAssetMigrationFailed, "RunMigrationChain 执行失败（schema={:#x} 级 v{}->v{} "
-                                            "深层码={:#x}）",
-                schema_id, v, v + 1u, step.error);
+            char ctx[192]; // MakeErr ctx 预格式化（2 参签名，无格式化形参）
+            std::snprintf(ctx, sizeof(ctx),
+                          "RunMigrationChain 执行失败（schema=0x%x 级 v%u->v%u 深层码=0x%x）",
+                          static_cast<unsigned>(schema_id), static_cast<unsigned>(v),
+                          static_cast<unsigned>(v + 1u), static_cast<unsigned>(step.error));
+            return core::MakeErr<core::OwnedBuffer>(kErrorAssetMigrationFailed, ctx);
         }
         cur.Free();          // 旧级缓冲归还（M-1 方案 A：逐级新缓冲，一次性移交）
         cur = std::move(step.value);

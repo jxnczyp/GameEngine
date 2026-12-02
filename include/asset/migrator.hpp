@@ -42,7 +42,7 @@
 //      满足。AS-3 后续若以显式形参下发 scratch，属冻结签名变更，走主会话。
 //   D4 注册拒绝错误码：详设 §5"注册拒绝（具名失败）"未指定码值——按主会话
 //      裁定注记（0x0005 段禁自拟撞号），复用 Core 通用段镜像
-//      kErrorAssetInvalidParam（persistence.hpp 同名先例），零新码。
+//      kErrorAssetInvalidParam（include 承接 asset_errors.h，零新码）。
 //   D5 内置迁移器落库形态：A-ARB-5 方案 B 正式实现位——schema v1 各格式
 //      vCurrent==1（persistence.hpp 逐字），无 fromVer→fromVer+1 合法级可落，
 //      内置集当前为空表（实现骨架随 AS-9 版本级演进逐级填充，v1→v3 合成用例
@@ -50,6 +50,7 @@
 // =============================================================================
 #pragma once
 
+#include "asset/asset_errors.h"
 #include "asset/persistence.hpp"
 #include "core/base_types.hpp"
 #include "core/memory.hpp"
@@ -67,14 +68,15 @@ namespace engine::asset {
 using MigratorFn = core::Result<core::OwnedBuffer> (*)(std::span<const core::u8> input,
                                                        core::FrameArena& scratch);
 
-// ---- 错误码镜像常量（权威值序 = Core §7 分段登记表 + 详设 §2 逐字；scene_errors.h
-//      唯一定义点模式先例——AS-11 asset_errors.h 落位后本组降级 include 承接；
-//      错误码零私增，注册拒绝复用 Core 通用段镜像【D4】）--------------------------
-inline constexpr core::ErrorCode kErrorAssetMigratorMissing = 0x0005'0007; // 链缺失（跳级缺中间级/末级缺同码，message 区分位置）
-inline constexpr core::ErrorCode kErrorAssetMigrationFailed = 0x0005'0008; // 链完整执行失败（结构非法/变换非法）
-// 注册拒绝（跳级/toVer 超 vCurrent/冻结后重注册/空 fn/未知 schemaId）与 OOM：
-// 复用 persistence.hpp 镜像常量 kErrorAssetInvalidParam = 0x0001'0002 /
-// kErrorAssetOutOfMemory = 0x0001'0001（Core 通用段，零新码【D4】）。
+// ---- 错误码：include 承接（唯一定义点 = asset/asset_errors.h，主会话 2026-12-02
+//      落位裁定；scene_errors.h 唯一定义点模式先例；错误码零私增）----------------
+// 本叶消费（值序 = Core §7 终态，详设 §2 逐字指定，asset-C 撞号归一裁定值不变）：
+//   kErrorAssetMigratorMissing = 0x0005'0007（链缺失：跳级缺中间级/末级缺同码，
+//       message 区分位置）；
+//   kErrorAssetMigrationFailed = 0x0005'0008（链完整执行失败：结构非法/变换非法）；
+//   kErrorAssetInvalidParam = 0x0001'0002 / kErrorAssetOutOfMemory = 0x0001'0001
+//       （Core 通用段复用镜像——注册拒绝【D4】与落库 OOM）。
+// 本头零本地定义（禁两处真值）；上述常量经 asset_errors.h 于本命名空间可见。
 
 // ---- 生命周期编排（§4 时序行具象化【D2】；AS-11 调用面）------------------------
 

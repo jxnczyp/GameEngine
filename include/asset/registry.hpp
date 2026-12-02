@@ -40,6 +40,7 @@
 #pragma once
 
 #include "asset/asset.h"
+#include "asset/asset_errors.h"
 #include "asset/decoders.hpp"
 #include "asset/guid.hpp"
 #include "core/base_types.hpp"
@@ -101,16 +102,14 @@ struct ResourceTypeDesc {
     void (*evictor)(void* decodedBlock) = nullptr;                          // [Game]；释放反序列化块
 };
 
-// ---- 错误码镜像常量（集成缝 R-S3；先例 = scene_hierarchy.h 复用声明）----------
-inline constexpr core::ErrorCode kErrorAssetStateConflict = 0x0005'0002;    // Transition from 不匹配/CAS 失败/失效票据
-inline constexpr core::ErrorCode kErrorAssetTypeDuplicateName = 0x0005'0007; // 类型名全局唯一冲突
-inline constexpr core::ErrorCode kErrorAssetTypeBudgetInvalid = 0x0005'0008; // share 越界/合计越顶
-// 主会话仲裁直修（#M14 编码期撞号勘误）：原自拟 0x0005'0009 与 W-A2 决议落定的
-// NotChunked=0x0005'0009（BATCH3-WA-EDGZ-20261129，persistence 叶）撞号——详设本
-// 叶不落码值（错误码真值源 = Core §7 登记表 + W-A2 决议），0x0005 段空位承接改
-// 0x0005'0004（与 0007/0008 同族排布）；编号分配权在 Core §7——随 CorruptData
-// 0x0005'000A 同批 guardian 闸门待批（申请记法，登记后降级 include 承接）。
-inline constexpr core::ErrorCode kErrorAssetTypeInvalidParam = 0x0005'0004;  // 类型名非法/超长/类型表容量耗尽
+// ---- 错误码：降级 include 承接（主会话直修 2026-12-02，asset_errors.h 唯一
+//      真值头落位裁定——R-S3 镜像常量组撤除，禁两处真值）：
+//      · kErrorAssetStateConflict 0002→000B（0002 = CorruptData Core §7 终态）；
+//      · kErrorAssetTypeDuplicateName 0007→000C（0007 = MigratorMissing 终态，
+//        migrator 叶冻结详设指定值优先——同段同值双语义归一）；
+//      · kErrorAssetTypeBudgetInvalid 0008→000D（0008 = MigrationFailed 终态）；
+//      · kErrorAssetTypeInvalidParam 0004→000E（0004 = DependencyCycle 终态；
+//        原 #M14 勘误注记一并撤除）。----
 
 // ---- 注册表（详设 §3 数据模型：Owner=Asset 主控线程 [Game]）--------------------
 class Registry {

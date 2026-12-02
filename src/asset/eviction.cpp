@@ -362,8 +362,9 @@ void EvictionCoordinator::StageRetry(RecordRef record) noexcept { // [Game] §5 
     }
 }
 
-void EvictionCoordinator::RetryStagedOnce() noexcept { // [Game] §5：下帧重试一次，再失败升级 Error
-    if (retry_stage_.Empty()) { return; }
+core::u32 EvictionCoordinator::RetryStagedOnce() noexcept { // [Game] §5：下帧重试一次，再失败升级 Error；返回本帧重试成功数（D-E1）
+    core::u32 retried = 0;
+    if (retry_stage_.Empty()) { return 0; }
     retrying_ = true; // 循环内 StageRetry 吞并（防重入自推）
     const core::u64 n = retry_stage_.Size();
     RecordRef* items = retry_stage_.Data();
@@ -374,13 +375,16 @@ void EvictionCoordinator::RetryStagedOnce() noexcept { // [Game] §5：下帧重
             core::Log(core::LogLevel::Warn, "asset.eviction", "暂缓重试放弃：记录状态已迁移（index={}）", r.index);
             continue;
         }
-        if (EvictBody(r, true) != core::kErrorOk) {
+        if (EvictBody(r, true) == core::kErrorOk) {
+            ++retried; // 重试成功 = 本帧实际驱逐数组成部分（详设 §2 契约计数，D-E1）
+        } else {
             core::Log(core::LogLevel::Error, "asset.eviction",
                       "暂缓驱逐重试再失败（index={}）——升级 Error（§5），Record 保持 Evicting", r.index);
         }
     }
     retry_stage_.Clear();
     retrying_ = false;
+    return retried;
 }
 
 core::u32 EvictionCoordinator::RunEvictRound() noexcept { // [Game] 单轮分批（≤kEvictBatchPerFrame 条）
@@ -401,9 +405,9 @@ core::u32 EvictionCoordinator::RunEvictRound() noexcept { // [Game] 单轮分批
 }
 
 core::u32 EvictionCoordinator::EvictBatch(ThresholdDirective directive) noexcept { // [Game]
-    RetryStagedOnce();
-    if (directive == ThresholdDirective::None) { return 0; }
-    return RunEvictRound(); // Soft/Hard 同帧上限 N（E-3 方案 A：风暴 1000 条拆帧完成）
+    const core::u32 retried = RetryStagedOnce(); // 暂缓重试成功数计入返回（详设 §2「含暂缓重试成功数」，D-E1）
+    if (directive == ThresholdDirective::None) { return retried; } // None 帧仅重试面产出
+    return retried + RunEvictRound(); // Soft/Hard 同帧上限 N 作用于新选批量（E-3 方案 A：风暴 1000 条拆帧完成）
 }
 
 void EvictionCoordinator::KickRetryEvictionRound() noexcept { // [Game]（AS-5 上传失败触发）

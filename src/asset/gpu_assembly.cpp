@@ -28,7 +28,7 @@ core::ErrorCode GpuAssembly::Init(const GpuAssemblyConfig& config) {
     KASSERT(config.registry != nullptr, "GpuAssembly::Init Registry 缺失（AS-2 写面必需）");
     KASSERT(config.max_in_flight > 0, "GpuAssembly::Init max_in_flight 非法");
     if (config.registry == nullptr || config.max_in_flight == 0) {
-        return kGpuAssemblyInvalidParam; // 装配缺陷不静默（API-R04）
+        return kErrorAssetInvalidParam; // 装配缺陷不静默（API-R04）
     }
     registry_ = config.registry;
     device_ = config.device;
@@ -43,15 +43,13 @@ core::ErrorCode GpuAssembly::Init(const GpuAssemblyConfig& config) {
     // 槽位池一次性预分配（§3 自有数据；容量固化 → 槽位指针稳定，可安全入回调 userData）
     if (!entries_.Reserve(max_in_flight_) || !pending_.Reserve(max_in_flight_) ||
         !free_slots_.Reserve(max_in_flight_)) {
-        return kGpuAssemblyOutOfMemory;
+        return kErrorAssetOutOfMemory;
     }
-    for (core::u32 i = max_in_flight_; i > 0; --i) {
-        free_slots_.Push(i - 1); // 空闲链：尾弹出槽位复用
-    }
+    for (core::u32 i = max_in_flight_; i > 0; --i) { free_slots_.Push(i - 1); } // 空闲链：尾弹出槽位复用
 
     asset_loaded_event_id_ = core::RegisterEvent(kAssetLoadedEventName); // [Game]（仅装配期）
     if (asset_loaded_event_id_ == core::kInvalidEventId) {
-        return kGpuAssemblyInvalidParam; // eventbus 未初始化（Init 时序违例，不静默）
+        return kErrorAssetInvalidParam; // eventbus 未初始化（Init 时序违例，不静默）
     }
     consecutive_over_budget_ = 0;
     return core::kErrorOk;
@@ -64,9 +62,7 @@ void GpuAssembly::Shutdown() noexcept {
             entries_[i].in_use = false; // 在途登记清空（§4 销毁行）；其后到达的回调按
         }                               // in_use=false 静默丢弃（§5 关停行，不崩溃）
         free_slots_.Clear();
-        for (core::u32 i = max_in_flight_; i > 0; --i) {
-            free_slots_.Push(i - 1);
-        }
+        for (core::u32 i = max_in_flight_; i > 0; --i) { free_slots_.Push(i - 1); }
         pending_.Clear(); // 未发布完成项丢弃（Record 已由管线关停标 Cancelled/Failed）
     }
     retry_bits_.Clear(); // 重试去重位随 Record 终态清空（§3）
@@ -81,13 +77,13 @@ GpuAssembly::~GpuAssembly() {
 AssemblyConsumeReport GpuAssembly::ProcessAssemblyBudget(const GpuAssemblyFrameCtx& frame_ctx) {
     const core::u64 t0 = core::CpuTick();
     core::u32 consumed = 0;
+    frame_publish_count_ = 0; // 帧界复位（载荷环覆盖检测，D-G3 裁定承载）
 
     DrainPendingReady(); // 先排水回调积累的完成项（[Game] 写面 + 发布）
 
-    if (poll_batch_ == nullptr) {
-        core::Log(core::LogLevel::Warn, "asset.gpu_assembly", "AS-3 批量桥接未接线——本帧装配顺延");
-    } else if (frame_ctx.frame == nullptr) {
-        core::Log(core::LogLevel::Warn, "asset.gpu_assembly", "FrameArena 缺失——本帧装配顺延（MEM-R02 帧界约束）");
+    if (poll_batch_ == nullptr || frame_ctx.frame == nullptr) {
+        core::Log(core::LogLevel::Warn, "asset.gpu_assembly",
+                  "AS-3 桥接或 FrameArena 缺失——本帧装配顺延（不静默，MEM-R02 帧界约束）");
     } else {
         void* stage_mem = frame_ctx.frame->Alloc(
             sizeof(GpuAssemblyMessage) * kGpuAssemblyMaxCommitBatch, alignof(GpuAssemblyMessage));
@@ -174,6 +170,7 @@ core::ErrorCode GpuAssembly::AssemblyCommitOne(GpuAssemblyMessage& message) {
         entry = AcquireInFlight();
         if (entry != nullptr) {
             entry->in_use = true;
+            entry->owner = this; // D-G5：静态 trampoline 实例反查位
             entry->record = message.record;
             entry->type = message.type;
             entry->ticket = registry_->AllocErasedHandle(message.record); // [Game]（GA-2 方案 A 事件载荷票据）
@@ -270,24 +267,24 @@ core::ErrorCode GpuAssembly::EnqueueAndArmUpload(RecordRef record, const rahi::U
 void GpuAssembly::UploadTrampoline(rahi::UploadTicket ticket, core::ErrorCode result, void* user_data) noexcept {
     (void)ticket; // 票据↔条目由 userData 配对承载（槽位指针稳定 + in_use 校验）
     auto* entry = static_cast<InFlightEntry*>(user_data);
-    if (entry == nullptr || !entry->in_use) {
+    if (entry == nullptr || !entry->in_use || entry->owner == nullptr) {
         return; // 关停/未知票据：静默丢弃（§5 关停行"回调到达 CAS 不匹配"，不崩溃）
     }
     const RecordRef record = entry->record;
     if (result == core::kErrorOk) {
         bool done = false;
         {
-            const std::lock_guard<std::mutex> guard(mutex_);
+            const std::lock_guard<std::mutex> guard(entry->owner->mutex_);
             if (entry->in_use && entry->pendingChunks > 0 && --entry->pendingChunks == 0) {
                 done = true; // 末块完成
             }
         }
         if (done) {
-            OnUploadComplete(record); // §4 上传完成行
+            entry->owner->OnUploadComplete(record); // §4 上传完成行
         }
         return;
     }
-    OnUploadFailed(record, result); // 任一块失败 → §5 失败行
+    entry->owner->OnUploadFailed(record, result); // 任一块失败 → §5 失败行
 }
 
 void GpuAssembly::OnUploadComplete(RecordRef record) {
@@ -381,20 +378,23 @@ void GpuAssembly::DrainPendingReady() {
 }
 
 void GpuAssembly::PublishAssetLoaded(ErasedLoadHandle ticket) {
-    // GA-2 方案 A：载荷 = 句柄票据（消费方经 ValidateErasedHandle 反查 Record）
-    ErasedLoadHandle& slot = payload_ring_[payload_ring_next_];
+    // GA-2 方案 A：载荷 = 句柄票据（消费方经 ValidateErasedHandle 反查 Record）；环槽承载"发布者至帧末有效"契约
+    if (frame_publish_count_ >= kGpuAssemblyPayloadRingSlots) {
+        core::Log(core::LogLevel::Error, "asset.gpu_assembly", "AssetLoaded 载荷环溢出——覆盖未派发载荷（不静默）");
+    }
+    ErasedLoadHandle& slot = payload_ring_[frame_publish_count_ % kGpuAssemblyPayloadRingSlots];
     slot = ticket;
     core::Event event{};
     event.id = asset_loaded_event_id_;
     event.typeTag = kAssetLoadedEventTypeTag;
     event.payload = std::span<const core::u8>(reinterpret_cast<const core::u8*>(&slot), sizeof(ErasedLoadHandle));
-    payload_ring_next_ = (payload_ring_next_ + 1u) % kGpuAssemblyPayloadRingSlots;
-    core::Publish(event); // [Game]（同步广播；发布者帧界有效期由载荷环承载）
+    ++frame_publish_count_;
+    core::Publish(event); // [Game]（同步广播；发布点全模块唯一——详设 §1.4/§8 合规断言）
 }
 
 core::ErrorCode GpuAssembly::PublishHookFailure(RecordRef record, std::string_view ctx_text) {
     FailureInfo info{};
-    info.code = kErrorAssetDecodeFailed; // 申请记法（D-G2；编号权归 Core §7/AS-11，主会话裁定待批）
+    info.code = kErrorAssetDecodeFailed; // Core §7 终态锚定（asset_errors.h 0005 DecodeFailed；D-G2 升格终态）
     info.message.Set(ctx_text);
     registry_->PublishFailure(record, info); // 先发布（Transition to==Failed 顺序契约）
     const core::ErrorCode err = registry_->Transition(record, LoadState::Loading, LoadState::Failed);
@@ -407,7 +407,7 @@ core::ErrorCode GpuAssembly::PublishHookFailure(RecordRef record, std::string_vi
 
 // ---- internal 工具（前置：mutex_ 持锁）------------------------------------------
 
-InFlightEntry* GpuAssembly::FindInFlight(RecordRef record) noexcept {
+auto GpuAssembly::FindInFlight(RecordRef record) noexcept -> InFlightEntry* {
     for (core::u64 i = 0; i < entries_.Size(); ++i) {
         InFlightEntry& candidate = entries_[i];
         if (candidate.in_use && candidate.record.index == record.index &&
@@ -418,7 +418,7 @@ InFlightEntry* GpuAssembly::FindInFlight(RecordRef record) noexcept {
     return nullptr;
 }
 
-InFlightEntry* GpuAssembly::AcquireInFlight() noexcept {
+auto GpuAssembly::AcquireInFlight() noexcept -> InFlightEntry* {
     if (free_slots_.Empty()) {
         return nullptr;
     }

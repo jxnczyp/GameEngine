@@ -181,17 +181,20 @@ using core::u8;
 // =============================================================================
 // 冻结面编译期镜像（比对基准 = 冻结详设 §2 契约 + 实现 hpp 承载面；t01 合规锚点）
 // =============================================================================
-static_assert(asset::kErrorAssetStateConflict == 0x0005'0002u,
-              "错误码镜像（R-S3）：Asset 段 0002 StateConflict——Transition from 不匹配/"
-              "CAS 失败/失效票据（asset_errors.h 落位前按实现 hpp 镜像常量锚定）");
-static_assert(asset::kErrorAssetTypeDuplicateName == 0x0005'0007u,
-              "错误码镜像（R-S3）：Asset 段 0007 TypeDuplicateName——类型名全局唯一冲突");
-static_assert(asset::kErrorAssetTypeBudgetInvalid == 0x0005'0008u,
-              "错误码镜像（R-S3）：Asset 段 0008 TypeBudgetInvalid——share 越界/合计越顶");
-static_assert(asset::kErrorAssetTypeInvalidParam == 0x0005'0004u,
-              "错误码镜像（R-S3）：Asset 段 0004 TypeInvalidParam——类型名非法/超长/容量耗尽"
-              "（主会话仲裁直修：原自拟 0009 与 persistence NotChunked 撞号改 0004；"
-              "0004/000A 随 CorruptData 同批 guardian 闸门待批——申请记法，登记后降级承接）");
+static_assert(asset::kErrorAssetStateConflict == 0x0005'000Bu,
+              "错误码镜像（asset_errors.h 唯一真值头落位裁定，主会话直修 2026-12-02）："
+              "Asset 段 000B StateConflict——Transition from 不匹配/CAS 失败/失效票据"
+              "（原镜像 0002 弃用——0002 = CorruptData Core §7 终态）");
+static_assert(asset::kErrorAssetTypeDuplicateName == 0x0005'000Cu,
+              "错误码镜像（asset_errors.h 落位裁定）：Asset 段 000C TypeDuplicateName"
+              "——类型名全局唯一冲突（原镜像 0007 弃用——0007 = MigratorMissing 终态）");
+static_assert(asset::kErrorAssetTypeBudgetInvalid == 0x0005'000Du,
+              "错误码镜像（asset_errors.h 落位裁定）：Asset 段 000D TypeBudgetInvalid"
+              "——share 越界/合计越顶（原镜像 0008 弃用——0008 = MigrationFailed 终态）");
+static_assert(asset::kErrorAssetTypeInvalidParam == 0x0005'000Eu,
+              "错误码镜像（asset_errors.h 落位裁定）：Asset 段 000E TypeInvalidParam"
+              "——类型名非法/超长/容量耗尽（原镜像 0004 弃用——0004 = DependencyCycle 终态；"
+              "叶专属申请记法自 000A 起顺位承接，guardian 闸门待批）");
 static_assert(asset::kResourceTypeInvalid == 0u,
               "ResourceTypeId 契约：0 = 无效，存储位从 1 起（registry.hpp）");
 static_assert(static_cast<u8>(asset::LoadState::Unloaded) == 0 &&

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-02T05:37:56",
+  "updated_at": "2026-12-02T06:09:04",
   "arbitration": {
     "blocked": {
       "app-A": [
@@ -437,7 +437,7 @@
       "deps": [
         "asset-B"
       ],
-      "phase": "implementing"
+      "phase": "testing"
     },
     {
       "id": "asset-D",

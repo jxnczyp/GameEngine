@@ -14,20 +14,41 @@
       "name": "impl-asset-migrator",
       "role": "实现 asset/migrator 叶",
       "sessionId": "58a3506977b64e128397cfe6ed3e2498",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "impl-asset-gpu-assembly@_auto_c6dc7d33650349afbbde78f051a977d0",
       "name": "impl-asset-gpu-assembly",
       "role": "实现 asset/gpu_assembly 叶",
       "sessionId": "5b370aad6a8849fd821b1d9231e91219",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "impl-asset-eviction@_auto_c6dc7d33650349afbbde78f051a977d0",
       "name": "impl-asset-eviction",
       "role": "实现 asset/eviction 叶",
       "sessionId": "89175f09be804aa4ad8dbe4cd050833f",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-asset-migrator@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-migrator",
+      "role": "编写 asset/migrator 叶测试",
+      "sessionId": "0750be9130e24f5c808c4c8617348699",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-asset-gpu-assembly@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-gpu-assembly",
+      "role": "编写 asset/gpu_assembly 叶测试",
+      "sessionId": "ac744c5e4b074c10b5110156db628f45",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-asset-eviction@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-asset-eviction",
+      "role": "编写 asset/eviction 叶测试",
+      "sessionId": "4c06fe2b13a4464b8d4a6e3c088feb46",
       "status": "running"
     }
   ]

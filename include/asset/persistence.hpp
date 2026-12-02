@@ -23,9 +23,9 @@
 //   D1 schema 布局承载落位：详设 §2 命名 asset_formats.h 为模块级契约头（schema
 //      布局唯一来源）——本冻结批次按派发产物布局物理承载于本头；AS-7/AS-10 消费方
 //      include "asset/persistence.hpp"；独立 asset_formats.h 拆分待主会话裁决。
-//   D2 kErrorAssetCorruptData = 0x0005'000A 为申请记法（不占号——编号分配权在
-//      Core §7 错误码登记表/guardian 闸门；W-2 NotChunked 先例同口径）：
-//      checksum/校验位失败行在 0x0005 段既有码 0001~0009 中无适用语义。
+//   D2 kErrorAssetCorruptData 申请记法撤销（主会话直修 2026-12-02，asset_errors.h
+//      落位裁定）：归位 Core §7 终态 0x0005'0002——0001~0009 中 CorruptData 语义
+//      既有法定槽位，原「无适用语义」判断有误，申请记法不再需要。
 //   D3 ManifestHandle 承载 = 清单全量驻留解析态（非文件映射：platform 冻结面无
 //      映射原语，OS 直调违反 DEP-R03；读面经 FileSystem 整文件阻塞原语）。
 //   D4 BlockEntry.asset 字段具象化增补（字段只增，本叶签名 v1-evolving/internal）：
@@ -40,6 +40,7 @@
 // =============================================================================
 #pragma once
 
+#include "asset/asset_errors.h"
 #include "asset/guid.hpp"
 #include "core/base_types.hpp"
 #include "core/platform.hpp"
@@ -57,15 +58,12 @@ inline constexpr core::u32 kKmatSchemaId = 0x0002'0003, kKmatVersionCurrent = 1;
 inline constexpr core::u32 kKanimSchemaId = 0x0002'0004, kKanimVersionCurrent = 1;       // .kanim
 inline constexpr core::u32 kManifestSchemaId = 0x0002'0100, kManifestVersionCurrent = 1; // 资源清单（发布包索引）
 
-// ---- 错误码（镜像常量；权威值序 = Core §7 分段登记表；scene_errors.h 唯一定义点
-//      模式先例——AS-11 asset_errors.h 落位后本组降级为 include 承接引用面，禁止
-//      两处真值；错误码零私增——NotChunked 为 W-A2 决议 A 已落定占用）----
-inline constexpr core::ErrorCode kErrorAssetNotFound = 0x0005'0001;        // Guid 未登记
-inline constexpr core::ErrorCode kErrorAssetVersionMismatch = 0x0005'0003; // 清单版本不支持
-inline constexpr core::ErrorCode kErrorAssetNotChunked = 0x0005'0009;      // 非分块形态【W-A2 决议 A 已落定占用】
-inline constexpr core::ErrorCode kErrorAssetCorruptData = 0x0005'000A;     // 申请记法【D2，不占号】
-inline constexpr core::ErrorCode kErrorAssetInvalidParam = 0x0001'0002;    // Core 通用段镜像
-inline constexpr core::ErrorCode kErrorAssetOutOfMemory = 0x0001'0001;     // Core 通用段镜像
+// ---- 错误码：降级 include 承接（主会话直修 2026-12-02，asset_errors.h 唯一
+//      真值头落位裁定——本叶镜像常量组撤除，禁两处真值）：
+//      · kErrorAssetCorruptData 原申请记法 0x0005'000A 撤销，归位 Core §7 终态
+//        0x0005'0002（asset_errors.h 头注归一表；D2 批注随之撤销）；
+//      · kErrorAssetNotFound/VersionMismatch/NotChunked 与 Core 通用段镜像
+//        OutOfMemory/InvalidParam 值不变，唯一定义点迁移 asset_errors.h。----
 
 // ---- checksum/hash 算法登记（单点，详设 §7）------------------------------------
 // 资产 hash 与块 checksum 同源 = FNV-1a 64（与 AS-3 校验段/AS-1 guid 叶实现同一

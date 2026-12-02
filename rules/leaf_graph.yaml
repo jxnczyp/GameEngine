@@ -352,7 +352,7 @@ leaves:
     notes: AS-6 解码钩子（stb/.ktex + tinygltf/.kmesh）；纯被调用叶零模块内出边；DEP-R08 stb 限 src/asset/loaders/（ktex_stb_loader.cpp 为本叶额外 TU，stb_image.h 已投放该目录）；模块级 Core/Math
   - id: asset/registry
     module: asset
-    deps: [asset/guid]
+    deps: [asset/guid, asset/decoders]
     est_lines: 450
     design_doc: docs/asset/registry_detailed_design.md
     exempt: false

@@ -13,10 +13,10 @@
 //   R-E1 ResidencyStats 镜像承载：对外唯一定义点 = AS-11 asset.h §2.4（聚合源
 //        = 本叶）——asset.h 扩面前暂镜像于本头，扩面后降级 include 承接迁移
 //        （registry R-S1/scene_errors.h 唯一定义点模式先例）。
-//   R-E2 错误码镜像常量 kErrorAssetEvictFailed（主会话裁定 2026-12-02 批准，
-//        eviction 裁定申请一）：模块级 asset_errors.h 唯一定义点未落位
-//        （registry R-S3 同款先例），随 0x0005'0004/000A 同批 guardian 闸门
-//        待批——登记后本镜像降级 include 承接。
+//   R-E2 错误码 include 承接（主会话裁定 2026-12-02 迁移批）：kErrorAssetEvictFailed
+//        （0x0005'000A，申请记法待批批注随头迁移）唯一定义点 = asset/asset_errors.h
+//        （主会话直修落位）——本叶镜像定义撤除，禁两处真值；码值沿革：前批
+//        0x0005'0005 撤销（实为 DecodeFailed Core §7 终态占用），更正批重配 000A。
 //   R-S6 正向绑定集成缝（registry R-S6 注记）：NoteGpuResidency 正向入账绑定
 //        归 AS-11 门面编排（S-6-ARC 类），不阻塞本叶。
 // 线程（THR-R01/R03）：账本累计原子（[Game 提交点] 多写者）；时间轮重挂/驱逐
@@ -27,6 +27,7 @@
 // =============================================================================
 #pragma once
 
+#include "asset/asset_errors.h" // R-E2：kErrorAssetEvictFailed 唯一定义点（include 承接，禁镜像）
 #include "asset/registry.hpp"
 #include "core/base_types.hpp"
 #include "core/containers.hpp"
@@ -37,10 +38,6 @@
 #include <span>
 
 namespace engine::asset {
-
-// ---- 错误码镜像常量（集成缝 R-E2；对外语义经 AS-11 契约头呈现）----------------
-// 待批码（guardian 闸门随 0x0005'0004/000A 同批；登记后本镜像降级 include 承接）。
-inline constexpr core::ErrorCode kErrorAssetEvictFailed = 0x0005'0005; // 驱逐执行失败：evictor 钩子不可用/派发失败——Record 保持 Evicting 待重试，账本未出账（详设 §5）
 
 // ---- 预算/阈值常量（A-ARB-7 切换位单点：裁决只改此处分母，不改边界）-----------
 inline constexpr core::u64 kVramHardTopBytes = 4ull * 1024 * 1024 * 1024; // MEM-R07 桌面档硬顶
@@ -166,7 +163,7 @@ private:
     [[nodiscard]] core::u32 ScanCandidates(RecordRef* out, core::u32 max_out) noexcept;
     [[nodiscard]] RecordRef SelectOneCandidate() noexcept; // 流式降级（staging_pool == nullptr）
     [[nodiscard]] core::ErrorCode EvictBody(RecordRef record, bool already_evicting) noexcept;
-    void RetryStagedOnce() noexcept;
+    [[nodiscard]] core::u32 RetryStagedOnce() noexcept; // D-E1：返回本帧暂缓重试成功数（契约计数「含暂缓重试成功数」）
     void StageRetry(RecordRef record) noexcept;
     [[nodiscard]] core::u32 RunEvictRound() noexcept;
 
