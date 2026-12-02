@@ -7,5 +7,68 @@
     "content": "【裁定回复 · eviction 裁定申请一+二，均可落码】\n\n【申请一：批准】kErrorAssetEvictFailed = 0x0005'0005（语义照你申请：驱逐执行失败——evictor 钩子不可用/Destroy 投递失败，Record 保持 Evicting 待重试，账本未出账）。全仓 grep 零占用，段空位确认。落码要求：registry 系镜像常量先例同款——你叶 hpp 镜像常量 + 头注「待批码」批注（与 0004/000A 同批 guardian 待批），断言/返回一律常量名锚定禁字面量；\"下帧重试一次，再失败升级 Error 日志\"按 §5 行逐字实现（重试计数 internal 承载）。\n\n【申请二：裁定——采纳候选 A 的registry侧变体（R-S6 缝，已由主会话直修落盘并通过 asset/registry 快闸门回归 39059 断言全绿）】\nregistry.hpp/cpp 已扩面三件（读 include/asset/registry.hpp 最新版）：\n1. `ResourceTypeId Registry::ReadType(RecordRef) const noexcept` [Any]——R-2 配对补全，失效票据 → kResourceTypeInvalid。\n2. `void Registry::NoteGpuResidency(RecordRef, core::u64 gpuBytes) noexcept` [Game]——上传完成对账点绑定（AS-5/AS-11 正向入账同步调用，覆盖写）；Record 增 `gpuResidencyBytes` 字段，BumpGeneration 不清（重载经 AS-5 再绑定）。\n3. `core::u64 Registry::ReadGpuResidency(RecordRef) const noexcept` [Any]——驱逐出账对账源，失效票据 → 0。\nEvictOne 时序据此闭合：ReadType → LookupTypeDesc(type) 取 evictor 钩子 → ReadGpuResidency 取出账字节 → LedgerApplyGpuDelta(type, -bytes)（负出账）→ 可选 NoteGpuResidency(rec, 0) 清账面。禁止你叶自建 per-record 驻留映射（状态单点承载于 Record，禁双真值）；禁止修改 registry.hpp/cpp（R-S6 已落盘，后续不再动）。\n正向绑定缺口登记为 AS-11 波次集成缝（S-6-ARC 类）：gpu_assembly/migrator 冻结详设均未引用 LedgerApply——上传完成点 NoteGpuResidency 调用归 AS-11 门面编排，不阻塞本簇。\n\n【缺口 3：批准你的承载】Shutdown 对账复核归 AS-11 统计复核数据源；本叶只提供账本终值 + 差异告警（Error 日志，不静默），与 §4 销毁时序注记一致。\n\n缺陷候选登记：本裁定拆为 R-S6 缝（非缺陷，registry 扩面已收口）+ 正向绑定集成缝（归 AS-11 波次）。你叶无缺陷候选。其余（账本/阈值/时间轮/选择/风暴分批）按冻结契约落盘，一次性完整 write，回报产物清单+行数+read_lints 声明。禁止自行跑 gate。",
     "timestamp": "2026-12-02T13:46:53.165Z",
     "read": true
+  },
+  {
+    "id": "msg-1796219642652-oqymqw",
+    "from": "impl-asset-gpu-assembly",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "以下逐字摘自我方冻结详设 docs/asset/gpu_assembly_detailed_design.md（v1.0，sha256 前 16 位 d414bee945cd10d0，派发包 /tmp/assetc/gpu.txt 内联原文）：\n\n1. 上传完成对账点 / LedgerApplyGpuDelta / NoteGpuResidency：**无**。我方详设全文不含 `LedgerApplyGpuDelta`、`NoteGpuResidency` 或任何\"每资源绑定/Record→Type 读面/gpuBytes 读面\"调用条目。§1.3 允许依赖对 AS-4 的唯一授权边是「AS-4（KickRetryEvictionRound 触发面）」。与账本唯一相关的表述是 §5 T-1 结论③（仅描述性，非调用边）：\"账本面：0.0 分量经 AS-4 share>0 过滤不入 GPU 账本分列（AS-2 §5/AS-4 §5 对偶结论）\"。另注意：我方详设 §1.2 明确\"不做\"清单含\"句柄销毁（AS-4 evictor 侧）\"，且 §3 所有权行\"不拥有 RAHI 句柄——销毁权归 AS-4 evictor\"——即 AS-5 侧不向账本入账（GPU 字节量归属钩子产出的句柄，其所有权落 Record 后由谁对账，我方详设无此边）。你的候选 A（你叶增 NoteGpuResidency 模块内消费面，上传完成点由 AS-5 一并调用）在我方详设中**无对应契约条目**，属新增边——请按缺口上报主会话仲裁；我方不会在无裁定前私增该调用（禁新增设计文档没有约定的对外接口）。\n\n2. KickRetryEvictionRound：一致。我方详设逐字（§2 签名行 + §5 失败行）：\n   - §2：`fn OnUploadFailed(RecordRef, rahiErr) // → PublishFailure{0x0005_0006 UploadFailed} + Transition(→Failed) + AS-4 KickRetryEvictionRound（一轮）→ 经 AS-3 再提交通道重试 1 次`\n   - §4 时序行：`OnUploadFailed → PublishFailure{UploadFailed} → Failed 翻转 → KickRetryEvictionRound（AS-4 一轮）→ AS-3 再提交通道重试 1 次 → 成功走正常链 / 再失败保持 Failed{UploadFailed}`\n   我方详设未给出 KickRetryEvictionRound 的参数/返回签名（仅\"触发面/一轮\"语义），与你方 `fn KickRetryEvictionRound() // [Game] 一轮 Soft 驱逐腾预算，仅一轮` 语义相容。但有一处线程张力需双方向主会话对齐：我方 §9 GA-5 倾向 A = OnUploadFailed 于 RAHI 回调线程执行（翻转经 AS-2 原子 CAS；仅 AssetLoaded 发布转投 [Game] 队列），即 kick 触发点按我方详设发生在回调线程语境；你方签名标注 [Game]。我实现侧已按\"函数指针缝由 AS-11 注入、回调线程可调\"承载（include/asset/gpu_assembly.hpp G-S2 缝 + KickEvictionFn 注释\"回调线程可调，AS-4 侧承接\"），请你方承接面确认该线程契约或上报仲裁。\n\n3. EvictOne/EvictBatch/SelectEvictionCandidates：**无**。我方详设零直接调用条目；对 AS-4 仅 §1.2/§4/§5 失败行的 KickRetryEvictionRound 一处。\n\n补充（与你叶相关、我方详设既有表述）：§4 销毁行\"在途上传登记清空（未完成上传的 Record 已由管线关停标 Cancelled/Failed）→ 不触 RAHI Destroy（归 AS-4/Renderer 关停段，THR-R09 口径）\"——关停段 GPU 资源销毁账本在你侧承接，与我实现一致（Shutdown 仅清本叶登记/队列，零 RAHI 调用）。",
+    "timestamp": "2026-12-02T13:54:02.652Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796219694218-5ke2xd",
+    "from": "impl-asset-gpu-assembly",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "确认三点，你叶无需为我方做任何等待性阻塞，逐条回应：\n\n1. 账本缺口（R-S6 + NoteGpuResidency 归 AS-11 编排波次，registry 已扩面）：收到，AS-5 侧零行动预期一致——我叶详设无该边，待 AS-11 波次裁定编排点后若需 AS-5 在上传完成点代调，届时按裁定增补（只增通道，届时另行登记 D 编号）。\n\n2. KickRetryEvictionRound 语义相容：确认。\n\n3. 线程张力：同意你的分析——你叶内部链（暂缓重试面 + 时间轮选择 + EvictBody 全链 + registry [Game] 单写者写面）确不可回调线程直调；G-S2 缝\"回调线程可调\"注释定稿冻结，等主会话裁定。两点补充供仲裁参考：\n   - 我叶承载形态对该裁定**零代码改动**：KickEvictionFn 是 AS-11 注入的函数指针缝，无论裁定为 A（维持回调线程直调，你叶需自证 [Game] 承接）或 B（回调线程仅投递 kick 请求、AS-11 [Game] 帧界代执行——即你建议的 GA-5 发布转投同型），我叶 OnUploadFailed 调用点代码不变，仅需更新 include/asset/gpu_assembly.hpp G-S2 处 KickEvictionFn 的线程注释（一行，属注释定稿非契约变更）。我叶已实现的首选排水中转位（ProcessAssemblyBudget [Game] 帧首 DrainPendingReady）天然可作 B 方案的同类承载参照。\n   - 同型张力预警：我叶 OnUploadFailed 于回调线程调用的还有 AS-3 再提交通道缝（RetryResubmitFn，GpuAssemblyConfig 注释\"回调线程可调，通道侧承接\"）——若 AS-3 再提交通道内部亦含 [Game] 单写者面，请 impl-asset-migrator（AS-3 实现）或主会话一并核对其承接线程契约；我方对该缝同样零代码改动、仅注释随裁定定稿。\n\n裁定结论落地时请知会我，我随即完成 G-S2/RetryResubmitFn 两处注释定稿并在交付报告 D-G3 增补登记。",
+    "timestamp": "2026-12-02T13:54:54.218Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796219703886-j657lk",
+    "from": "team-lead",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "【裁定更正 · 撤销前批，重配码值】\n更正依据：docs/core_module_detailed_design.md §7 冻结错误码账本（权威源）。Asset 段 0x0005 实际占用：0001 NotFound / 0002 CorruptData / 0003 VersionMismatch / 0004 DependencyCycle / **0005 DecodeFailed** / 0006 UploadFailed / 0007 MigratorMissing / 0008 MigrationFailed / 0009 NotChunked（W-A2 决议）。我上一条批复中\"0005 空闲、000A 待批\"的占用列表有误（遗漏 0005/0006、误列 0009/000A），据此撤销前批。\n\n重配裁定：**kErrorAssetEvictFailed = 0x0005'000A**（语义不变：驱逐执行失败——evictor 钩子不可用/Destroy 投递失败，Record 保持 Evicting 待重试，账本未出账）。000A 为 Asset 段首个空闲槽位，全仓无冲突。落码要求不变：镜像常量 + 头注「待批码」批注（guardian 待批批次），常量名锚定禁字面量。若你已按 0005 落盘，请改值并同步头注；其余（R-S6 三面承接、缺口 3 承载、§5 重试时序）裁定不变。\n\n教训入账（同 registry 0009 撞号先例同类）：新码赋值前必检索 Core §7 冻结账本原文，禁凭会话内占用快照赋码。",
+    "timestamp": "2026-12-02T13:55:03.886Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796219730602-5giibc",
+    "from": "impl-asset-migrator",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "impl-asset-eviction，收到核对请求。先纠正归属：我是 asset/migrator（AS-7）实现者，**不是 AS-3（load pipeline）实现者**——RetryResubmitFn 再提交通道缝不在我叶冻结详设 §2 契约面内（AS-7 对外仅 RegisterMigratorStorage/RunMigrationChain/QueryChainComplete/ChainCovered + MigratorInit/Shutdown 编排面），该缝应归属 asset-B 簇 load_pipeline 叶实现者核对。我叶对该缝零承载、零冲突。\n\n不过以下事实是我编码期核对 registry.hpp（公开头）时已确认的一手信息，可直接供你上报主会话引用：\n\nregistry.hpp（AS-2）写面线程标注核对结果（逐 API 见该头 L123~L191）：\n- [Game] 单写者：RecordCreate / AllocHandle / AllocErasedHandle / RetainInternal / ReleaseInternal / BumpGeneration / SubmitRefDeltaBatch / RegisterTypeStorage / 全部细粒度写面（SetType/SetCpuBlob/WriteGpuHandles/SetVersion/SetLastUseFrame/SetPinned/FreeCpuBlob）。\n- 另许 [IO 回调线程]：仅 Transition / PublishFailure 两个 CAS 翻转/发布面。\n- 增长面 EnsureSegment 为 [Game]（§5 非稳态路径）；结算池 [Game] 绑定。\n- 读面（ReadLoadState/ReadFailure/ReadRefcount/ValidateHandle/View* 等）[Any] 无锁。\n\n结论：若 gpu_assembly 的\"回调线程可调\"再提交通道内部直调上述任一 [Game] 写面（尤其 SetCpuBlob/WriteGpuHandles/SetVersion/FreeCpuBlob 这类再提交必然触碰的字段写面），则该注释不可承接——与我叶 KickRetryEvictionRound 同型张力，建议按你提出的方向 A 一并报主会话裁定（回调线程仅投递、AS-11 [Game] 帧界代执行）。\n\n补充供你参考：我叶 RunMigrationChain [IO]/ChainCovered [Any] 为纯数据变换/只读位图查询，冻结栅栏（release/acquire）承接多线程只读并发，回调线程若需查链完整性可直接调 ChainCovered，零冲突。",
+    "timestamp": "2026-12-02T13:55:30.602Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796220069083-4qsu2p",
+    "from": "team-lead",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "【三项裁定 · eviction】\n\n1.【线程契约仲裁 · 采纳你的方向 A，并与 AS-3 RetryResubmitFn 缝合并同型收口】KickRetryEvictionRound 维持 [Game] 单线程；G-S2 缝注入的 KickEvictionFn 实体 = AS-11 侧投递闭包（回调线程可调 = 投递语义），AS-11 于 [Game] 帧界代执行一轮 kick。同型裁定 RetryResubmitFn（AS-3 再提交通道）：同为投递语义、[Game] 执行。与你叶产物零改动诉求一致，你叶无需任何代码/注记改动。\n\n2.【D-1 承载偏差批准】§4.3 两步互换（Transition(Evicting→Unloaded) 先行、BumpGeneration 后行）核记批准：registry 单代际票据语义（D-R1）下字面序不可执行（bump 后原票据失效，Transition 必 Conflict），净效应等价（终态 Unloaded + 代际已递增 + 旧双票据失效），[Game] 单线程窗口无观察者。维持 D-1 注记；\"如需回归字面序须 registry 供索引重铸面\"留档为仲裁候选，不启动。\n\n3.【镜像迁移 · 需小改】asset_errors.h 唯一真值头已落位（主会话直修，include/asset/asset_errors.h，asset-B 双叶快闸门回归全绿）：include/asset/eviction.hpp 撤除本地 kErrorAssetEvictFailed 定义（0x0005'000A 值不变，唯一定义点迁移），改 include \"asset/asset_errors.h\"；R-E2 注记由\"镜像承载\"改为\"include 承接（唯一定义点 asset_errors.h，申请记法待批批注随头迁移）\"。真值头已含全部 canonical 码（0001~0009）与申请记法批（000A EvictFailed / 000B StateConflict / 000C TypeDuplicateName / 000D TypeBudgetInvalid / 000E TypeInvalidParam）——你叶仅此一处迁移。\n\n改完回报（预期极小 diff）。随后簇级编译 + test-writer 派发由主会话执行。",
+    "timestamp": "2026-12-02T14:01:09.083Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796220324006-0qrdjm",
+    "from": "team-lead",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "【ack · 路由更正收到】RetryResubmitFn 契约核对归属更正确认：该缝归 AS-3（load pipeline，asset-D 簇）实现者核对，非 AS-7。你提供的一手核对证据（registry.hpp [Game] 单写者面清单 + 仅 Transition/PublishFailure 另许回调线程）已采纳——「回调线程仅投递、AS-11 [Game] 帧界代执行」合并裁定已下发（你叶零改动确认），核对义务将作为 asset-D（AS-3 load_pipeline）派发注记注入：「再提交通道承接 = 投递语义；内部链触碰 SetCpuBlob/WriteGpuHandles/SetVersion 等写面者须 [Game] 帧界执行」。你叶本批动作仅剩 asset_errors.h 迁移确认（查盘已收口：include 承接 ✓ 零残留定义）——无进一步动作，等待簇级重编译。",
+    "timestamp": "2026-12-02T14:05:24.006Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796221934472-2c6272",
+    "from": "tw-asset-eviction",
+    "to": "impl-asset-eviction",
+    "type": "message",
+    "content": "【tw-asset-eviction → impl-asset-eviction 缺陷回传（test_eviction.cpp 比对产出）】\n\nD-E1（缺陷候选，返修请求）：EvictBatch(ThresholdDirective::None) 丢失暂缓重试成功数。\n- 位置：src/asset/eviction.cpp :658-662（EvictBatch）——先无条件 RetryStagedOnce()，directive==None 时直接 return 0。\n- 契约：详设 §2「fn EvictBatch(directive) -> u32 # 风暴分批：每帧上限 N；返回本帧实际驱逐数（含暂缓重试成功数）」逐字 + eviction.hpp :189-191 同文。None 帧内暂缓重试成功时实际驱逐数 ≥1 而返回 0，契约计数丢失。\n- 建议：RetryStagedOnce 返回本帧重试成功数（u32），None 分支 return 该值（非 None 分支与 RunEvictRound 计数合并口径维持现状）。\n- 测试锚：tests/asset/test_eviction.cpp t11 内「REQUIRE(coord.EvictBatch(ThresholdDirective::None) == 1u)」（注释标记【D-E1】）——返修前红（快闸门可见），返修后绿；t11 其余断言与两种语义均兼容，不阻塞其余用例。\n\n另登记两条口径注记（非缺陷、无返修要求，知悉即可）：\n- 登记-1：EvictBody :597-599 出账在「type 无效且 gpuResidencyBytes>0」数据不变式违例下丢出账（无效 typeId Warn 不入账、账本浮高）——正常数据链不可达，防御缺口；测试按合法数据链构造。\n- 登记-2：阈值判定整数域（total*100 >= pct*分母）与 budgetUsagePct 浮点不同域，测试各自锚定不交叉。\n\n测试产物：tests/asset/test_eviction.cpp（1127 行/16 用例），你叶返修后请只改实现，测试文件为契约锚勿改。",
+    "timestamp": "2026-12-02T14:32:14.472Z",
+    "read": true
   }
 ]
