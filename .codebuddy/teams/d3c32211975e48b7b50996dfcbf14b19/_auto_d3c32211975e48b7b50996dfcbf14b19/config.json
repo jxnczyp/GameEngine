@@ -189,20 +189,41 @@
       "name": "impl-scene-transition",
       "role": "scene/transition 叶编码",
       "sessionId": "c84d67f5408041f7b032fd6dfb16d6a3",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "impl-scene-facade@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "impl-scene-facade",
       "role": "scene/facade 叶编码",
       "sessionId": "fdd4a33a1134447389d7a3c52685c0a7",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "impl-asset-guid@_auto_d3c32211975e48b7b50996dfcbf14b19",
       "name": "impl-asset-guid",
       "role": "asset/guid 叶编码",
       "sessionId": "ee96ed63b8544354b4a1ab8bbe01ef95",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-scene-transition@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-scene-transition",
+      "role": "tw transition 测试编写",
+      "sessionId": "67219365893141de88af049d73d0c35c",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-scene-facade@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-scene-facade",
+      "role": "tw facade 测试编写",
+      "sessionId": "166485d957354c5e843b9ea9763f103d",
+      "status": "running"
+    },
+    {
+      "memberId": "tw-asset-guid@_auto_d3c32211975e48b7b50996dfcbf14b19",
+      "name": "tw-asset-guid",
+      "role": "tw guid 测试编写",
+      "sessionId": "3c798816b5754fa1be091df1ae627b22",
       "status": "running"
     }
   ]

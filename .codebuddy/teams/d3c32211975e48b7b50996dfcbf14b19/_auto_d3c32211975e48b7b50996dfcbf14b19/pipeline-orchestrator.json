@@ -394,5 +394,41 @@
     "content": "【#M12 收官回写完成 + scene-C 派发包已生成、3 实例已拉起】\n\n1. **pipeline_state.json 回写**：scene-B/profiler-B testing→tested（pipeline_runner.py update，叶状态同步确认）；next 复核就绪面正常（app-A pending 在场，scene-C 就绪）。\n2. **scene-C 派发包**：next --json 生成完整（3 叶提示词全文 34.2-39.8KB 内联，守卫核验：零再读/一次性 write/v1-frozen 全命中）+ 主会话前置注记拼装（冻结纪律通用注记 + facade 门面头共享起点纪律 + guid IoChannelPump 接线契约[C-ARB-6 划界/PF-F 三分口径/通道无 Shutdown 回收面]）。\n3. **3 实例已按方案 A 拉起**（module-implementer ×3 并行）：impl-scene-transition（预估 400 行）/ impl-scene-facade / impl-asset-guid。\n\n【scene-C 执行计划】3 实例回报 → 簇级整编（全 3 叶产物落齐后主会话编译验证——零再读纪律下集成正确性由簇级编译兜底）→ 通过置 testing → tw 派发（3 叶测试侧，沿用 scene-B 流程）→ fast → full 四态 → tested → 解锁 asset-B/C/D/E 波次。",
     "timestamp": "2026-12-02T10:28:17.456Z",
     "read": true
+  },
+  {
+    "id": "msg-1796208346730-c26fke",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【scene-C 簇级整编中段 · 三叶齐 + 预检归集】\n\n三实例回报齐（guid 205 行✓ / transition 444 行✓ / facade 470 行✓，行数全部达标，lint 各自零诊）。簇级 -fsyntax-only 预检归集：\n\n1. **asset/guid**：零错 ✓（偏差①②③已仲裁接受：asset.h 承接防 ODR / FixedStr16 本叶承载 / 哈希原语自足）；\n2. **scene/transition**：修后仅余 3 错 = :214 asset::Load/LevelResource/LoadFlags **演进面缺符号**（asset.h v1-frozen 未含，GATE-ASSET-MODULE-1 锁定预期，impl 注记预判精确吻合）——编码面零错；\n3. **scene/facade**：三处编码面错误 → 返修单 #1 已发（DecodeContext/DecodeResult 未限定名 / SF-1 预声明误落嵌套命名空间 / ecs::GetWorld 成员面误用为自由函数）；\n4. **双写冲突主会话直修闭环**：transition.hpp 本地 kErrorSceneTransitionBusy 与 facade 落位的 scene_errors.h 0002 同 TU 重定义（facade 协调点 1 精确命中）——transition.hpp 改 include scene_errors.h 承接唯一定义点，零语义变化。\n\n【scene-C testing 解锁路径裁定请求】transition 演进面 3 符号需 asset.h 扩面（asset-E 职责）——两选项：(a) scene-C 整编挂起至 asset-B 派发后 asset.h 演进面落位再闭合（顺延 but 零返工）；(b) 主会话按 asset 详设 §2.1 冻结契约逐字扩 asset.h 演进面三符号（提前承接 asset-E 职责的机械誊录，asset-E 落位时对齐核验）——建议 (a)（冻结纪律纯净性 + scene-C testing 面本身不含 transition 运行验证——tw 用例面同样依赖 Load 面真实语义，桩测试价值有限），你裁。facade #1 落位后复检，齐 → testing + tw×3 派发。",
+    "timestamp": "2026-12-02T10:45:46.730Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208454402-2iaomw",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【方案 (b) 执行完毕 · asset.h 扩面落位 + transition 复检零错】\n\n1. **asset.h 演进面扩面**（逐字誊录 §2.2）：LoadFlags（enum class : core::u32，None/Pinned/Warmup/PriorityHigh/NoDecompressFallback，ASSET-R03）+ Load<T>(Guid, LoadFlags) -> AssetHandle<T>（[Game] 立即返回/重复加载同句柄计数+1）。两处共享起点注记齐备（#M13 续一方案 (b) 裁定 / enum class 化偏离详设字面与 LoadState 先例同款 / 实现面链接缺位预期 + asset-E 对齐核验义务）。\n2. **勘误归档**：transition 3 错中 LevelResource 非缺面——scene/instantiate.hpp:48 已定义（scene-B 交付），transition.cpp 已 include，前报系 Load 未名解析连锁；真缺面仅 Load/LoadFlags 两符号——扩面后 **transition.cpp -fsyntax-only 零错** ✓。\n3. **在途**：facade #1（三处编码面错误）返修中。落位后簇级复检（三叶 syntax + 链接段替身口径）→ 齐 → testing + tw×3 派发。",
+    "timestamp": "2026-12-02T10:47:34.402Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208719232-kwnn9h",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【scene-C 簇级整编双段通过 · 消歧仲裁闭环 · 拉起 tw×3】\n\n1. **facade #1 验收**：三处返修点全部落位正确（SF-1 预声明移出嵌套至全局 asset 层级 + [SF-1 缝] 标注 / 限定名闭合 / GetWorld 面按 ecs.hpp 冻结契约逐字）。\n2. **上游冲突消歧仲裁（facade 报告项，主会话直修闭环）**：我此前扩面误将 §2.2 LoadFlags 以 enum class 重复定义——实证 decoders.hpp:34 struct LoadFlags（AS-6 v1-frozen）头注自证其为 §2.2 承载唯一定义点（位面 v1-evolving）→ **asset.h 撤回重复定义改 include 承接**（注记归档）+ transition 调用点 `LoadFlags{}` 零值构造（机械一处）+ include 位置修正（曾误入 namespace 内，自曝自修）。\n3. **编译段**：三叶 -fsyntax-only 零错（transition/facade/guid 全绿）。\n4. **链接段（替身口径缺符号清单收档）**：仅 Asset 实现面预期缺位——GetLoadState<LevelResource>/<LevelIR>（asset-B）/ SubmitRefDeltas（asset-D/E）/ Load（asset-B）/ RegisterResourceType（asset-E）/ GetLastTransitionCommitMs（S-4 已有，SF-2 核）——scene-B 测试闭包替身先例承接，tw 侧替身 TU 同口径。\n5. **scene-C → testing** + **tw×3 现在拉起**（module-test-writer，详设 §8 用例清单，替身纪律四件套适用性判定随回报）。",
+    "timestamp": "2026-12-02T10:51:59.232Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796209326582-xsnvno",
+    "from": "team-lead",
+    "to": "pipeline-orchestrator",
+    "type": "message",
+    "content": "【asset/guid tw #1 验收通过 · 两处主会话直修备案】\n\ngate fast 全绿（240455 断言 / 7 用例，DEBUG+RELEASE+NOEX 三态），rand 抽验绿。\n\n直修两处（实证驱动）：\n1. **include 缺失**（机械）：test_guid.cpp t01 镜像比对面用 kErrorCoreInvalidParam 但未 include——其唯一定义点 = core/binser.hpp:47（非 base_types）→ 补 include；\n2. **t07 值域设计缺陷**：MakeContent 长度 1-64 字节下 1 字节 content 值域仅 256 种，10 万样本期望碰撞 ≈1560 次——「完全重复碰撞=0」断言数学上不可成立（真碰撞取证实锤，非哈希缺陷——tw 同款序列独立探针 + 当前盘上 guid.cpp 复现 dup=0，且 128 位生日界 4×10^-29）→ 值域下限改 16 字节（注释登记：质量测试需 ≥2^128 值域，短串行为面归 t04 边界用例）。\n过程教训（供记档）：中途一次复验跑了未重编的旧测试二进制导致误判延续一轮——验证必须以重编后产物为准（旧二进制/过期快照教训同族）。\n\nguid 叶 = 收官（测试面）。tw transition/facade 两叶仍在途。",
+    "timestamp": "2026-12-02T11:02:06.582Z",
+    "read": true
   }
 ]

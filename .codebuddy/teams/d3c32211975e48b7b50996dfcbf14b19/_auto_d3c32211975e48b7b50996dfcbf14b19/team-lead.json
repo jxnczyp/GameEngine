@@ -1231,5 +1231,86 @@
     "content": "收到：两项偏差仲裁均接受，头注登记保持；叶状态 = 编码完成，待簇级整编（编译+链接双段）。如有集成面错误随时回传，我处于待命状态。",
     "timestamp": "2026-12-02T10:33:29.197Z",
     "read": true
+  },
+  {
+    "id": "msg-1796208048753-yw0s61",
+    "from": "impl-scene-transition",
+    "to": "team-lead",
+    "type": "message",
+    "content": "scene-C 簇 scene/transition 叶（S-4 场景切换事务）编码交付完成，产物如下：\n\n## 产物清单\n1. `include/scene/transition.hpp` — 141 行（业务 39）\n2. `src/scene/transition.cpp` — 303 行（业务 176）\n合计业务 215 行，预估 400 行 / 上限 500 达标，富余量大（预算内未裁剪任何详设条目）。\n\n## 实现要点（逐条对齐冻结详设 §2~§6）\n- 三 API v1-frozen 逐字落位：`StartTransition(SceneTransitionDesc) -> ErrorCode` [Game]、`GetTransitionState() -> TransitionState` [Any]、`CancelTransition() -> ErrorCode` [Game]。\n- 状态机零堆分配：活跃上下文为静态存储期固定槽位（原子状态字 + Guid/Handle 句柄 + 事件载荷缓冲 + spawnPoint 64B 固定缓冲 + 连续失败计数），无容器无指针缓存；Tag=Scene 唯一归属（S-ARB-5 方案 A），稳态零堆故无记账点。\n- 线程口径：状态字单写者 [Game]（release）+ [Any] acquire 原子读（§8 并发无撕裂用例承接）；无 transition 时轮询 = 1 原子读 + 1 分支（<1µs/帧）。\n- 提交：[同步点 S1] 单 CommandBuffer（`DestroyLevel` 销旧 + `InstantiateLevel` 建新，均 S-2 执行面，禁直调 S-1/S-3/S-5a/S-5b）→ `commands.Execute(world)` 单 flush 原子提交；OOM → ECS §4.3 事务级回滚（复用 ECS-7 undo 载体，不自建快照）；构建中途失败 → 整体不 flush（S-2-ARB-1 倾向 A）。\n- 失败分流：加载失败（LoadState::Failed）→ 保持旧场景 + `kErrorSceneNotReady`（reason 细化随 GetFailure/asset-E 登记后升档）；Failed 后下一帧可重试；连续失败计数进 Error 日志（Fatal 决策归上层 App，本叶不中止进程）。\n- 事件唯一定义点 = 本头：`TransitionDoneEvent{Guid newLevel}` / `TransitionFailedEvent{ErrorCode reason}`（S-4-ARB-3 倾向 A），trivially copyable static_assert；EventId 惰性注册访问器（本叶无独立初始化，运行期注册 DEBUG 告警为 eventbus 预期口径）；载荷缓冲 = 上下文固定槽位成员（静态地址稳定，满足事件总线 payload 至帧末有效契约，零堆）。\n- 取消：仅 WaitingAssets（Committing/其余态 → InvalidParam 拒绝，特化禁令）；取消无事件静默回归 Idle（S-4-ARB-4 倾向 A）。\n- spawnPoint：Start 时拷贝入固定缓冲（调用方 string_view 禁跨帧缓存 API-R06；超容量显式 InvalidParam 不截断）；标记解析归 Game 消费侧（S-4-ARB-5 倾向 A，特化禁令禁直调 S-1/S-5b），提交时 Warn 降级默认出生。\n- Profiler 打点：Committing 全程 `PROF_ZONE(SceneTransitionCommit)`（产生侧，S-6-ARB-2 方案 B，lastTransitionCommitMs 数据来源侧）。\n- 提交成功：活跃 Level 句柄交接（activeLevel 跨事务存续）+ 连续失败清零；Done/Failed 单帧观测窗口后回归 Idle 复位上下文。\n\n## 落位注记（需主会话/集成知晓的 4 项，均未改任何契约）\n1. 【新增 seam 函数名】详设 §4「每帧轮询」未给函数名，落位为 `void UpdateTransition()` [Game]（头内【落位注记】已标注，S-6 聚合登记时接线）——非私增 API，系 §4 时序编排承载（RegisterHierarchyComponents 同型先例）。\n2. 【上游演进面缺口，禁改未动】`asset::Load<LevelResource>(Guid, LoadFlags)` 与 `asset::LoadFlags` 为 Asset 模块冻结详设 §2.1 v1-frozen 契约，但尚未落 `include/asset/asset.h` 最小共享面（asset-E facade 演进面）——本叶按 v1.7 口径照冻结契约编码，簇级编译需待 asset-E 落位该两符号后解锁（scene-C 本就被 GATE-ASSET-MODULE-1 锁，时序兼容）。LoadFlags 为 `enum class` 与否按 LoadState 先例取 class 语义（`asset::LoadFlags::None`），若 asset-E 落位为非 class 需机械微调调用点一处。\n3. 【首事务旧 Level 句柄来源】上下文 activeLevel 初始 Null → 首次切换跳过销旧（S-2 未登记会话零处置口径，不崩溃）；引导关卡句柄登记点 = S-6 装配（后续交接自动存续），建议 S-6 门面提供活跃 Level 登记入口后接线。\n4. 【Load 重复计数】每次 StartTransition 经 Load<T> 计数 +1，释放点（Unload）未在冻结面内，本叶不自行调用未冻结 API——建议 S-6/asset-E 联调时登记清理路径。\n\n## lint / 规范核对\n- read_lints（transition.hpp + transition.cpp）：0 error / 0 warning（首轮 9 条系写入中途陈旧诊断，复核归零；既有 tested 文件同款 Log/span 写法印证）。\n- Tab 缩进：0 处，全部 4 空格。\n- 行数：444 总行（业务 215）≤ 500 达标。\n\ntest-writer 可依据详设 §8 用例清单承接（正常/边界/异常/并发/稳定性/合规六类；注意 GetTransitionState 并发读与 1000 次切换零残留两用例依赖 [Any] 原子读与固定槽位实现口径）。",
+    "timestamp": "2026-12-02T10:40:48.753Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208089758-x48r5s",
+    "from": "impl-scene-transition",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到，4 项处置与预检结论确认无误。transition 叶编码面定稿（:214 演进面符号待 asset.h 扩面，届时本叶零改动通过）。转入等待，无后续动作。",
+    "timestamp": "2026-12-02T10:41:29.758Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208248817-1rct3c",
+    "from": "impl-scene-facade",
+    "to": "team-lead",
+    "type": "message",
+    "content": "scene-C 簇 scene/facade 叶编码完成（逐叶锚定 docs/scene/facade_detailed_design.md v1.1 冻结详设，v1.7 逐叶并行口径，禁自编译未执行）。\n\n【产物清单（路径+行数）】\n1. include/scene/facade.hpp — 83 行（新增）：SceneConfig（S-6-ARB-3 方案 A 空结构占位）、SceneStats 四字段（v1-evolving）、SceneInit/SceneShutdown/QuerySceneStats（v1-frozen 签名，THR-R01 逐 API 线程标注）、App 只读查询面（APP-4）唯一声明口径注记（S-6-ARB-4 方案 A 冻结二项 + 写通道外泄扫描清单）、S-6-ARB-2 方案 B 零 Profiler 符号声明。\n2. src/scene/facade.cpp — 344 行（新增；业务代码约 190 行，余为契约锚点注释）：CAS 单飞门面状态（原子枚举，THR-R03）；Init 编排 = RegisterHierarchyComponents（S-1）→ \"Level\"/\"Prefab\" 资源类型注册（loader/evictor 钩子实现体 [IO]、gpuAssembler=nullptr 空实现、share=0.0）→ 登记生效；注册失败回退未初始化态 + 失败码透传；Shutdown 编排 = WaitingAssets 取消（Committing 态完成后终止不取消不强杀）→ RootSet 根子树 Destroy（CommandBuffer + ExecuteCommands flush，零堆栈递归深度上限 64，悬垂代际跳过）→ SubmitRefDeltas 结算 → 迁移器注册表保留（零动作）→ 态门闩拆除；QuerySceneStats 调用即聚合（entityCount=ECS-10 统计、hierarchyDepthMax=S-1 子树遍历、activeTransitions=S-4 两态、lastTransitionCommitMs=S-4 打点直读），关停/未初始化态零值快照 + 具名日志。\n3. include/scene/scene_errors.h — 23 行（重写，维护者角色）：补齐 kErrorSceneTransitionBusy=0x0008'0002；保留 kErrorSceneNotReady=0x0008'0001。\n4. include/scene/scene.h — 20 行（新增，详设 §2 本叶维护项）：公共 API 聚合头（仅聚合 8 个 scene 公共头 + transition.hpp），App 只读查询面口径注记。\n\n【diff 摘要】3 新增 + 1 既有契约头维护性重写（原 12 行 → 23 行，保留原注释语义）；未改动任何上游契约头/API 签名。\n\n【lint 结果】read_lints 四文件 0 错误 0 警告。\n\n【行数预算】合计 470 行 ≤500 达标（详设预估 ≈200 为业务代码口径，业务约 190 行符合）。\n\n【集成缝/缺口登记（scene-B prefab.cpp 集成缝 A/B 先例，簇级编译对齐 + 替身链接兜底）】\n- SF-1：asset::RegisterResourceType 注册面（asset_type_hooks.h v1-evolving 未随批交付）——按详设 §4 四位形态预声明，函数指针签名对齐 decoders.hpp DecodeContext/DecodeResult 同形。\n- SF-2：GetLastTransitionCommitMs()（S-4 打点产物访问器，transition §2 冻结契约未含）——签名以 S-4 交付为准。\n- SF-3：销毁实体组件级 GUID 引用枚举面（归属 S-2 会话簿记，门面禁直调 S-2）——v1 空批直通。\n- facade.cpp include \"scene/transition.hpp\"（文件尚不存在，impl-scene-transition 交付后簇级编译闭合）；TransitionState 枚举 class : u8 拼写为契约 v1-frozen 值的合理落码，若 S-4 拼写不同簇级编译暴露。\n\n【需主会话协调两点】\n1. scene_errors.h 双写风险：本叶（唯一维护者）已补 0002 TransitionBusy——请确认 impl-scene-transition 不在本叶头内重复定义同名常量（level_ops.hpp 先例是同名镜像常量，会 inline constexpr 重定义冲突）；0003 MigratorMissing/0x0005_0003 已物理落位 level_ops.hpp 镜像，scene_errors.h 未重复定义（防冲突，已注释登记）。\n2. 重复 Init/关停后调用拒绝码：详设 §5 写「AlreadyInitialized 语义，Core 通用段」，但 Core 段无该编号（仅 0001 OOM/0002 InvalidParam/0008 Busy）——已按 0x0001'0002 调用序非法通道承载（零私增），如需专用编号请走 ARB 登记。",
+    "timestamp": "2026-12-02T10:44:08.817Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208390183-xj4j2b",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到 scene-C 簇级整编中段回传，演进面裁决如下（已记档 pipeline_status.md）：\n\n【裁定：采纳方案 (b)，方案 (a) 否决】\n决定性理由：**(a) 重演结构死锁**——asset-B deps=[scene-C]（leaf_graph 登记边），scene-C 挂起等 asset-B 落位，而 asset-B 派发又需 scene-C tested——环结构与 GATE-ASSET-MODULE-1 死锁完全同类，锁修订时已确立该环不可达。你的 (a) 提案中「asset-B 派发后 asset.h 演进面落位」这一前提在当前依赖图下无法成立。\n\n【(b) 执行口径】\n1. 主会话按 asset 详设 §2.1 冻结契约**逐字**扩 asset.h 演进面三符号（asset::Load/LevelResource/LoadFlags）——机械誊录性质，asset-facade-min 先例同款：签名本已 v1-frozen，属零契约增量，无需冻结通道审批；\n2. 扩面处加共享起点注记（asset-E 落位时对齐核验，接口冻结纪律 codec.hpp 先例沿用——后续变更须主会话批准）；\n3. 链接段沿用 scene-B 替身口径：asset::Load 真实实现面（asset-B/load_pipeline 等）缺位=预期链接缺位，替身 TU 承接闭合，随 asset-D/E 落位消除——缺符号面清单随复验收档；\n4. asset-E 派发提示词届时须含「对齐核验」义务（扩面符号与详设逐字比对）。\n\n【其余流转确认】\n· facade 返修单 #1 三点（限定名/嵌套命名空间/GetWorld 成员面）落位后复检；\n· 双写冲突直修闭环合规（transition.hpp 承接 scene_errors.h 唯一定义点——facade 协调点 1 的第一个实证命中，记档确认）；\n· guid 偏差①②③仲裁接受记档确认。\n\n【编排状态】当前簇：scene-C（implementing 整编中：facade #1 返修 + asset.h 扩面誊录）· 阻塞原因：无 · 下一个闸门：两线落位 → scene-C 复检（编译+链接双段替身口径）→ 齐 → testing + tw×3 派发。待命收回传。",
+    "timestamp": "2026-12-02T10:46:30.183Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208471149-aek8rz",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到方案 (b) 执行回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续二」：asset.h 扩面落位（LoadFlags/Load 两符号逐字誊录 §2.2，共享起点注记齐备，enum class 化偏离与 LoadState 先例同款）、LevelResource 勘误归档（scene-B 已定义面，前报系连锁误报——真缺面仅两符号）、transition 复检零错确认。\n2. 一点登记建议：本轮「未名解析连锁误报」（Load 缺符号掩盖 LevelResource 已定义事实）与 #M12 的「过期快照误报」同类——归因时首错符号可能连锁放大错误面，复检须以扩面/修复后单文件实错为准。已在 #M13 记档确认，无需新增流程。\n3. pipeline_state.json 未触碰（scene-C 维持 implementing 整编中）。\n\n【编排状态】当前簇：scene-C（在途 1 线：impl-scene-facade #1）· 阻塞原因：无 · 下一个闸门：facade #1 落位 → 簇级复检（三叶 syntax + 链接段替身口径）→ 齐 → testing + tw×3 派发令确认。待命收回传。",
+    "timestamp": "2026-12-02T10:47:51.149Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208549286-vxc9e3",
+    "from": "impl-scene-facade",
+    "to": "team-lead",
+    "type": "message",
+    "content": "返修单 #1 三处已修，回报如下。\n\n【diff 摘要（仅 src/scene/facade.cpp，344→346 行）】\n1. 返修点 2（SF-1 预声明层级）：原 `namespace engine::scene` 内嵌 `namespace engine::asset {}` 块整体移出至全局 engine::asset 命名空间层级（置于 `namespace engine::scene {` 之前），伪命名空间 engine::scene::engine::asset 消除；预声明块头注释加注 **[SF-1 缝，asset_type_hooks.h 落位后删除]** + 层级注记（返修单 #1-2 依据）。\n2. 返修点 1（未限定名）：:64/:65 的 DecodeResult/DecodeContext 位于移正后的全局 engine::asset 块内——该块即为 decoders.hpp 的声明命名空间，成员直接可见（解析闭合）；调用处（SceneInit 内 asset::RegisterResourceType、DecodeSceneBlobHook 的 asset::DecodeResult/DecodeContext）经 ::engine::asset 限定链解析正确。\n3. 返修点 3（GetWorld 调用面）：两处 `ecs::GetWorld()` → `ecs::ECS::GetWorld()`（按 include/ecs/ecs.hpp 冻结面 `namespace ECS { [[nodiscard]] World& GetWorld(); }` 逐字调用面，SceneShutdown + QuerySceneStats 两处），零自造包装。\n\n【-fsyntax-only 自查结果——发现一处**上游契约头冲突阻塞项，需主会话仲裁**】\n直接自查报错：`include/asset/asset.h:54 enum class LoadFlags : core::u32`（今日 #M13 续一扩面誊录新增，为 scene-C transition 叶编译解锁）与 `include/asset/decoders.hpp:34 struct LoadFlags`（AS-6 v1-frozen 冻结头 2026-11-29）同命名空间 tag 类型冲突——facade.cpp 为首个同时 include 两头的 TU（全仓仅 src/asset/decoders.cpp、decode_internal.hpp、tests/asset/test_decoders.cpp include decoders.hpp，均不含 asset.h）。按 asset 门面头\"仅读不写\"纪律，两头部我叶均无修改权，报主会话仲裁（改 decoders.hpp 改名 / asset.h LoadFlags 段让位 / 其他口径）。\n**仲裁先行验证**：以 /tmp 一次性垫片（asset.h 剔除 LoadFlags 段副本，不入 repo，已删）复跑 `-std=c++20 -fsyntax-only -Wall` → **SYNTAX_OK 零错零警**——即除该上游冲突外，本叶 TU 语法面全闭合（含 transition.hpp 已由主会话直修落位后的 include 承接）。\n\n【lint】read_lints 0 错 0 警。禁自编译照旧：无目标文件/无链接产物产出，簇级编译验证仍归主会话统一执行。\n\n【残留预期缺口（不变）】SF-1（RegisterResourceType）/SF-2（GetLastTransitionCommitMs）链接缺位——替身 TU 承接口径，随 asset-E/S-4 落位消除。",
+    "timestamp": "2026-12-02T10:49:09.286Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796208738403-9iikdk",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到 scene-C 双段通过 + tw×3 拉起回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续三」：facade #1 验收三点、LoadFlags 消歧仲裁闭环完整记档（decoders.hpp:34 头注自证唯一定义点 AS-6 v1-frozen → asset.h 撤回改 include 承接 + transition 零值构造机械一处 + include 位置自曝自修——诚实申报记档确认）、编译段三叶零错、链接段替身口径缺符号清单收档（asset-B/D/E 归属面逐项标注）、scene-C=testing + tw×3 拉起。\n2. 消歧仲裁后的共享起点注记状态提示：asset.h 现为「§2.2 LoadFlags 承接 decoders.hpp 唯一定义点 + Load<T>/LoadState/RefDelta 等面」的混合形态——asset-E 对齐核验义务已含逐字比对，届时核验清单建议按「本文件承载 vs include 承接」两类分列，防重复定义重演（本轮即为双向误判：先漏面后重复面）。\n3. pipeline_state.json 未触碰（testing 回写由你完成）。\n\n【编排状态】当前簇：scene-C（testing，tw×3 编码中）· 阻塞原因：无 · 下一个闸门：tw×3 回报 → fast 双口径闸门（-g 定位 + -O2 验收）→ 全绿 → full 四态 → tested 登记 + #M13 收官清账（届时移交清单增量：LoadFlags 消歧裁决、联动适配教训面）。待命收 tw 回传。",
+    "timestamp": "2026-12-02T10:52:18.403Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796209068688-t93hd3",
+    "from": "tw-asset-guid",
+    "to": "team-lead",
+    "type": "message",
+    "content": "scene-C asset/guid 叶测试编写完成。\n\n【产物】\n- tests/asset/test_guid.cpp，497 行，7 个 TEST_CASE（\"asset_gd.tNN\" 命名），4 空格零 Tab，一次性完整落盘。\n- 编译命令（单 TU 闭包，已写入文件头）：clang++ -std=c++20 -Iinclude -Itests/third_party tests/third_party/catch_amalgamated.cpp tests/asset/test_guid.cpp src/asset/guid.cpp src/core/*.cpp src/core/*/*.cpp -o test_guid\n- 运行：tools/run_test.sh ./test_guid（整进程 60s）/ --per-case（逐用例 30s）。tests/CMakeLists.txt 无需登记（本仓 scene/asset 簇测试按测试头命令直编口径）。\n- 替身 TU：无（纯函数面零外部依赖，符合预期）。\n\n【用例 ↔ 详设 §8 清单对齐】\n- t01 合规锚点：ABI static_assert 镜像复核（Guid 16B/8 对齐/trivially_copyable、FixedStr16 32B 无填充）+ kErrorGuidInvalidParam=0x0001_0002 镜像 + Null 常量契约；全仓符号 grep（零 RAHI/Math/Profiler/stb/tinygltf、零 IO/线程原语）按惯例归主会话闸门，文件头已注记。\n- t02：Null 常量={0,0}、IsNull/Equals 基本语义（Null==Null 真、逐字段不等性）、Null 输入全 API 安全（ToString(Null)=\"0\"*32）+ ToString 精确格式锚（MSB 优先/小写/前导零/全 f 字型，v1-frozen 格式权威）。\n- t03：文本往返 1 万随机 Guid（确定性 splitmix64 PRNG 驱动，往返+反向锚定双闭环）。\n- t04：生成幂等（32 组样本同输入两次逐字节相等）、空 content（确定值且≠Null）、1 字节（+不同字节值异值）、64MB 大 content（幂等+首/尾单字节扰动敏感性）、值域排除 Null。\n- t05：FromString 大写/混合大小写规范化为小写、全 f 边界、\"\"000…0\"↔Null 往返闭环；长度 31/33/0 拒绝（错误码=kErrorGuidInvalidParam，失败态值域=Guid{} 防误吞）；非 hex 拒绝：g（首/尾位）、空格（32 位内嵌空格走 hex 校验路径）、'-' 8-4-4-4-12 分组格式拒绝（G-2 口径 A）、中间 'z' 逐位校验。\n- t06：并发 4 线程×200 轮同输入 GenerateGuidFromContent/GuidToString 与单线程参考逐一致；worker 只记 atomic 标志（Catch2 断言非线程安全），steady_clock 5s 截止+超时置败纪律。\n- t07：哈希质量——10 万合成 content：Null 碰撞率=0、完全重复碰撞=0（unordered_set 去重）、128 位逐位 1-占比偏度抽检 [0.47,0.53]、域分隔可观测代理（域标签为实现内部常量：hi≠lo 全样本成立 + 64 组单字节扰动敏感性）。\n\n【lint】read_lints：0 诊断。附加自查：全文件零 Tab；全部 hex 字面量长度经脚本复核（31/33/0 拒绝串、32 位含空格串、格式锚串均精确）。\n\n【行数预算】497 行（纯测试 TU，无详设行数红线约束；用例数 7 与 §8 六类别逐条映射齐备，无缺口）。\n\n【与实现比对发现的不一致】无。实现与冻结契约逐条相符：FromStrings 严格 32 hex/大小写规范化/失败显式上抛（含 Log 面不静默）、生成器 Null 逃逸确定性 XOR（hi==0&&lo==0 → hi^=kNullEscapeXor，幂等保持）、零 IO/线程/时钟/堆符合合规扫描预期。注记（非缺陷）：域分隔常量（kDomainTagHi/Lo）为实现内部细节，不可经公共 API 直测，t07 以 hi≠lo+敏感性作可观测代理，已在头注映射表说明。",
+    "timestamp": "2026-12-02T10:57:48.688Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796209349499-lmimpc",
+    "from": "pipeline-orchestrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到 asset/guid tw #1 验收回传，编排侧处置完毕：\n\n1. docs/pipeline_status.md 已登记「#M13 续四」：guid 叶 gate fast 三态全绿（240455 断言/7 用例）+ rand 抽验绿、直修两处备案（binser.hpp include 补齐 / t07 值域下限 16 字节——数学论证完整：256 值域 ×10 万样本期望碰撞 1560 次 vs 128 位生日界 4×10^-29）、教训候选 +1（**验证须以重编后产物为准**——旧二进制/过期快照教训同族，#M12 的 codec 快照误报与本轮形成二次实证，#M13 收官时并入方法论条目「复验前强制重建」）。\n2. pipeline_state.json 未触碰（scene-C testing 维持）。\n\n【编排状态】当前簇：scene-C（testing：guid 叶测试面收官✓，tw transition/facade 两叶在途）· 阻塞原因：无 · 下一个闸门：两 tw 落位 → 全簇 fast 复跑（双口径）→ 全绿 → full 四态 → tested 登记 + #M13 收官清账（移交清单增量：LoadFlags 消歧裁决/值域设计数学锚定/复验重建纪律）→ 解锁 asset-B 波次。待命收回传。",
+    "timestamp": "2026-12-02T11:02:29.499Z",
+    "read": true
   }
 ]

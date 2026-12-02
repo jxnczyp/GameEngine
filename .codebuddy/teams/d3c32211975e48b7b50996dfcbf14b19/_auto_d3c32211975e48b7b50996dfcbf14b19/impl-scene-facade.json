@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "id": "msg-1796208332553-ksxk10",
+    "from": "team-lead",
+    "to": "impl-scene-facade",
+    "type": "message",
+    "content": "【impl-scene-facade 返修单 #1 · 簇级预检三处编码面错误（主会话 -fsyntax-only 实证）】\n\n你叶双写协调点 1 已由主会话直修闭环（transition.hpp 原本地定义与 scene_errors.h 同 TU 重定义——改 include 承接唯一定义点，你叶 scene_errors.h 0002 定义保持）。协调点 2（AlreadyInitialized → 0x0001'0002 调用序非法通道）仲裁接受，零私增口径正确。\n\n你的编译面三处错误（SF 缝预声明面落码问题，机械修）：\n1. **:64/:65/:216 等未限定名**：`DecodeResult`/`DecodeContext` 在 engine::scene 命名空间内未加 `asset::` 前缀（编译器提示 ::engine::asset::DecodeResult 在场）——预声明段全部加限定或改 include decoders.hpp 用限定名；\n2. **:216/:223 RegisterResourceType 不可见**：错误信息显示落位成了 `engine::scene::engine::asset::` 嵌套命名空间——SF-1 预声明段被写进了 facade.cpp 的 namespace engine::scene 内部嵌套 namespace engine::asset {} 块——**移出**：预声明应在全局 engine::asset 命名空间层级（或直接 include 对应头，若 asset_type_hooks.h 缺则维持预声明但放对层级）；注意这同时会与真 asset 模块后续落位冲突，预声明块须标注 [SF-1 缝，asset_type_hooks.h 落位后删除]；\n3. **:277 ecs::GetWorld 面误用**：`engine::ecs::GetWorld` 非自由函数（ECS::GetWorld 为 ECS 实例成员）——查 ECS §2.9 冻结契约正确调用面（经会话/注册表入口取 World），按契约原文修，禁自造自由函数包装。\n\n修后自查：-fsyntax-only 零错（除 SF-1 若 asset_type_hooks.h 缺失的预期缺口外全闭合；如预声明层级修对后 :216 仍报不存在 = 预声明写对了但调用处限定错，逐点核对）。回报 diff 摘要 + lint，禁自编译照旧（主会话统一簇级验证）。",
+    "timestamp": "2026-12-02T10:45:32.553Z",
+    "read": true
+  }
+]

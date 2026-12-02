@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-02T02:26:51",
+  "updated_at": "2026-12-02T02:53:13",
   "arbitration": {
     "blocked": {}
   },
@@ -151,11 +151,11 @@
     },
     {
       "id": "scene/transition",
-      "status": "frozen"
+      "status": "testing"
     },
     {
       "id": "scene/facade",
-      "status": "frozen"
+      "status": "testing"
     },
     {
       "id": "app/config_source",
@@ -399,7 +399,7 @@
         "scene-A",
         "scene-B"
       ],
-      "phase": "pending"
+      "phase": "testing"
     },
     {
       "id": "asset-A",

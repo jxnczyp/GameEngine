@@ -14,6 +14,7 @@
 #pragma once
 
 #include "asset/asset_handle.h"
+#include "asset/decoders.hpp"
 
 #include <cstdint>
 #include <span>
@@ -43,6 +44,24 @@ enum class LoadState : core::u8 {
     Failed,
     Evicting,
 };
+
+// ---- §2.2 LoadFlags（v1-frozen，ASSET-R03）-----------------------------------
+// 【主会话直修 2026-12-02，#M13 续二消歧仲裁】本头首版扩面曾以 enum class 重复
+// 定义 LoadFlags——与 decoders.hpp:34 struct LoadFlags（AS-6 v1-frozen 2026-11-29，
+// 其头注自证"语义联动详设 §2.2"= 详设 §2.2 LoadFlags 的模块内唯一定义点，位面
+// v1-evolving 只增）同命名空间 tag 冲突（facade.cpp 首个双头 TU 实证）→ 撤回
+// 本头重复定义，改经 include 承接：Load<T> 的 flags 形态 = struct LoadFlags{bits}
+// （位面承载，None = 零值构造 LoadFlags{}；Pinned/Warmup/PriorityHigh 等位随
+// asset-E 演进登记）。enum 形态偏离归档为详设字面 vs AS-6 承载形态的既有裁决。
+
+// ---- §2.2 Load<T>（v1-frozen）------------------------------------------------
+// 【主会话扩面誊录 2026-12-02，#M13 续一方案 (b)】按详设 §2.2 逐字签名：
+// [Game] 立即返回，O(依赖图登记)；重复加载 = 返回同一句柄（引用计数+1）。
+// 句柄可长期缓存；解引用经注册表代际校验；热重载不改变句柄（ASSET-R05）。
+// 实现面（asset-B load_pipeline 等）随 Asset 模块波次落位——链接缺位为预期
+// （scene-C 整编替身 TU 承接闭合，随 asset-D/E 落位消除，缺符号清单收档）。
+template <typename T>
+[[nodiscard]] AssetHandle<T> Load(Guid guid, LoadFlags flags);
 
 // ---- §2.2 GetLoadState（v1-frozen）-------------------------------------------
 // [Any] O(1)：注册表代际校验原子读面；未 Ready 即返语义由调用方轮询重试驱动
