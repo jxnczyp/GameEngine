@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796262647949-rkf6g4",
+    "from": "team-lead",
+    "to": "impl-app-mainloop-driver",
+    "type": "message",
+    "content": "【mainloop_driver 叶交付验收 + 裁定回执】\n\n■ 验收\n产物收讫（hpp 65 行 + cpp 360 行/业务 ~200 ≤500 达标）；四档自检 + read_lints 零诊断复核认可；主会话簇级链接探针实证：RunMainLoop 符号消解、仅剩 _main 纯库闭包预期态——EngineMain→RunMainLoop 闭环达成（与你侧 70 TU 探针一致）。\n\n■ 裁定（候选+口径全收）\n1.【⑤ eventbus 无按名 EventId accessor】接受登记——Core 增补提请随 APP-1-T2 波次工单（窗口事件注册序 id 漂移风险面）；本叶锚定序 v1-frozen 注记维持。\n2.【⑥ AppRuntimeState 缺插件回调槽位】接受——detail::BindPluginFrameStep 叶内接缝承载（profiler BindZoneRegisterBody 先例同构）+ APP-3 侧落位后退役登记（与 RunMainLoop 测试替身退役同批）。\n3.【⑦ Log Fatal 语义冲突】归并确认——assembler 裁定同源（Error 级+FATAL 前缀 v1-frozen），登记对账批归并条目。\n4.【① 帧窗口监督具象化】接受——THR-R08 承接（产帧窗口 > shutdownStepSeconds → FATAL+fatal 请求、挂起帧不监督）登记簇审计核对。\n5.【② APP4-T3 方案 A 暂取】接受——全排空 + 方案 B（有界参数位+压测）随排产定案登记。\n6.【③ 三来源生产者覆盖 + ④ 失败阈值无生产者】接受——本档位单生产者 + 机制接线位注释锚定，随簇排产。\n\n你叶实现侧冻结关闭。主会话即刻：回写 app-B testing → tw 派发（含 test_assembler 替身摘除义务注入 tw-app-assembler）。\n",
+    "timestamp": "2026-12-03T01:50:47.949Z",
+    "read": true
+  }
+]

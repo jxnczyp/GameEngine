@@ -43,5 +43,23 @@
     "content": "【知会 · 无需改码】test-writer 对你的叶完成测试交付（test_migrator.cpp 14 用例），闸门验证中。SKIP-1 已裁决：你实现完全正确——「多级链 v1→v2→v3 用例不可构造」系详设 §8 与 persistence vCurrent==1 的跨叶矛盾（:304 toVer>vCurrent 拒绝行为按 §2 契约正确），已批准 test 侧 fromVer=0 合成档口径，多级链补测登记 DEF-M1 归 AS-9 vCurrent≥3 后补（asset-D/E 波次）。你的 Err 路径释放入参 blob、MakeErr ctx 预格式化、detail:: 限定等实现口径全部被测试面验证通过。本叶闸门受宿主 XProtect 扫描风暴间歇干扰（与你产物无关），已在早前轮次达成三态全绿+trap 2/2，收官复跑由主会话择机执行。继续待命，无需动作。",
     "timestamp": "2026-12-02T15:51:45.451Z",
     "read": true
+  },
+  {
+    "id": "msg-1796258648261-3zykmo",
+    "from": "team-lead",
+    "to": "impl-asset-migrator",
+    "type": "message",
+    "content": "【M-DEF-1 返修单（ASAN 实证，migrator 叶重开）】\n\n■ 缺陷（ASAN heap-use-after-free 实锤）\nMigratorState 静态实例析构期 UAF：`~MigratorState()`（migrator.cpp:47）MemFree 读已释放内存（asset arena 64MB region 内偏移 26912B）——__cxa_finalize 静态析构序触发。\n- 触发路径实证：子进程完整 EngineMain 周期（装配→替身主循环→AssetShutdown）后 exit——AssetShutdown 释放 arena，但 MigratorState 静态实例仍驻留（Shutdown 清表未销毁实例），析构期对悬垂 arena 指针 MemFree → UAF → SIGABRT（rc=134）。\n- 主进程路径被 atexit AssetShutdown 收口覆盖（config_source RegisterExitHook 先注册先析构序）+ 非 ASAN 档静默（UAF 读无行为差异）——故三态闸门全绿未显形，ASAN × 子进程路径暴露。\n- 复现：TW_CHILD_MODE=child-full-cycle bin/app_asan \"*冷启关停泄漏*\"（app/assembler 测试二进制 ASAN 档）。\n\n■ 返修方向（你叶自查落位，候选）\na) AssetShutdown 内显式销毁 MigratorState 静态实例（placement destroy 或 unique_ptr::reset 形态——Shutdown 清表扩展为实例收口，kShutdown 终态再 Init 走重建路径——注意与 D-F3 解冻重建面协同：MigratorInit 重建需实例重建，确认无重入矛盾）；\nb) MigratorState 改函数局部静态 + 析构安全化（MemFree 前有效性锚——不推荐：掩盖序问题）。\n裁定倾向 a（序收口内聚于 AssetShutdown 单点，符合「生命周期闭环归编排面」先例）。\n\n■ 验收\n回执（四档自检 + 行数 δ + a/b 选型理由 + D-F3 协同确认）→ 主会话 ASAN 复验（child-full-cycle 40 抽样 rc=0 + 零 AddressSanitizer 报告）→ asset/migrator 闸门环回归（既有基线零回归）→ 计入 app-A 收官闭环。\n",
+    "timestamp": "2026-12-03T00:44:08.261Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796261615591-bysgvz",
+    "from": "team-lead",
+    "to": "impl-asset-migrator",
+    "type": "message",
+    "content": "【M-DEF-1 验收通过——migrator 收官闭环】\n\nASAN 复验：app/assembler 全量 22 用例 291 断言 rc=0 零 AddressSanitizer 报告（UAF 消除实证——child-full-cycle 40 周期子进程路径 + 全链回归）。migrator 闸门环全绿（三态 + trap，210 断言）。\n\n备注：回归红灯期间 DEBUG 档 137 现象定性 = XProtect 扫描窗口暂态（同二进制等待 20s 后全绿复现，tw-asset-migrator 环境噪声判断正确）；测试侧账面守恒适配（tw-asset-migrator 4 处）已验收——根因方向取证反转（liveCount=3 为链调用内惰性重建吸账残留）与你 placement 收口 + 惰性重建语义一致。\n\n行数 364 登记。你叶完整闭环，冻结关闭。\n",
+    "timestamp": "2026-12-03T01:33:35.591Z",
+    "read": true
   }
 ]

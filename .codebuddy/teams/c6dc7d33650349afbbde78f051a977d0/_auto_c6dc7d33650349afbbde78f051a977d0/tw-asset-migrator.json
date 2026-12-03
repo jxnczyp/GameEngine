@@ -7,5 +7,23 @@
     "content": "【SKIP-1 裁决 + 闸门返修记录 · test_migrator 交付接受】\n\n1.【SKIP-1/口径-1 裁决】跨叶契约矛盾确认成立：persistence.hpp 四格式 vCurrent==1（逐字）+ migrator.cpp:304 toVer>vCurrent 注册拒绝 ⇒ 最大链长=1，详设 §8 多级链（v1→v2→v3）用例前置条件当前不可满足——非你的用例缺陷，也非 migrator.cpp 编码缺陷（:304 拒绝行为按 §2 契约正确）。裁定：**fromVer=0 合成档口径批准**（实现无 fromVer≥1 校验，注册/执行/位图全路径零特例——你 TU 现行口径维持）；多级链补测登记为 DEF-M1 缺陷候选（前置 = AS-9 vCurrent≥3 或格式扩展落位，归 asset-D/E 波次派发注记 + 仲裁留档）。已同步知会 impl-asset-migrator（无需改码）。\n2.【SKIP-3 裁决】core::Result v1-frozen 无消息域确认——深层码经 MakeErr ctx 通道（不静默）+ 两类失败码区分断言承接，集成期 AS-2 发布契约原因链补全，维持你的定性。\n3.【SKIP-2/4/5 与口径-6/7】定性全部认可（内置集空表锚定 t09 / 去重归 AS-2 / 集成行归集成期 / 合规静态扫描归闸门 / RELEASE 具名路径不单列）。\n4.【闸门返修记录（主会话直修，均已在文件内注记）】① t04 双口径2 断言基准错：XOR 自逆 f∘f=identity，比对基准应为原输入 src（原比对 once 有误）；② t11 r1/r3 期望值错：XorFn 结果 = 载荷 XOR 0x5A，原比对未变换 wantIn；③ 5 处 const core::Result<OwnedBuffer> 去 const（value.Free() 非 const，asset-B persistence 同型）；④ gate.py _run 加 137/139 环境抖动重试挡板；⑤ run_trap_tests 改造：trap 用例按名逐个短跑验证（137/139 重试）+ EXPECT_GUARDS 登记 migrator=2。当前宿主 XProtectRemediator 扫描风暴致 SIGKILL/SIGSEGV 间歇（与你的产物无关），migrator 叶已在早前轮次达成 DEBUG/RELEASE/NOEX 三态全绿 + trap 2/2 守卫 OK，闸门收官将在扫描窗口结束后复跑确认。\n5.【SKIP 清单质量】本次 SKIP 定性完整度高（口径编号+定性+承接面三段式），作为 asset-C 后续 tw 回报模板。",
     "timestamp": "2026-12-02T15:51:40.637Z",
     "read": true
+  },
+  {
+    "id": "msg-1796259176253-wc2q84",
+    "from": "team-lead",
+    "to": "tw-asset-migrator",
+    "type": "message",
+    "content": "【M-DEF-1 连带适配单（migrator 闸门回归红灯，测试侧适配，实现侧语义更正确不动）】\n\n■ 红灯实况\nasset/migrator 闸门回归：fast DEBUG exit=137（SIGKILL 超时）+ `REQUIRE(AssetLiveCount()==before)` 展开 `3 == 0`（多用例，:638/644/648/655/659/666/669/676/681/686 全组 FAIL 面）；full RELEASE 137/NOEX 134。\n\n■ 根因（主会话已取证）\nM-DEF-1 返修（MigratorState placement 显式收口）语义变更：MigratorShutdown 现于收口点**全量 MemFree 归还表缓冲**（旧函数局部静态 = Shutdown 清表但缓冲保留进程级存续）。你测试侧 `MigratorRegistryFresh(){ MigratorShutdown(); }` 每用例起点收口 + `AssetLiveCount()`（MemQueryStats(Tag=Asset).liveCount）账面守恒锚——before 取点落在收口边界前（上轮用例残留表缓冲节点入账），收口后 liveCount 归 0 → before/actual 错位（`3==0`）。头注「快照窗口须避开注册/Shutdown 面」注记存在但用例编排踩中收口边界。\n\n■ 适配裁定\n实现侧语义更正确（收口单点全清 = M-DEF-1 裁定面），**测试侧适配**：①各账面守恒用例的 before 取点移至 MigratorRegistryFresh()（收口）之后、首个资产注册之前（同一堆状态窗口内 before/after 守恒成立——收口后表缓冲 0 起账）；②跨用例「liveCount 恒定」类断言（如有全局账面对账）改为「收口后归零」锚（M-DEF-1 全清语义的正面验证——顺手补一条收口全清回归锚）；③头注登记 M-DEF-1 语义变更（Shutdown = 实例收口全量归还；Shutdown 后再 Init = 惰性 placement new 重建，D-F3 协同口径）。\n④ 137 SIGKILL 超时面：核对是否守恒断言失败级联死循环/等待——适配后如仍有超时另行列证。\n\n■ 验收\n适配回报（改动面 + 双口径自验）→ 主会话 migrator 闸门环重跑 + ASAN 复验确认（M-DEF-1 已在 app/assembler ASAN 全量 22/22 零报告验证通过）→ asset/migrator 收官闭环 + app-A 收官闭环。\n",
+    "timestamp": "2026-12-03T00:52:56.253Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796261619554-ig4oo6",
+    "from": "team-lead",
+    "to": "tw-asset-migrator",
+    "type": "message",
+    "content": "【M-DEF-1 连带适配验收——migrator 收官闭环】\n\n闸门环全绿（fast DEBUG 210 断言 + full 三态 exit=0 + trap 通过）。适配 4 处验收：收口归零回归锚 + warm-up 吸账探针窗口方案正确；根因方向取证反转（liveCount=3 = 链调用内惰性重建吸账残留，非 before 落收口前）采信并回填适配单记录。\n\nDEBUG 137 定性收口：XProtect 扫描窗口暂态（同二进制等待 20s 全绿复现实证）——环境噪声非缺陷，与先例同族留档。你叶完整闭环，转待命（质询响应面维持）。\n",
+    "timestamp": "2026-12-03T01:33:39.554Z",
+    "read": true
   }
 ]

@@ -524,7 +524,11 @@ TEST_CASE("cmd_parse 未知参数宽容计数去重", "[config_source][cmd][unkn
 TEST_CASE("build 归并三源优先级与重入拒绝", "[config_source][build][merge]") {
     // ---- probe-guard：已占坑（先前用例成功构建）→ SKIP --------------------------
     if (ProbeBuiltFlag() == kErrorAppAlreadyExists) {
-        SKIP("BuiltFlag 已占坑（整进程模式下归并主用例外的成功消费用例让位）");
+        #if defined(__cpp_exceptions)
+            SKIP("BuiltFlag 已占坑（整进程模式下归并主用例外的成功消费用例让位）");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（gate NOEX 口径；主会话直修 2026-12-02，test_runtime DEBUG-only 守卫先例同族）
+        #endif
     }
 
     TempDir dir;
@@ -624,7 +628,11 @@ TEST_CASE("build 归并三源优先级与重入拒绝", "[config_source][build][
 TEST_CASE("build 清单缺失软降级默认兜底", "[config_source][build][soft_degrade]") {
     // ---- probe-guard（见文件头注）----------------------------------------------
     if (ProbeBuiltFlag() == kErrorAppAlreadyExists) {
-        SKIP("BuiltFlag 已占坑（整进程模式下让位归并主用例；--per-case 下全量执行）");
+        #if defined(__cpp_exceptions)
+            SKIP("BuiltFlag 已占坑（整进程模式下让位归并主用例；--per-case 下全量执行）");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（gate NOEX 口径；主会话直修 2026-12-02，test_runtime DEBUG-only 守卫先例同族）
+        #endif
     }
     // 清单缺失 → NotFound 软降级：内置默认 + 命令行兜底构建成功（裁定锚⑥）
     const std::string_view args[] = {
@@ -659,7 +667,11 @@ TEST_CASE("build 清单缺失软降级默认兜底", "[config_source][build][sof
 TEST_CASE("build assetRoots 缺省回填 AssetsRoot", "[config_source][build][backfill]") {
     // ---- probe-guard（见文件头注）----------------------------------------------
     if (ProbeBuiltFlag() == kErrorAppAlreadyExists) {
-        SKIP("BuiltFlag 已占坑（整进程模式下让位归并主用例；--per-case 下全量执行）");
+        #if defined(__cpp_exceptions)
+            SKIP("BuiltFlag 已占坑（整进程模式下让位归并主用例；--per-case 下全量执行）");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（gate NOEX 口径；主会话直修 2026-12-02，test_runtime DEBUG-only 守卫先例同族）
+        #endif
     }
     // 无清单 + 命令行零 assetRoots → ③ 默认回填 = core::Paths::AssetsRoot()
     const std::string_view args[] = {"--workerCount=2"};
@@ -680,7 +692,11 @@ TEST_CASE("build assetRoots 缺省回填 AssetsRoot", "[config_source][build][ba
 TEST_CASE("build 并发调用恰一成功余者拒绝", "[config_source][build][concurrency][stress]") {
     // ---- probe-guard（见文件头注）----------------------------------------------
     if (ProbeBuiltFlag() == kErrorAppAlreadyExists) {
-        SKIP("BuiltFlag 已占坑（整进程模式下让位归并主用例；--per-case 下全量执行）");
+        #if defined(__cpp_exceptions)
+            SKIP("BuiltFlag 已占坑（整进程模式下让位归并主用例；--per-case 下全量执行）");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（gate NOEX 口径；主会话直修 2026-12-02，test_runtime DEBUG-only 守卫先例同族）
+        #endif
     }
     // §8 并发：BuildEngineConfig 并发调用 = 恰一成功占坑，余者 AlreadyExists
     // （装配前窗口契约）。线程参数按值捕获（陷阱 #8）；等待带 steady_clock 截止

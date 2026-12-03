@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstddef>
+#include <new>
 
 namespace engine::asset {
 namespace detail {
@@ -52,9 +53,27 @@ struct MigratorState {
     bool inited = false;             // [Game] Init 幂等守卫（单写者，无需原子）
 };
 
+// ---- 实例承载（M-DEF-1 返修，裁定方向 a）----------------------------------------
+// 原形态 = 函数局部静态对象：隐式析构挂 __cxa_finalize——AssetShutdown 已释放
+// arena 后静态析构期 MemFree(raw_) 读已释放内存 = heap-use-after-free 实证
+// （ASAN × 子进程 full-cycle 路径；主进程路径被 atexit 先注册先析构序掩盖）。
+// 收口形态：对齐静态存储 + 显式 placement new/destroy——生命周期闭环归编排面
+// 单点（MigratorShutdown 显式析构 = 容器缓冲于堆存活期内全量归还），静态析构期
+// 零 MemFree；再 Init 经访问器惰性重建（D-F3 解冻重建面协同——重建即重走
+// 构造，与解冻语义零重入矛盾）；未收口即退出的路径遗留表缓冲 = 静态存储期
+// 存活（无悬垂释放，非 UAF 形态）。
+namespace {
+
+alignas(MigratorState) std::byte g_migrator_storage[sizeof(MigratorState)]; // 对齐静态存储（internal linkage）
+MigratorState* g_migrator_instance = nullptr; // nullptr = 未构造/已收口（重建走访问器惰性 placement new）
+
+} // namespace
+
 [[nodiscard]] MigratorState& MigratorRegistryState() noexcept {
-    static MigratorState state; // 进程级存续（对齐 Scene S-5b 口径，详设 §3 逐字）
-    return state;
+    if (g_migrator_instance == nullptr) {
+        g_migrator_instance = new (g_migrator_storage) MigratorState(); // 进程级存续（对齐 Scene S-5b 口径，详设 §3 逐字）
+    }
+    return *g_migrator_instance;
 }
 
 // ---- vCurrent 判定（M-4 方案 A：AS-9 常量唯一事实源【D1】）----------------------
@@ -226,12 +245,22 @@ void MigratorInit() {
 }
 
 void MigratorShutdown() noexcept {
-    detail::MigratorState& state = detail::MigratorRegistryState();
+    if (detail::g_migrator_instance == nullptr) {
+        return; // 幂等（未构造/已收口 no-op）
+    }
+    detail::MigratorState& state = *detail::g_migrator_instance;
     state.frozen.store(false, std::memory_order_release);
     state.table.Clear();      // 注册表节点归还引擎堆（Tag=Asset，进程级关停释放）
     state.chain_cache.Clear();
-    state.keys.Clear();       // 键登记清空（缓冲保留，进程级关停释放语义由 Clear 承接）
+    state.keys.Clear();       // 键登记清空（Clear 保留缓冲；紧随显式析构整实例收口）
     state.inited = false;
+    // M-DEF-1 方向 a：实例收口内聚于 Shutdown 单点——容器缓冲（HashMap 表 +
+    // Vector 键登记，含 Clear 保留段）在本调用点（堆存活期内）经析构全量
+    // MemFree 归还；此后静态存储零析构（placement new 形态无 __cxa_finalize
+    // 钩子），悬垂 arena 指针路径结构性消除。调用时序契约 = AS-11 AssetShutdown
+    // 编排（堆存活期内）——与既有清表时序同一单点，无新增编排面。
+    state.~MigratorState();
+    detail::g_migrator_instance = nullptr;
 }
 
 // ---- 注册落库（AS-11 RegisterMigrator 下发面）------------------------------------

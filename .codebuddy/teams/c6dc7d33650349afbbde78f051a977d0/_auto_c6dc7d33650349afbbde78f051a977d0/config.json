@@ -140,20 +140,41 @@
       "name": "tw-app-config-source",
       "role": "编写 app/config_source 叶测试",
       "sessionId": "384ce9919656488d80e2b9c5d35f5e82",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-app-assembler@_auto_c6dc7d33650349afbbde78f051a977d0",
       "name": "tw-app-assembler",
       "role": "编写 app/assembler 叶测试",
       "sessionId": "db6dbdae16ec47ed93193141f578c4a3",
-      "status": "running"
+      "status": "completed"
     },
     {
       "memberId": "tw-app-platform-entry@_auto_c6dc7d33650349afbbde78f051a977d0",
       "name": "tw-app-platform-entry",
       "role": "编写 app/platform_entry 叶测试",
       "sessionId": "34e5f975730e43e8853bd37f15685eaa",
+      "status": "completed"
+    },
+    {
+      "memberId": "impl-app-mainloop-driver@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-app-mainloop-driver",
+      "role": "实现 app/mainloop_driver 叶",
+      "sessionId": "d2fc98ad6905407bba602dafcb105339",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-app-mainloop-driver@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-app-mainloop-driver",
+      "role": "编写 app/mainloop_driver 叶测试",
+      "sessionId": "599b2357ec734c229efdfd3e0e554948",
+      "status": "completed"
+    },
+    {
+      "memberId": "int-audit-r1@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "int-audit-r1",
+      "role": "全局一致性校验审计",
+      "sessionId": "e33d229bb5f14c58be2081adb04629e6",
       "status": "running"
     }
   ]

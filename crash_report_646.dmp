@@ -1,0 +1,27 @@
+KESTREL crash report (internal simplified format; DG-1 pending)
+signal=SIGABRT pid=646 threadKey=8584323840 threadName=
+== memtag stats ==
+tag 0: liveBytes=1048576 liveCount=1 allocRatePerSec=2 peakBytes=2097152
+tag 1: liveBytes=0 liveCount=0 allocRatePerSec=272 peakBytes=32265952
+tag 2: liveBytes=4560264 liveCount=17 allocRatePerSec=17 peakBytes=4560264
+tag 3: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 4: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 5: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 6: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 7: liveBytes=737280 liveCount=2 allocRatePerSec=34 peakBytes=1407207
+tag 8: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 9: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 10: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 11: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 12: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 13: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 14: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 15: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 16: liveBytes=3473664 liveCount=41 allocRatePerSec=41 peakBytes=3473664
+tag 17: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 18: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+tag 19: liveBytes=0 liveCount=0 allocRatePerSec=0 peakBytes=0
+== zone tail ==
+== event queue snapshot ==
+== log snapshot ==
+log-tail accessor unavailable (base_types BT-1 synchronous backend); durable log = file/console sink

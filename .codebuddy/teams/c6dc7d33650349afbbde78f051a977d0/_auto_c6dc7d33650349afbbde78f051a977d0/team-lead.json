@@ -844,5 +844,167 @@
     "content": "【app/assembler 返修验收回执】（裁定 4 项确认，无需再改动——返修已于裁定前落地并回报 tw）\n\n1. DEF-1：已按裁定 1 供入 06 §2 typeBudgets——与 AssetConfig 转译同域一处承载（InitAsset 单点：ioThreadQuota/scanMode/manifestRoot=assetRoots 首根/watchRoots 借用视图/typeBudgets 全部同函数编排）；kAssetTypeBudgets[4] 匿名空间编译期常量（ktex 0.5625/kmesh 0.25/kmat=kanim 0.09375，06 §2 份额 ÷ Asset 管辖 80% 归一化，精确二进制小数注册序累加恒 1.0 零残差）；缺项类型=0.0（T-1 口径）+ Scene S-6 0.0 分量兼容已头注登记。\n2. DEF-2：已重置 pluginCount/pluginRegistered/plugins[]——承载位与裁定的\"TeardownModule/冷启回清路径重置\"语义等价（RunAssemblyPhases 开局重置 = 每冷启周期装配入口唯一路径，覆盖 TeardownModule 后重入面）；工厂实例静态期承载零 delete 口径不变（重置仅清指针簿记不触实例）；职责分离已头注注明（g_registry 声明登记面 append-only 不动 vs g_assembly 插件入账簿记周期性重置——RegisterGameModule 计数独立于装配承载）；phaseAssembled 未动（tw 实证面勿动口径）。kPhaseTable 相位位次重入面：表为 constexpr 编译期常量，重入零状态，位次断言（dependsOn 单调性 DEBUG KASSERT）每次装配入口 AssertPhaseTable 复跑，无重入漂移面。\n3. 观测项 4 条：确认非本叶返修面，随簇审计波次归属域裁定，我叶无动作。\n4. RunMainLoop 替身：确认按裁定为测试 TU 承载（我叶未实现/未桩化 APP-4 接口——契约纪律面），app-B 交付后摘除登记随主会话。\n\n验收数据：src/app/assembler.cpp 业务行 = 347（返修前 337，δ=+10；合计侧 466→476，cpp 侧 ≤500 持续达标）；四档 -fsyntax-only -Wall -Wextra 全绿；read_lints 零诊断；零 Tab。返修面零契约变更（internal 编排细节，头文件四件未动）。可翻转。",
     "timestamp": "2026-12-02T23:53:58.559Z",
     "read": true
+  },
+  {
+    "id": "msg-1796256709924-z4a0z3",
+    "from": "tw-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【tw-app-assembler 更新回报 · app/assembler 叶测试（返修后）】\n\n■ 状态：per-case 21/22 绿（0 TIMEOUT）｜1472 行｜read_lints 零诊断｜DEBUG/RELEASE/trap 三档编译+运行全验｜产物 tests/app/test_assembler.cpp\n■ 运行方式（重要，已入头注）：二进制须落两级目录（如 <repo>/bin/）——EngineRoot=exe.parent.parent（platform.cpp InitPathsOnce），/tmp 一级落位 → GUID 扫描根 /assets 不可建。实测命令：clang++ -std=c++20 -Iinclude -Itests/third_party tests/third_party/catch_amalgamated.cpp tests/app/test_assembler.cpp src/app/assembler.cpp src/app/config_source.cpp src/core/*.cpp src/core/*/*.cpp src/asset/*.cpp src/asset/*/*.cpp src/scene/*.cpp src/ecs/*.cpp src/rahi/*.cpp src/rahi/backends/null/*.cpp src/rahi/backends/vulkan/*.cpp src/profiler/*.cpp -o bin/test_assembler && tools/run_test.sh bin/test_assembler --per-case --order decl\n\n■ DEF-1/DEF-2 返修验证：均已翻转 ✓（装配全链达阶段 5、多冷启 pluginCount 不累积、故障注入+回滚链全绿）。1 文件改动、零契约变更，返修质量确认。\n\n■ 需主会话仲裁：DEF-3（跨叶契约冲突）\n- asset/scene 门面 Shutdown = 终态（「Shutdown 后重建面不存在」——tests/asset/test_facade.cpp:146 契约登记先例；scene facade.cpp:205-210 同族）→ 进程内仅一次完整装配-关停周期。\n- 与 app 详设 §8「1000 次冷启关停无泄漏」直接冲突（轮次 1 AssetInit 恒败 0x10002；Core/Profiler/ECS 已实证可重 Init）。\n- 毒化半径：t13 千次冷启 [stress]（本套唯一失败用例，保持契约忠实写法作实证）+ 整进程 --order decl 模式（首个完整周期后全部装配面用例恒败——per-case 模式不受影响，故 per-case 为主跑口径）。\n- 仲裁方向：A. asset/scene 供解冻重建公共面（D-F3 惯用法泛化，最贴详设但涉两叶契约变更）；B. §8 压测口径改判（千进程 or 单会话子集循环）；C. 装配器会话感知跳过（语义可疑不推荐）。裁定后我侧测试无需改动即翻转/适配。\n\n■ 本轮测试侧修正（登记备查，均实证驱动）：用例自持插件登记守卫（per-case 双模式兼容）/ 主线程 MarkCurrentThreadAsIO + GUID 扫描根补建（asset harness 先例同族）/ Dev 在席清单预置（规避 D-F2 合成清单对 IO 池依赖——ioThreadQuota=0 缺省下 IoSubmitPoll 永不确认）/ t10 三来源改子进程承载 / t08 镜像上下文 plugins[] 实例填充（EXC_BAD_ACCESS 实证）。\n\n■ 覆盖面（21 绿）：装配顺序矩阵+位次/Editor 裁剪态/阶段 0/2 组件/2 系统（读写集→ExitCode=3）/阶段 3 损坏清单上抛/关停逆序+插件前置位/回滚仅步进已装配段/子进程卡死退出码 3+零后续析构（atexit 标记缺席）/迟到确认到期认领/退出码映射全路径/运行态移交快照/用户退出三来源（子进程）/fatal→3/OnUpdate 零消费/合规五连（RAHI 符号/GetNativeHandle/internal 符号/平台宏/契约头唯一定义点）。\n\nSKIP 清单 S1~S7 与 trap 申报（EXPECT_GUARDS=0）不变，详见文件头注。待 DEF-3 仲裁。",
+    "timestamp": "2026-12-03T00:11:49.924Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796256721182-fp1ux1",
+    "from": "impl-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【DEF-3 仲裁提请 + 实现叶影响面分析】（tw-app-assembler 回传，跨叶契约冲突，实现侧待裁决不擅动）\n\n一、实证面复核（与 tw 诊断一致）\n- asset 门面终态契约：AssetInit 仅从 kUninitialized CAS（src/asset/facade.cpp），lifecycle=kShutdown 后一切 API 拒绝——第二周期 RunAssemblyPhases 阶段 3 Asset 行恒败 0x10002，装配全链不可达；scene 同族（SceneInit 关停态拒绝）。\n- 冲突本质：app 详设 §8「1000 次冷启关停无泄漏」要求进程内逐周期重 Init 全模块行；Core/Profiler/ECS 已实证可重 Init，asset/scene 契约即终态。这是详设间冲突（app §8 vs asset/scene 生命周期契约），非我叶编码缺陷——我叶 InitAsset/InitScene 步按契约逐字调用，无偏差。\n\n二、三方向实现叶影响面（供裁决）\n- 方向 A（asset/scene 供解冻重建公共面）：最贴详设（D-F3 判例\"解冻重建惯用法编排封装仅公共面组合优于冻结时序重释\"同构——asset-E 已有 RegisterMigrator 解冻重建回放先例面）；但涉两叶契约变更，须回 asset/scene 冻结评审环 + guardian 裁决；我叶改动 = InitAsset/InitScene 步前置解冻调用（一行级编排），其余零动。\n- 方向 B（§8 压测口径改判：千进程 or 单会话内子集行循环）：零代码变更，零契约变更；代价 = 进程内重复冷启降格为 Core/Profiler/ECS 子集循环，\"全模块行千次冷启\"规格语义弱化，需 app 详设 §8 措辞修订（主会话权）。\n- 方向 C：同意 tw\"语义可疑不推荐\"——会话面感知使装配序产生条件分支，破坏 kPhaseTable 单一真源正向迭代不变式，且掩盖上游契约问题。\n\n三、我叶倾向（供参考）：A > B >> C。若裁决 A：请 asset/scene 域按 D-F3 惯用法出解冻重建公共面（建议形态 = 幂等 EnsureInitStyle 编排面而非裸 lifecycle 回置原语——回置原语易被绕过状态清扫），我叶随裁决即改即验（预估 <1h 含四档复检）；若裁决 B：我叶零改动，t13 用例措辞随测试侧改判（千进程承载）。\n\n四、毒化面现状知悉：--per-case 21/22 绿 + 三档编译全过已收讫；整进程 decl 毒化与 t13 保持契约忠实写法作实证——正确处置。测试侧配套修正 5 项登记备查知悉（含 t08 镜像 plugins 空防护登记：确认真实路径 g_assembly.plugins 恒已填充，无实际风险）。\n\n请主会话/guardian 裁决方向，我叶随时响应。",
+    "timestamp": "2026-12-03T00:12:01.182Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796256753020-d4tiq4",
+    "from": "impl-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "DEF-3 方向 B 裁定收讫，我叶零改动确认（InitAsset/InitScene 契约逐字调用维持，kAssetTypeBudgets 供入与 pluginCount 重置两项返修不受裁决影响）。「上游冻结优先 + 无实证消费面不立项」判据与我分析一致——A 的扰动半径（两簇冻结契约 + 全下游回归）确实不匹配 v1 无消费面的现状，B 是正确的最小动作面。我叶侧状态冻结：347 业务行、四档自检全绿、read_lints 零诊断、DEF-1/DEF-2 已翻转。待 tw t13 适配回报 → 闸门环 → app-A 簇 tested，我叶无待办。",
+    "timestamp": "2026-12-03T00:12:33.020Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796256863411-gofyfb",
+    "from": "tw-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【tw-app-assembler · DEF-1/DEF-2 翻转验证回执 + 整进程全绿被 DEF-3 阻塞（需仲裁后再进闸门）】\n\n■ 翻转验证（重编后双模式实测）\n- per-case（--per-case --order decl，22 用例）：21 绿 / 1 失败 / 0 TIMEOUT。原 10 失败面逐项：t05 ✓ t05b ✗ t06 ✗ t08 ✓ t09 ✗ t10 ✓ t12 ✗ t13 ✗ t14 ✓ t15 ✓ —— 7/10 翻转，3 个残留失败（t05b/t06/t12+t13）全部同根因 = DEF-3。\n- DEF-2 KASSERT 中止消除确认 ✓：整进程 --order decl 不再于 pluginCount 溢出中止（此前 t10 附近 KASSERT「静态注册表溢出」进程中止，现全程跑完 22 用例出汇总）。DEF-1 确认 ✓：装配全链达阶段 5（t05 装配顺序矩阵断言全绿）。\n- 整进程：17/22（5 失败 = t05b/t06/t09/t12/t13，全部携带实证日志「AssetInit 重复调用拒绝 0x10002——AlreadyInitialized」）；进程尾「libc++abi: terminating」（静态析构期中止，终态门面 + 残留分配，同属 DEF-3 伞下观测）。\n\n■ DEF-3 阻塞说明（前报已详述，此处只给闸门相关结论）\n- 根因：asset/scene 门面 Shutdown=终态（「Shutdown 后重建面不存在」，asset test_facade.cpp:146 契约登记 + scene facade.cpp:205-210 同族）→ 进程内仅首个完整装配-关停周期可跑；Core/Profiler/ECS 重 Init 已实证无碍。\n- 因此「整进程 --order decl 全绿」在 DEF-3 仲裁落地前不可达——这不是 app 叶单方可修项（我叶测试已契约忠实，无需改动）。t13 千次冷启同理恒败于轮次 1。\n- 仲裁方向三选一（前报）：A. asset/scene 供解冻重建公共面（最贴详设，涉两叶契约变更）；B. §8 压测口径改判（千进程 or 单会话子集循环）；C. 装配器会话感知跳过（语义可疑不推荐）。\n\n■ 闸门进环建议\n- 若闸门按 per-case 口径跑：app/assembler 当前 = 21/22，t13 一例 DEF-3 红灯——要么裁定后翻转，要么主会话给 t13 打 DEF-3 豁免位再进环。\n- 若闸门按整进程口径跑：DEF-3 未裁定前必红（5 失败 + 进程尾中止），建议 DEF-3 裁定后再进闸门环，避免误判为 assembler 叶实现缺陷。\n- 我侧随时可接：裁定 A/B/C 任一后，测试适配工作量 ≤30 分钟（A 需 asset/scene 返修先行；B 改 t13 编排+头注口径；C 不推荐）。\n\n数据点：tests/app/test_assembler.cpp 1472 行、零诊断、DEBUG/RELEASE/trap 三档编译+运行全验、0 TIMEOUT；二进制落位 bin/（EngineRoot 两级目录约束，头注已登记）。",
+    "timestamp": "2026-12-03T00:14:23.411Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796257482987-vtlkxl",
+    "from": "tw-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【tw-app-assembler · DEF-3 裁定 B 落地完成——t13 双面承载交付，per-case 22/22 全绿】\n\n■ 交付摘要（tests/app/test_assembler.cpp 更新至 1524 行，read_lints 零诊断）\n- 三档编译+全量复验全绿：DEBUG / RELEASE / trap 均 **22/22（0 失败 0 TIMEOUT）**，per-case 主跑口径。\n- t13 重写为裁定 B 双面承载（[stress] 标签维持，实测 9.6s < 30s per-case 预算）：\n  ①单会话多装配尝试：首周期完整装配+关停 → 第二周期 RunAssemblyPhases 显式终态拒绝，具名锚 `error == 0x0001'0002`（AssetInit AlreadyInitialized 镜像）+ 失败路径回清零残留（ECS 归零校验）——RunAssemblyPhases 簿记重置面（DEF-2）连带回归验证；\n  ②泄漏验证面：复用 [.child] 基建新增 `child-full-cycle` 子用例，子进程完整冷启→主循环替身→关停周期 ×kChildCycleSamples=40 抽样（裁定 B 预算内降档锚 ≤50），父侧 waitpid 记账零孤儿零信号、子进程值域 ExitCode==0 逐轮断言；内部 steady_clock 截止 24s 超限显式失败（不静默降档）。\n- 面①降级分支：整进程声明序下会话被前置用例终结时降级为同一终态锚验证 + 回清守卫（双模式兼容，实证修正——首版降级分支漏回清致 ECS 留守）。\n\n■ 双模式终态\n- per-case（主闸门口径）：**22/22 全绿**。\n- 整进程（参考口径，头注已登记语义）：18/22——残留 4 失败 = t05b/t06/t09/t12，均为「进程内第二+完整会话」字面断言，按裁定 B 属语义正确面（门面进程级单次生命周期），非缺陷；进程尾 libc++abi 中止已随 t13 回清修复消除（rc=42 干净退出）。是否需要我叶把这 4 例也做会话感知降档可再议——建议维持契约忠实写法 + 主闸门 per-case 口径进环。\n\n■ 头注已同步登记：裁定 B 全文（进程模型/详设勘误流转/双面承载口径/降档锚依据）、STRESS_SCALE→kChildCycleSamples 常量迁移、[.child] 四例清单。\n\napp/assembler 叶测试侧已就绪，可进主会话 assembler 闸门环。",
+    "timestamp": "2026-12-03T00:24:42.988Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796257500628-7zyn46",
+    "from": "impl-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "tw-app-assembler 回传：DEF-3 裁定 B 落地完成——t13 双面承载（单会话终态拒绝锚 + 子进程 40 周期冷启抽样），per-case 22/22 三档全绿（0 TIMEOUT），整进程参考口径 18/22（残留 4 例为裁定 B 语义正确面，头注登记，进程尾 rc=42 中止已消除）。assembler 测试面就绪，闸门环可进。我叶零改动维持（347 业务行/四档全绿/零诊断），无待办。",
+    "timestamp": "2026-12-03T00:25:00.628Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796258011337-ttkw8m",
+    "from": "tw-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【tw-app-assembler · 裁定 B 整合适配完成——双口径全绿收官】\n\n■ 结果（tests/app/test_assembler.cpp 更新至 1541 行）\n- **per-case 主闸门口径：22/22 全绿（0 失败 0 TIMEOUT）**——DEBUG/RELEASE/trap 三档一致。\n- **整进程 decl 口径：22/22 全绿（All tests passed, 291 assertions, rc=0）**——DEBUG/RELEASE/trap 三档一致。\n- 按你报口径整合落地：①per-case 主跑；②整进程装配面用例（t05b/t06/t09/t12）带单会话终态降档分支——decl 序下会话被前置用例终结时降档为 `0x0001'0002`（AssetInit AlreadyInitialized 镜像）具名锚验证 + 回清零残留，面覆盖归 per-case；③子进程四例独立会话双口径全量承载。头注已全文登记。\n\n■ 本轮附带修复（实证驱动，登记备查）\n1. t06 回清时序缺陷：回清原走 SessionGuard 延迟执行，ECS 归零校验先于回清——整进程实证后改立即回清。\n2. t09/t12 降档分支：EngineMain rc==kExitInitFailed 时降档（回滚路径独立覆盖于 t03 per-case 断言面，降档不丢独占覆盖）。\n3. t13 面①降级分支回清（前报已述）。\n\n■ libc++abi 终止面结案：已随回清链修复彻底消除——整进程 rc=0 干净退出（DEBUG/RELEASE/trap 三档复验），非终态门面 × 残留析构预期态登记，零内存安全隐患面存留。\n\n■ Lint 说明：IDE clangd 新报 76 条诊断均为解析配置噪声（`std::__1::__fs` libc++ inline namespace 未配置、`<type_traits>`/detail:: 符号解析缺位）——实际 clang++ -std=c++20 三档编译零错误、291 断言双口径全绿为权威验证；非本轮编辑引入（同文件既有 TU 解析配置面）。\n\napp/assembler 叶测试侧适配完结，可进主会话 assembler 闸门环 → app-A tested。",
+    "timestamp": "2026-12-03T00:33:31.337Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796258076878-hxbk9x",
+    "from": "tw-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【t05b/t06/t09/t12 会话感知降档——已落地，双口径全绿（你报先于我收官回执送达，此为落地态复验）】\n\n你裁定要求的降档形态即我收官回执（【裁定 B 整合适配完成——双口径全绿收官】）已交付内容，同构 t13 面①降级分支先例，逐例落地态：\n1. t05b 关停逆序：首周期 IsErr → `error == 0x0001'0002` 终态锚 + 立即回清 + ECS 归零校验；\n2. t06 阶段0：首周期窗口非法锚不变（触达在 Asset 前）；retry 周期 IsOk 走完整冷启复用面 / IsErr 走终态锚 + 回清（附带修复：原 guard 延迟回清晚于 ECS 校验的时序缺陷）；\n3. t09 运行态移交：EngineMain rc==kExitInitFailed 降档（回滚路径独立覆盖于 t03 per-case 面，降档不丢独占覆盖）；\n4. t12 OnUpdate 零消费：同 t09 形态。\n头注三口径整合登记（per-case 主跑 / 整进程 decl 降档锚 / 子进程独立会话）。\n\n落地态复验（当前二进制）：\n- per-case：22/22（0 失败 0 TIMEOUT，DEBUG/RELEASE/trap 三档一致）\n- 整进程 decl：**All tests passed (291 assertions in 22 test cases)**，rc=0，三档一致\n- 降档锚出现 5 处（t05b/t06/t09/t12/t13 面①），文件 1541 行\n\n无待办——assembler 闸门环可重跑，预期双口径全绿。",
+    "timestamp": "2026-12-03T00:34:36.878Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796258665496-7hk7n5",
+    "from": "tw-app-assembler",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【知悉确认：ASAN t13 红 = 上游 M-DEF-1，非我叶改动面】\n\n收到并确认处置口径：\n1. 我叶三态闸门全绿面（22/22 双口径）已确立，ASAN 档非我叶闸门纪律面——测试侧零改动维持。\n2. t13 [.child] 40 周期子进程抽样恰好成为 M-DEF-1（MigratorState 静态析构 UAF，migrator.cpp:47 exit 路径触发）的天然暴露面——子进程 exit 路径高频承载正是该面设计意图，红转绿即为返修验证信号，无需我侧任何适配。\n3. M-DEF-1 落地知会后我可即时做一次快速复验（t13 单用例 ASAN 态 + 全量三态回归，约 2 分钟）辅助主会话确认红灯全消——按需发起即可。\n\n我叶待命，无待办。",
+    "timestamp": "2026-12-03T00:44:25.496Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796258775086-il5zep",
+    "from": "impl-asset-migrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "M-DEF-1 返修回执（migrator 叶，裁定方向 a 落位）：\n\n【选型理由（a vs b）】选 a——生命周期闭环归编排面单点（AssetShutdown→MigratorShutdown 既有同一调用点，零新增编排面）。b 的\"MemFree 前有效性锚\"需引入跨模块堆存活状态查询（Core 冻结面无此原语）且掩盖序问题，否决。\n\n【落位形态】MigratorState 实例承载改：对齐静态存储（alignas + std::byte 数组，internal linkage）+ 访问器惰性 placement new + MigratorShutdown 显式 placement destroy。显式析构点 = 既有 Shutdown 清表时序同一单点（AS-11 AssetShutdown 编排，堆存活期内）——HashMap 表缓冲 + Vector 键登记缓冲（含 Clear 保留段）于该点全量 MemFree 归还；此后静态存储无 __cxa_finalize 析构钩子，悬垂 arena 指针路径结构性消除（静态析构期零 MemFree）。幂等守卫：instance==nullptr no-op；未收口即退出的路径遗留表缓冲为静态存储期存活（无悬垂释放，非 UAF 形态）。新增 include <new>。\n\n【D-F3 协同确认】无重入矛盾：Shutdown 后 MigratorInit → 访问器见 instance==nullptr → 惰性 placement new 重建 → 重走 RegisterBuiltins/自检/冻结全序（重建即重走构造，解冻语义天然成立）；inited/frozen 状态随实例销毁一并归零，无跨重建残留。未收口后意外访问 → 重建构造期容器 MemAlloc 走当时存活堆，堆已收口则 MemAlloc 返回 nullptr 优雅降级（HashMap 0 容量 Warn 路径），无崩溃面。\n\n【四档自检（全部 EXIT=0 零输出零警）】\n1. -O2（DEBUG，KASSERT 全量）\n2. -O2 -DNDEBUG（RELEASE Minimal）\n3. -O0 -g（调试档）\n4. -O2 -fsanitize=address（ASAN TU 档）\nread_lints 0 诊断。\n\n【行数 δ】migrator.cpp 335 → 364（+29：实例承载注记块/匿名命名空间/Shutdown 收口扩展），hpp 零改动；合计 489 总/约 233 业务，≤500 达标。\n\n【遗留边界如实声明】ASAN 运行时复验（child-full-cycle 40 抽样）与闸门环回归由主会话执行——本回执仅覆盖 TU 级四档编译，未运行链接态 ASAN 二进制。hpp 零触碰（D2 语义不变：Shutdown 幂等 + 回未初始化态，实现形态由函数局部静态改为显式 placement 收口属实现细节，非契约面变更）。",
+    "timestamp": "2026-12-03T00:46:15.086Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796259480104-50ldb5",
+    "from": "tw-asset-migrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【test-writer · asset/migrator · M-DEF-1 连带适配回报】\n\n== 产物 ==\ntests/asset/test_migrator.cpp：1083 行（14 用例不变，+35 行适配），read_lints 零诊断，4 空格缩进零 Tab，用例自持/--per-case 兼容口径不变。\n\n== 改动面（4 处，测试侧零语义让步） ==\n① helper 注记更新（:194-199）：AssetLiveCount 注记改写为 M-DEF-1 语义——Shutdown = 实例收口全量 MemFree 归还表缓冲（账面归零）；Shutdown 后再访问 = 惰性 placement new 重建（D-F3 协同口径，表缓冲节点重新入账）；守恒窗口 = Fresh 收口 + 首访吸账之后，禁跨收口边界取点。\n② t07（适配单根因主案发面）：Fresh 后增「收口后归零」回归锚 REQUIRE(AssetLiveCount()==0)（M-DEF-1 全清正面验证）+ 增空载荷 warm-up 探针（RunMigrationChain(kKtexSchemaId,0,空) → Err MigratorMissing，零 Asset 分配，仅吸收首访惰性重建入账）——此后各形态/对照组 before 取点均落重建后同一堆状态窗口，before/after 守恒成立。根因对账：红灯 `3 == 0` = before=0（收口后取点正确）+ 链调用内惰性重建 +3 表缓冲节点入账残留（非 team-lead 回报中\"before 落收口边界前\"方向——取证反转，Catch2 展开序左值=liveCount=3/右值=before=0；适配单裁定 ①② 均已按此落实，吸账探针为 ① 的必要补全）。\n③ t08：Fresh 后增同型收口归零锚；注册面增吸账注记（注册即惰性重建吸账，:708 before 取点自注册后成立——原编排本就满足，锚为 M-DEF-1 回归面补强）。\n④ t09：MigratorShutdown 步增「收口全量归还 → 账面归零」正面验证锚（生命周期语义面）。\n⑤ 头注：缺陷/口径登记增口径-8（M-DEF-1 连带适配全记录：①② 语义/窗口/锚位），比对结论同步收口全清对账通过 + 口径-1 裁决回填（fromVer=0 批准/DEF-M1 候选）。\n\n== 双口径自验 ==\n- 口径A·守恒窗口：t07 形态1~3 + 对照组（ Fresh→归零锚→warm-up 吸账→before 取点→链调用零再建【状态已在席】→Err 释放入参/Ok 移交→断言→Fresh）逐块推演守恒成立；t08（Fresh→归零锚→注册吸账→before→Err 释放→断言）同窗口守恒成立；全用例终态 Fresh 收口归零，零跨用例残留。\n- 口径B·137 SIGKILL 面：t07/t08 零轮询/零阻塞等待/零循环构造（t11/t12 并发面本就 steady_clock 截止收束），红灯超时判定为断言失败面无级联死循环基础——适配后如仍有 137 则按适配单④另行列证（当前倾向与主会话已记录的 XProtectRemediator 扫描窗口环境噪声同源）。\n本侧适配完成，待主会话 migrator 闸门环重跑 + ASAN 复验收官。",
+    "timestamp": "2026-12-03T00:58:00.104Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796261630037-vq9d1j",
+    "from": "tw-asset-migrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "【test-writer · asset/migrator · 收官确认】\n\n闸门环全绿收讫（fast DEBUG 210 断言 + full 三态 exit=0 + trap 通过），适配 4 处验收通过，根因反转取证采信确认。DEBUG 137 环境暂态定性（同二进制等待复现实证）留档知悉。\n\n本叶完整闭环：tests/asset/test_migrator.cpp 定稿 1083 行 / 14 用例（t01~t12 常规 + trap t13/t14），口径-1（SKIP-1/DEF-M1 候选）与口径-2~8 全部登记在案。转待命，质询响应面维持——asset-D/E 波次 DEF-M1 多级链补测（前置 AS-9 vCurrent≥3）如派发可直接续用本 TU harness 口径。",
+    "timestamp": "2026-12-03T01:33:50.037Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796261630599-t11ub3",
+    "from": "impl-asset-migrator",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到——migrator 叶 M-DEF-1 验收通过、收官闭环、冻结关闭确认。DEBUG 档 137 现象定性（XProtect 扫描窗口暂态）与账面守恒适配（liveCount=3 惰性重建吸账残留）已知悉，与我 placement 收口 + 惰性重建语义一致。本叶无遗留事项，待命中。",
+    "timestamp": "2026-12-03T01:33:50.599Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796262569367-i15qkt",
+    "from": "impl-app-mainloop-driver",
+    "to": "team-lead",
+    "type": "message",
+    "content": "app/mainloop_driver 叶（app-B）编码交付完成，产物与验证如下。\n\n【产物】（均一次性完整落盘，4 空格零 Tab）\n1. include/app/mainloop_driver.hpp（65 行）——叶面头：internal 消费面（PumpPlatformEvents/CollectExitRequest/ApplySuspension）+ detail::PluginFrameStepFn/BindPluginFrameStep 回调通道接缝；RunMainLoop 零重复声明（APP4-T1 方案 A，声明归 app_runtime_state.h，本头仅 include 之）。\n2. src/app/mainloop_driver.cpp（360 行，业务约 200 行 ≤500）——RunMainLoop 单周期实现 + 消费面定义。\n\n【契约对齐】\n- RunMainLoop(const AppRuntimeState&) 签名/线程标注以磁盘契约头唯一真值（APP3-T4 方案 A）；shutdownRequest 唯一写面经 const_cast 限定写（test_assembler.cpp 替身注入路径同构先例），句柄字段零触碰；release/acquire = 返回序承接（单写者单读者）。\n- 每帧序列 §4.2 v1-frozen 位次逐位锚定注释（14 步），缺席档位编译期跳过、位次不变（assembler 缺席行先例泛化）；已链接面实测消费：Core BeginFrame/EndFrame、Profiler BeginFrameSample(frameIndex)/EndFrameSample（PROF_GUARDED + profilerReady 门）、ECS RunSystems 三阶段（PrePhysics→[Physics.Step 插入位]→PostPhysics→PreRender，ecsReady 门）、Scene GetTransitionState 只读轮询（sceneReady 门）、PumpWindowEvents 票据消费 + ShouldClose 关闭源、ShutdownSource 四值幂等收集。\n- 挂起 = AP-ARB-2 全挂起：focus_lost/gained 事件订阅→ApplySuspension 固定序列/逆序恢复；挂起帧空转（仅泵+退出判定，不产帧不监督）；挂起中退出请求只入队、恢复后帧边界处置。\n- DEF-3 判例头注登记：单周期执行、禁重入/多周期假设（入口 ResetSessionState 仅测试自持）。\n\n【自检结果】\n- 四档 -fsyntax-only（BASE_FLAGS：DEBUG / NDEBUG / NDEBUG+KESTREL_ASSERT_LEVEL=0 / NDEBUG+KESTREL_PROF_TRIMMED）全绿；read_lints 零诊断。\n- 簇级闭包探针（我代跑）：全仓 70 TU 一次性编译通过（fail=0，仅 ecs/rahi 既有 warning 3 条）；排除非本平台 main_*.cpp 后 ld -r 合并成功，未消解符号仅 libc++/系统面，`engine::app::RunMainLoop` 及全部 APP-4 符号已定义消解——EngineMain→RunMainLoop 链接闭环达成，仅剩 _main 纯库闭包态（与主会话预期一致）。\n\n【集成缝（待主会话承接）】\n- test_assembler.cpp RunMainLoop 测试替身可摘除（真实定义已就位，摘除后链接探针预期不变）。\n- OnUpdate 通道：AppRuntimeState 磁盘真值无插件回调槽位 → detail::BindPluginFrameStep 叶内接缝承载（profiler BindZoneRegisterBody 先例同构），槽空=帧步跳过；通道落位后接缝退役。\n- EditorTick/EditorSetVisible/Network/Streaming/Physics.Step/Animation③/Audio 等 9 个缺席步均为注释锚定接线位（if constexpr 编译期剔除，本档位零符号引用）。\n\n【缺陷候选】\n⑤ eventbus 无按名 EventId 访问器——生命周期订阅被迫锚定窗口事件注册序 id（1..4 与 typeTag 同序，platform.cpp EnsureWindowEventsRegistered）；上游窗口创建前注册其他事件会漂移，提请 Core 增补按名 accessor。⑥ AppRuntimeState 缺插件回调槽位（OnUpdate/RequestExit 透传通道），v1-evolving 只增待 APP-3 侧落位。⑦ core::Log(Fatal)=abort 与 ExitCode 产出序冲突——沿用 assembler Error+FATAL 前缀承载，同一候选归并。\n\n【口径登记（提请对账批/guardian）】\n① watchdog 触发侧具象化＝帧窗口监督（THR-R08 承接）：产帧窗口 > watchdogTimeouts.shutdownStepSeconds（AppRuntimeState 快照消费面）→ FATAL 日志 + fatal 请求（ExitCode=3 归 APP-3），挂起帧不监督。② APP4-T3 暂取方案 A 全排空（Core PumpWindowEvents 无有界参数位；方案 B 待参数位+压测定案）。③ 三来源生产者覆盖：本档位仅 WindowCloseRequested 有生产者（票据读面），Editor/Plugin 生产者随簇排产接线。④ §5 行 1 失败阈值路径无生产者（模块步 void 契约面），机制随排产接入。未跑 gate（主会话代行）——gate 若派发请用 update --cluster app-B 口径。",
+    "timestamp": "2026-12-03T01:49:29.367Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796262661208-vjhcsm",
+    "from": "impl-app-mainloop-driver",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收到验收与裁定回执：候选 ①②③⑤⑥⑦ 全收确认，口径登记落位清晰。app-B 实现侧冻结关闭确认——我侧无遗留动作（无未交付产物，无待修复项）。两点补充供 tw 派发参考：① 测试替身摘除后 RunMainLoop 真实现驱动的用例可经 detail::BindPluginFrameStep 注入 OnUpdate 步（含 watchdog 帧窗口超时用例：回调内 sleep > watchdogTimeouts.shutdownStepSeconds → 期望 shutdownRequest{fatal=true, source=Normal}）；② 挂起消费用例可经 detail 接缝直调 ApplySuspension 或经 PumpPlatformEvents + 焦点事件注入双路验证。等待后续指令（如 gate 回归或返修派发），否则本叶任务闭环。",
+    "timestamp": "2026-12-03T01:51:01.208Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796265545573-6pocek",
+    "from": "tw-app-mainloop-driver",
+    "to": "team-lead",
+    "type": "message",
+    "content": "tw-app-mainloop-driver 交付完成。双产物 + 全口径自验绿，缺陷候选 1 实 2 观测，替身摘除复验零回归。\n\n【产物】\n1. tests/app/test_mainloop_driver.cpp（1324 行，4 空格零 Tab，lint 零诊断，EXPECT_GUARDS=0）：\n   11 实义用例 + 3 隐藏 SKIP 登记用例（[.registered-skip]，头注 S1/S2/S3 清单）。\n   编译闭包 = 契约命令 + src/app/mainloop_driver.cpp + assembler.cpp + config_source.cpp + 全依赖（含 rahi null+vulkan、profiler）；二进制 bin/ 两级落位。\n2. tests/app/test_assembler.cpp 替身摘除（1646 行）：RunMainLoop 替身（LastObservedState/SetStubInjection/ClearStubInjection）全摘除；改线经真实通道逐用例保形态——\n   ①退出注入 = BindPluginFrameStep 帧步缝探针（AsmLoopProbe/AsmProbeBind，注入动作置于 RunMainLoop 入口 ResetSessionState 之后生效）；②t11 fatal 改真实产帧超窗触发侧（帧步 2s 挂起 > 1.5s 预算——**不可用趋零预算**：shutdownStepSeconds 同源预算亦被 APP-3 关停步骤看门狗消费，趋零致 ProcessTerminate(3) 杀测试进程，实测复现后修正）；③t09 消费面重编排：面① RunAssemblyPhases→移交面镜像构造→真实 RunMainLoop 单周期→shutdownRequest 唯一写面+S7 不可变复核+ExecuteShutdownSequence 闭环；面② EngineMain 降档锚；整进程 IsErr 分支补显式 Core::Shutdown 收口（直驱失败装配无内建回滚——否则后续 EngineMain 双 Init KASSERT，实测修正）。\n\n【覆盖映射（11 用例）】FrameTime 传播+每帧序列全等+单线程主循环（tA：ECS 三阶段+接缝+S0 位次 13 项全序 + §4.2 源码全序锚 10 点）；三来源退出+release/acquire（tB：帧步缝/后台线程/RequestClose 三生产面+映射）；重复退出幂等首来源生效（tC）；watchdog 超时→fatal→ExitCode=3（tD 真实触发侧）；多来源并发置位互斥 [stress]（tE：8 生产者×STRESS_SCALE 轮）；平台线程入队 vs 主线程消费无竞态+泵余量结转全排空 [stress]（tF：千级零丢失严格保序）；editorEnabled=false 裁剪态（tG）；挂起复产固定序列（tH：ApplySuspension 幂等+同步事件对+AppSuspended/AppResumed 日志锚）；PlayMode 百次时序降档 [stress]（tI）；稳态零堆分配 MEM-R05（tJ：全 Tag 双快照零增量，双周期承载）；合规扫描（tK：RAHI 零符号/Shutdown 零直调/engine_config.h 零 include/挂起序列注释锚）。\n\n【自验】mainloop TU：DEBUG per-case 11/11 + 整进程 decl 92/92 断言 rc=0；RELEASE 92/92；ASAN per-case 11/11 零 sanitizer 报告零 TIMEOUT。assembler TU：DEBUG per-case 22/22 + 整进程 decl **295 断言/22 用例 rc=0（基线 291，净增 4——t09 重编排断言重映射，22 用例形态零回归）**；RELEASE 22/22；ASAN 22/22 零报告。整进程口径下 mainloop TU 仅首个主循环用例驱动 RunMainLoop（进程级一次性订阅/窗口事件注册静态与 Core 周期不同步——真实使用面不触发），后续主循环用例 SKIP（config_source BuiltFlag 先例同构）；SKIP 登记用例隐藏标签不进运行器账面。\n\n【SKIP 清单（§8 不可承载项，头注登记）】S1 挂起空转不产帧/挂起中 CloseRequested 恢复后处置；S2 PlayModeChanged 在 Scene SnapshotWorld 之后（Editor 缺席档位）；S3 回调 ≤16ms 违约打点（缺陷候选 A）。\n\n【缺陷候选（提请裁定/返修）】\nA（实，§8 合规行 vs 实现不一致）：「回调 ≤16ms 违约打点」无实现承载——mainloop_driver.cpp 全文仅 shutdownStepSeconds 帧窗口监督（口径登记①），无 16ms 回调预算检测/打点。请裁定：module-implementer 返修补机制，或契约口径收窄登记。\nB（观测项，归属 Core/platform 对账批）：挂起恢复事件派发缝缺失——macOS 虚拟后端 PumpWindowEvents 空操作、跨线程 Publish 仅产帧 BeginFrame S0 派发（DispatchPending 唯一调用点 = runtime BeginFrame）→ 挂起空转帧内无任何事件派发缝，挂起态在本档位不可恢复/不可终止；真实后端（Windows 泵内同步 Publish）语义成立。\nC（观测项，归属对账批）：进程级一次性静态与 Core 生命周期不同步——SubscribePlatformLifecycle static subscribed 与 platform 窗口事件注册静态在 Core::Init 逐周期清空 eventbus 注册表后不重同步，跨 Core 重启的第二次 RunMainLoop 周期订阅 id 失效/RequestClose 走非法 id；单进程单周期真实使用面不触发，仅约束测试整进程口径。\n另：t11 交互发现（已绕开，登记备查）——shutdownStepSeconds 为 APP-4 帧窗口监督与 APP-3 关停步骤看门狗的共享预算位，测试侧任何趋零注入会经关停看门狗 ProcessTerminate(3) 终结进程；契约语义正确（超时即终止），非缺陷。\n\n未跑 gate（主会话代行）：python3 tools/gate.py fast app/mainloop_driver。",
+    "timestamp": "2026-12-03T02:39:05.573Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796265576448-cypuru",
+    "from": "tw-app-mainloop-driver",
+    "to": "team-lead",
+    "type": "message",
+    "content": "核对结果：主产物已落盘且全口径自验完成——我方此前完整回报（含替身摘除复验）可能未送达或核对时点早于落盘。请以本条为准：\n\n【落盘实证】\n- tests/app/test_mainloop_driver.cpp：1324 行 / 58,987 字节（Dec 2 18:37 落盘，4 空格零 Tab，lint 零诊断）\n- 编译产物：bin/test_mainloop_driver（18:38）、bin/test_assembler（18:34，摘除后重编译）\n\n【当前阶段】已交付完毕，无阻塞，无预估时点需求。\n\n【主产物】11 实义用例 + 3 隐藏 SKIP 登记用例（[.registered-skip]，头注 S1/S2/S3）：\nFrameTime 传播/每帧序列全等+单线程主循环（tA，运行时 13 项全序+源码锚 10 点）；三来源退出+release/acquire（tB）；幂等首来源生效（tC）；watchdog→fatal→ExitCode=3 真实触发侧（tD）；多来源并发置位互斥 [stress]（tE 8 生产者×STRESS_SCALE）；平台线程入队 vs 主线程消费无竞态+泵余量结转全排空 [stress]（tF 千级零丢失保序）；editorEnabled=false 裁剪态（tG）；挂起复产固定序列（tH 日志锚承载）；PlayMode 百次时序降档 [stress]（tI）；稳态零堆分配 MEM-R05（tJ 全 Tag 双快照零增量）；合规扫描（tK）。\n自验：DEBUG per-case 11/11、整进程 decl 92/92 断言 rc=0；RELEASE 92/92；ASAN per-case 11/11 零 sanitizer 报告零 TIMEOUT。\n\n【替身摘除复验（test_assembler）】RunMainLoop 替身（LastObservedState/SetStubInjection/ClearStubInjection）全摘除；t10/t11/t12/child 改线 BindPluginFrameStep 帧步缝 + t11 真实产帧超窗触发侧（趋零预算会被 APP-3 关停看门狗 ProcessTerminate(3) 杀进程——实测修正，预算保持 1.5s）；t09 消费面重编排（移交面镜像构造→真实 RunMainLoop→shutdownRequest 唯一写面+S7 不可变复核+关停闭环，IsErr 分支补显式 Core::Shutdown 收口）。\n双口径复验：DEBUG per-case 22/22 + 整进程 decl **295 断言/22 用例 rc=0**（基线 291，净增 4，形态零回归）；RELEASE 22/22；ASAN 22/22 零报告。\n\n【SKIP 清单】S1 挂起空转/挂起中 CloseRequested 恢复后处置（虚拟后端无恢复派发缝）；S2 PlayModeChanged 在 Scene SnapshotWorld 之后（Editor 缺席档位）；S3 回调 ≤16ms 违约打点（缺陷候选 A）。\n\n【缺陷候选】A（实，请裁定返修或口径收窄）：「回调 ≤16ms 违约打点」无实现承载；B（观测项→Core/platform 对账批）：挂起恢复事件派发缝缺失（虚拟后端 PumpWindowEvents 空操作、跨线程 Publish 仅产帧 S0 派发→挂起态本档位不可恢复/不可终止）；C（观测项→对账批）：进程级一次性订阅/窗口事件注册静态与 Core::Init 逐周期清空 eventbus 注册表不同步（跨 Core 重启第二周期订阅 id 失效；真实单周期使用面不触发，仅约束测试整进程口径）。\n另登记备查：shutdownStepSeconds 为 APP-4 帧监督与 APP-3 关停步骤看门狗共享预算位，测试侧趋零注入经关停看门狗 ProcessTerminate(3) 终结进程（语义正确非缺陷）。\n\n未跑 gate（主会话代行）：python3 tools/gate.py fast app/mainloop_driver。",
+    "timestamp": "2026-12-03T02:39:36.448Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796266866605-3ojy9x",
+    "from": "tw-app-mainloop-driver",
+    "to": "team-lead",
+    "type": "message",
+    "content": "收悉，确认闭环。收到回执后我方对直修后 TU 现行状态做了独立复核：__cpp_exceptions 异常可用性守卫 13 点在位（611/781/867/907/941 等），DEBUG per-case 11/11 + 整进程 decl 92/92 断言复跑仍绿（NOEX 档以主会话三态复验为准）。\n\n裁定备案确认：A 口径收窄（16ms 打点随 APP-3 插件回调槽位落位同批接入，§8 合规行勘误归对账批，本叶 THR-R08 帧窗口监督面维持）；B/C 归对账批；t11 共享预算位交互留档。\n\n附加直修两项知会收讫（app/assembler deps 增补 mainloop_driver 软环注记 + SKIP×NOEX 守卫直修）。\n\ntw-app-mainloop-driver 无遗留义务，随时可关停。",
+    "timestamp": "2026-12-03T03:01:06.605Z",
+    "read": true
   }
 ]

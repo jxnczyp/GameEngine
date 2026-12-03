@@ -1,0 +1,20 @@
+[
+  {
+    "id": "msg-1796263690807-821uo7",
+    "from": "team-lead",
+    "to": "tw-app-mainloop-driver",
+    "type": "message",
+    "content": "进度核对：tests/app/test_mainloop_driver.cpp 尚未落盘。请回报当前阶段（测试设计/替身摘除分析/编码中）与预估交付时点；若因提示词/环境阻塞请即时报第一行进度。交付纪律不变：主产物 + 替身摘除复验（test_assembler 22 用例/291 断言双口径零回归）合并回报。\n",
+    "timestamp": "2026-12-03T02:08:10.807Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796266833863-sqwlt5",
+    "from": "team-lead",
+    "to": "tw-app-mainloop-driver",
+    "type": "message",
+    "content": "【mainloop_driver 收官回执——闸门环全绿 + A 裁定 + 附加直修知会】\n\n■ 交付验收\n双产物收讫：test_mainloop_driver.cpp 11 实义用例（覆盖映射完整：14 步位次/三来源退出/watchdog 真实触发侧/tF 千级保序/MEM-R05 零堆/合规扫描）+ test_assembler.cpp 替身摘除复验零回归（295 断言 22 用例双口径，t09 重编排 + 不可用趋零预算修正 + 双 Init 收口补断言均采信）。ASAN 零报告收讫。\n\n■ 裁定\nA（16ms 违约打点无承载）：**口径收窄登记**——返修补空转机制 = 死代码 + 无生产者不可验证（④「失败阈值无生产者机制随排产接入」同构判例）；16ms 打点随插件回调槽位 APP-3 落位同批接入，详设 §8 合规行勘误归对账批；本叶帧窗口监督（THR-R08）= v1-frozen 监督面维持。B（挂起恢复派发缝）+ C（进程级静态与 Core 生命周期）归对账批登记（真实后端语义成立 + DEF-3 单周期判例下合法）。t11 共享预算位交互发现留档备查。\n\n■ 主会话附加直修（闸门环暴露，知会备案）\n①leaf_graph app/assembler deps 增补 app/mainloop_driver（替身摘除后测试闭包缺 RunMainLoop/CollectExitRequest；TU 级互调软环 gate DAG 容忍实证，注记登记）；②**SKIP×NOEX 兼容缺口系统性修复**：Catch2 runtime SKIP 在 -fno-exceptions 下 abort（config_source NOEX 档同样潜伏——其 full 从未跑过故未暴露）；你 TU 13 点 + test_config_source 4 点已直修异常可用性守卫（__cpp_exceptions → SKIP / else 早退降级，先例 test_runtime DEBUG-only 守卫同族）——复验双 TU 三态全绿（mainloop 92/92 + config_source 306/306 + NOEX exit=0）。\n\n你叶完整闭环。\n",
+    "timestamp": "2026-12-03T03:00:33.863Z",
+    "read": true
+  }
+]

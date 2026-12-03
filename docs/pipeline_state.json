@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-02T15:19:05",
+  "updated_at": "2026-12-02T19:00:37",
   "arbitration": {
     "blocked": {}
   },
@@ -159,19 +159,19 @@
     },
     {
       "id": "app/config_source",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "app/assembler",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "app/platform_entry",
-      "status": "testing"
+      "status": "tested"
     },
     {
       "id": "app/mainloop_driver",
-      "status": "implementing"
+      "status": "tested"
     }
   ],
   "clusters": [
@@ -498,7 +498,7 @@
       ],
       "est_lines": 760,
       "deps": [],
-      "phase": "testing"
+      "phase": "tested"
     },
     {
       "id": "app-B",
@@ -509,7 +509,7 @@
       "deps": [
         "app-A"
       ],
-      "phase": "pending"
+      "phase": "tested"
     }
   ]
 }

@@ -124,9 +124,19 @@
 //   （base_types.hpp NDEBUG 分支 KESTREL_ASSERT_LEVEL 默认 1），故默认 RELEASE
 //   构建与 DEBUG 同为 abort，具名返回值路径需 -DKESTREL_ASSERT_LEVEL=0 构建
 //   （已知陷阱 #13 口径）；不单列用例，trap 段承接断言面。
-// 比对结论：除口径-1（跨叶契约矛盾，归主会话裁决）与口径-3~5（集成期承接面）
-//   外，实现行为与冻结契约逐条一致（注册拒绝全集校验序/幂等覆盖/直通零拷贝/
-//   Err 路径入参释放/两类失败码/位图重推导/冻结栅栏/生命周期幂等 全部对账通过）。
+// 口径-8（M-DEF-1 连带适配，主会话返修·测试侧适配 2026-12-02）：MigratorState
+//   placement 显式收口语义变更——①MigratorShutdown = 实例收口点全量 MemFree
+//   归还表缓冲（旧函数局部静态 = 清表但缓冲进程级存续）⇒ 账面守恒断言快照窗口
+//   禁跨收口边界：t07/t08 起点增「收口后归零」回归锚（AssetLiveCount()==0，
+//   收口全清正面验证），t09 Shutdown 步增收口全清锚；②Shutdown 后再访问（注册/
+//   链调用）= 惰性 placement new 重建（D-F3 协同口径，表缓冲节点重新入账）⇒
+//   t07 增空载荷 warm-up 探针吸账（首访重建吸收后取 before，同窗口守恒）；
+//   t08 注册面吸账注记。实现侧语义更正确（收口单点全清 = M-DEF-1 裁定面），
+//   测试侧零语义让步——防泄漏对账口径不变，仅窗口对齐。
+// 比对结论：除口径-1（跨叶契约矛盾，已裁决 fromVer=0 合成档口径批准 + DEF-M1
+//   多级链补测候选）与口径-3~5（集成期承接面）外，实现行为与冻结契约逐条一致
+//   （注册拒绝全集校验序/幂等覆盖/直通零拷贝/Err 路径入参释放/两类失败码/位图
+//   重推导/冻结栅栏/生命周期幂等/收口全清【M-DEF-1】 全部对账通过）。
 // =============================================================================
 
 #include <catch_amalgamated.hpp>
@@ -191,8 +201,11 @@ void MigratorRegistryFresh() {
     MigratorShutdown();
 }
 
-// ---- Asset 标记 live 计数（Err 路径释放对账；注册表节点同为 Tag=Asset，
-//      快照窗口须避开注册/Shutdown 面）-----------------------------------------
+// ---- Asset 标记 live 计数（Err 路径释放对账；注册表节点同为 Tag=Asset）--------
+// M-DEF-1 语义（主会话返修，测试侧适配 2026-12-02）：MigratorShutdown = 实例收口
+// 全量 MemFree 归还表缓冲（账面归零）；Shutdown 后再访问（注册/链调用）= 惰性
+// placement new 重建（D-F3 协同口径，表缓冲节点重新入账）。故账面守恒断言的
+// 快照窗口 = Fresh 收口 + 首访吸账之后（t07 warm-up 探针承接），禁跨收口边界取点。
 u64 AssetLiveCount() noexcept {
     return core::MemQueryStats(core::MemTag::Asset).liveCount;
 }
@@ -629,6 +642,19 @@ TEST_CASE("asset_mig t06 注册拒绝全集", "[asset_mig]") {
 TEST_CASE("asset_mig t07 链缺失三形态与Err路径释放", "[asset_mig]") {
     REQUIRE(EnsureHeapReady());
     MigratorRegistryFresh();
+    // M-DEF-1 收口全清回归锚：Shutdown = 实例收口全量归还表缓冲 → 账面归零
+    // （正面验证；上一用例残留节点/缓冲经收口全清，零跨用例残留）。
+    REQUIRE(AssetLiveCount() == 0);
+    // M-DEF-1 惰性重建吸账：收口后首访链调用惰性重建单例（表缓冲节点重新入账）
+    // ——守恒窗口起点定于重建之后，各形态 before/after 同窗口守恒成立。
+    {
+        core::OwnedBuffer warm; // 空载荷探针（零 Asset 分配，仅触发单例重建吸账）
+        warm.tag = core::MemTag::Asset;
+        const core::Result<core::OwnedBuffer> wr =
+            RunMigrationChain(kKtexSchemaId, 0u, std::move(warm));
+        REQUIRE(wr.IsErr());
+        REQUIRE(wr.error == kErrorAssetMigratorMissing);
+    }
 
     const std::vector<u8> src{0xAA, 0xBB, 0xCC};
     bool ok = false;
@@ -697,8 +723,11 @@ TEST_CASE("asset_mig t07 链缺失三形态与Err路径释放", "[asset_mig]") {
 TEST_CASE("asset_mig t08 执行失败与两类失败码区分", "[asset_mig]") {
     REQUIRE(EnsureHeapReady());
     MigratorRegistryFresh();
+    REQUIRE(AssetLiveCount() == 0); // M-DEF-1 收口全清回归锚（Shutdown 全量归还表缓冲）
     g_fn_calls.store(0);
 
+    // 注册吸账：收口后注册惰性 placement new 重建单例（M-DEF-1/D-F3 协同口径），
+    // 表缓冲节点自此处入账——下方守恒窗口（:before 取点）自注册之后成立。
     REQUIRE(RegisterMigratorStorage(kKmeshSchemaId, 0, 1, FailFn) == core::kErrorOk);
     REQUIRE(ChainCovered(kKmeshSchemaId, 0) == true); // 链完整（注册面），失败在执行面
 
@@ -778,8 +807,10 @@ TEST_CASE("asset_mig t09 位图重推导诊断面与生命周期", "[asset_mig]"
     REQUIRE(ChainCovered(kKanimSchemaId, 0) == true);
     REQUIRE(QueryChainComplete(kKmatSchemaId, 0, 1) == true); // 冻结后 [Any] 只读
 
-    // MigratorShutdown：注册表回未初始化态（支持测试期重建），直通位不受影响。
+    // MigratorShutdown：注册表回未初始化态（支持测试期重建），直通位不受影响；
+    // M-DEF-1 收口全量归还表缓冲 → 账面归零（收口全清回归锚，生命周期正面验证）。
     MigratorShutdown();
+    REQUIRE(AssetLiveCount() == 0);
     REQUIRE(ChainCovered(kKmatSchemaId, 0) == false); // 表清空 → 位图回缺省失败路径
     REQUIRE(ChainCovered(kKanimSchemaId, 0) == false);
     REQUIRE(ChainCovered(kKmatSchemaId, 1) == true);  // 直通语义独立于表

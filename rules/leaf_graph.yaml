@@ -470,11 +470,11 @@ leaves:
     notes: APP-2 纯输入侧无 App 内出边；EngineConfig 唯一定义点 include/app/engine_config.h；模块级仅 Core
   - id: app/assembler
     module: app
-    deps: [app/config_source]
+    deps: [app/config_source, app/mainloop_driver]
     est_lines: 430
     design_doc: docs/app/assembler_detailed_design.md
     exempt: false
-    notes: APP-3 装配序+关停逆序不切分；EngineMain 契约头 include/app/engine_main.h；模块级依赖 Editor/Renderer/Physics/Scene/Asset/ECS/RAHI/Core/Math（大部分未实现，派发闸门 GATE-UPSTREAM-MODULES）
+    notes: APP-3 装配序+关停逆序不切分；EngineMain 契约头 include/app/engine_main.h；模块级依赖 Editor/Renderer/Physics/Scene/Asset/ECS/RAHI/Core/Math（大部分未实现，派发闸门 GATE-UPSTREAM-MODULES）；主会话增补 deps app/mainloop_driver（2026-12-02：EngineMain→RunMainLoop 真实调用，替身摘除后测试闭包缺符号；TU 级互调软环 gate DAG 容忍实证）
   - id: app/platform_entry
     module: app
     deps: [app/config_source, app/assembler]

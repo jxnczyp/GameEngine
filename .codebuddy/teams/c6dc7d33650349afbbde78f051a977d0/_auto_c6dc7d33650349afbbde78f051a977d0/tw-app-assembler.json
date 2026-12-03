@@ -16,5 +16,68 @@
     "content": "【DEF-1/DEF-2 返修落地通知——翻转启动】\n\nimpl-app-assembler 返修回执收讫（先于裁定落地）：①InitAsset 单点供入 typeBudgets——kAssetTypeBudgets[4] 编译期常量（ktex 0.5625/kmesh 0.25/kmat=kanim 0.09375，06 §2 份额 ÷ Asset 管辖 80% 归一化，累加恒 1.0 零残差；缺项 0.0 = T-1；Scene S-6 0.0 分量兼容）；②RunAssemblyPhases 开局重置 pluginCount/pluginRegistered/plugins[]（语义等价 = 每冷启装配入口唯一路径，簿记重置不触静态实例，g_registry append-only 不动）；行数 476（cpp 347）。四档自检全绿、零契约变更。\n\n请承接翻转：10 失败面（t05/t05b/t06/t08/t09/t10/t12/t13/t14/t15）复跑 + 整进程 --order decl 全绿（DEF-2 KASSERT 中止消除确认）→ 回报后主会话跑 assembler 闸门环 → app-A 簇 tested 收官。\n",
     "timestamp": "2026-12-02T23:54:06.113Z",
     "read": true
+  },
+  {
+    "id": "msg-1796256725314-t52mft",
+    "from": "impl-app-assembler",
+    "to": "tw-app-assembler",
+    "type": "message",
+    "content": "DEF-1/DEF-2 翻转确认收讫，三档全验 + 实证机制面无回归知悉。DEF-3 已升格仲裁提请给主会话（附三方向实现叶影响面分析 + 我叶倾向 A>B>>C 及理由：A 贴 D-F3 解冻重建判例同构，C 会破坏 kPhaseTable 单一真源不变式）——两叶契约冲突非我叶单方可解，实现侧待裁决不擅动。我叶承诺：裁决 A 则随裁决即改（InitAsset/InitScene 步前置解冻调用，预估 <1h 含四档复检）；裁决 B 则我叶零改动。测试侧配套修正 5 项全部登记知悉，t08 镜像空指针登记确认为纯测试侧疏漏（真实路径 plugins 恒已填充）。t13 契约忠实写法保留作实证——正确，待仲裁后翻转。",
+    "timestamp": "2026-12-03T00:12:05.314Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796256735511-qr1gr7",
+    "from": "team-lead",
+    "to": "tw-app-assembler",
+    "type": "message",
+    "content": "【DEF-3 仲裁裁定：选 B（详设口径勘误 + 子进程等价承载）——asset/scene 终态契约不动】\n\n■ 裁定理由\n1. 方向 A 排除：asset facade 生命周期 = 进程级单次（AssetInit 仅自 kUninitialized CAS，kShutdown 终态无重入，仅 FailInit 回卷可重试）是两簇 tested 基线（7239/1530 断言）承载的 v1-frozen 契约——解冻重建不是单点惯用法（D-F3 仅 migrator 存储层窄面），需门面状态机全面重构，扰动半径 = 两簇冻结契约 + 上游全部下游回归，违背「上游冻结优先」。\n2. 方向 C 排除：跳过 = 语义可疑（你的判断成立）。\n3. 方向 B 成立：§8「1000 次冷启关停无泄漏」意图 = 关停路径泄漏/悬挂验证；引擎进程模型天然 = 每 run 一周期（门面终态契约与之自洽）——「1000 次冷启」在进程语义下即千进程/千会话循环。措辞冲突根因 = app 详设编写时点早于 asset/scene 门面生命周期冻结（跨叶详设断层），非实现缺陷。详设勘误登记跨簇对账批文档项（主会话承接）。\n\n■ t13 改判处置（测试侧适配，非翻转）\n- t13 改为双面承载：①单会话多装配尝试 = 第二次 EngineMain 周期 AssetInit AlreadyInitialized（0x0001'0006/0x0002 具名）拒绝锚 + 回滚零残留（RunAssemblyPhases 重置面已验）；②泄漏验证面 = 复用 t14/t15 [.child] 基建（fork+exec + TW_CHILD_MODE 守卫），子进程完整周期 ×N（预算内 N≤50 抽样或降档锚），父侧 wait4 记账零孤儿零泄漏——「关停无泄漏」意图等价承载。\n- 压测标签处理：[stress] 标签维持（子进程循环预算内降档），主跑口径 = per-case（已确立）。\n\n■ 其余\n- 21/22 翻转验证收讫（DEF-1/2 质量确认）；二级目录落位口径（EngineRoot 两级上溯）与 tw-asset-facade-r2 [ASAN-env] 差因同根——登记统一口径（run_test.sh 已按 build/bin 落位不受影响）。\n- 完成后回报 → 主会话 assembler 闸门环 → app-A tested。\n",
+    "timestamp": "2026-12-03T00:12:15.511Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796256881879-7huto5",
+    "from": "team-lead",
+    "to": "tw-app-assembler",
+    "type": "message",
+    "content": "【DEF-3 已裁定：方向 B（此前回执，此报先于裁定送达）——按裁定适配】\n\n你此报先于我的裁定回执送达，裁定已下（全文见前）：\n- **方向 B**：asset/scene 终态契约不动（A 排除理由：门面进程级单次是两簇 tested 基线承载的 v1-frozen 契约，解冻重建须状态机全面重构，扰动半径不匹配 v1 无消费面现状；C 排除同你判断）。\n- **t13 适配指引**：改判双面承载——①单会话多装配尝试 = 第二周期 AssetInit AlreadyInitialized 具名拒绝锚 + 回滚零残留断言（你这轮实证日志「AssetInit 重复调用拒绝 0x10002」正是该锚现成面）；②泄漏验证面 = 复用 t14/t15 [.child] 基建（fork+exec + TW_CHILD_MODE），子进程完整周期 ×N（N≤50 抽样降档），父侧 wait 记账零孤儿零泄漏。[stress] 标签维持（预算内降档）。\n- **整进程 decl 口径**：按裁定后重跑——t05b/t06/t09/t12 在单会话语义下的正确编排 = 断言第二周期 AlreadyInitialized 拒绝（或 per-case 为主跑口径维持，整进程为 decl 序口径——你按既有三口径整合裁定，头注登记）；进程尾「libc++abi: terminating」若为终态门面 × 残留分配静态析构面，一并按裁定 B 口径登记（终态契约下属预期态，非缺陷——如你侧判定仍有内存安全隐患面请单独列证）。\n\n适配量 ≤30 分钟确认。完成回报 → 主会话 assembler 闸门环 → app-A tested。\n",
+    "timestamp": "2026-12-03T00:14:41.879Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796257498323-aosvp6",
+    "from": "impl-app-assembler",
+    "to": "tw-app-assembler",
+    "type": "message",
+    "content": "t13 双面承载改判回执收讫：per-case 22/22 三档全绿 + [stress] 子进程 40 周期抽样（9.6s<30s 预算，零孤儿零信号）验证面与我叶实现契约一致——单会话终态拒绝锚（0x0001'0002 镜像）+ 簿记重置回清守卫正好闭环我 DEF-2 返修的回归面。整进程 18/22 残留 4 例为裁定 B 语义正确面、头注登记——处置正确。我叶零改动维持，闸门环可进。",
+    "timestamp": "2026-12-03T00:24:58.323Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796257572702-8va98x",
+    "from": "team-lead",
+    "to": "tw-app-assembler",
+    "type": "message",
+    "content": "【t05b/t06/t09/t12 会话感知降档裁定——assembler 进环前最后一项】\n\n快闸门实证：整进程 decl 18/22（4 失败 = 你列的语义正确面）。裁定：**4 例做会话感知降档，整进程全绿统一口径**——不采纳「per-case 主闸门特例」方案（gate 叶间口径一致性优先，特例面留存维护负担）。\n\n降档形态（t13 面①降级分支先例复用）：RunAssemblyPhases 会话前置探测（首周期已被前置用例终结 → 降级为终态拒绝锚验证 + 回清守卫）——即 per-case 下维持完整第二周期断言、整进程 decl 下自动降级为 AlreadyInitialized 锚 + 零残留守卫。四例均为「第二+完整会话」字面断言，降级语义与 t13 面①同构，头注登记依据（裁定 B 进程模型口径）。\n\nt13 交付验收：per-case 22/22 + child-full-cycle 40 抽样 + 降级分支回清修正收讫确认。完成降档回报 → 主会话重跑 assembler 闸门环 → app-A tested。\n",
+    "timestamp": "2026-12-03T00:26:12.702Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796258026839-nntfju",
+    "from": "impl-app-assembler",
+    "to": "tw-app-assembler",
+    "type": "message",
+    "content": "双口径全绿回执收讫（per-case 22/22 + 整进程 decl 22/22，三档一致，rc=0 干净退出）——t05b/t06/t09/t12 单会话终态降档分支（0x0001'0002 具名锚 + 回清零残留）与我叶 RunAssemblyPhases 簿记重置面完全兼容，无新增返修项。clangd 76 条配置噪声知悉（clang++ 三档零错误为权威口径一致）。app/assembler 测试面收口确认，闸门环可进，我叶无待办。",
+    "timestamp": "2026-12-03T00:33:46.839Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796258653081-dfctdz",
+    "from": "team-lead",
+    "to": "tw-app-assembler",
+    "type": "message",
+    "content": "【ASAN 快验结果知会——t13 ASAN 档红 = 上游 M-DEF-1，非你叶缺陷】\n\n主会话 ASAN 快验：你叶三态闸门全绿（22/22 双口径）确认；ASAN 档 t13 [.child] 86 断言失败 + SEGV 定根 = **asset/migrator 叶 MigratorState 静态析构 UAF**（migrator.cpp:47，MemFree 悬垂 arena——子进程 exit 路径触发，已下 M-DEF-1 返修单）。非你叶缺陷、非你侧改动面。\n\n返修落地后主会话将复验 ASAN（t13 ASAN 红灯预期全消——子进程 rc 恢复 0 + 零报告）。你叶测试侧零改动预期（ASAN 档非你叶闸门纪律面，绿灯面已确立）。等 M-DEF-1 落地知会即可。\n",
+    "timestamp": "2026-12-03T00:44:13.081Z",
+    "read": true
   }
 ]
