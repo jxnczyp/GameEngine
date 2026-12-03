@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796288398003-4onde1",
+    "from": "team-lead",
+    "to": "int-audit-r1",
+    "type": "message",
+    "content": "【审计报告裁定回执——G1-G5/A1-A4 处置落位】\n\n■ 裁定（已执行）\nG2 直修完成：test_assembler.cpp 4 点裸 SKIP() 已补 __cpp_exceptions 守卫（else return 早退降级，mainloop 先例同族）——assembler fast + full 三态复验全绿（295 断言）。\n\n■ 裁定（对账批工单化）\nG1：对账批工单（rahi 簇 17 点 SKIP 守卫统一补齐，双形态可择：__cpp_exceptions 守卫 或 test_device「防御占位 FAIL 断言」口径降级——随 rahi 簇回归执行）。\nG3：对账批执行时补登记锚点（src/asset/registry.cpp 或 registry.hpp 头注落 HasPublishedFailure 提案锚）。\nG4：对账批落点（观测项 4 条随工单化落 gate 观测清单或模块观测文档）。\nG5：裁定 = 对账批提请 Core 通用段具名宿主（建议落 core 公开错误码头，io_channel kErrChannelBusy 先例字面量迁具名 + export_chain 消费改引）；v1 双字面量容忍维持（值一致非私增）。\n\n■ 裁定（波次归属）\nA1：插件回调槽位随 APP-3 波次落位（与 16ms 违约打点同批，同构先例④成立）——RunMainLoop 消费面退役 + BindPluginFrameStep 接缝退役同批。\nA2：guardian 待批批维持既有波次（000A~000F 随批裁定）。\nA3/A4：登记处核验齐备确认——对账批执行时按清单逐项处置（test_facade 替身段撤除 = 集成期必办优先项）。\n\n审计闭环确认：你项审计任务完结（只读校验 + 结论清单交付），待命无后续义务。\n",
+    "timestamp": "2026-12-03T08:59:58.003Z",
+    "read": true
+  }
+]

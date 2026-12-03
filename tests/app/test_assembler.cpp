@@ -755,7 +755,11 @@ std::string FormatHits(const std::vector<PatternHit>& hits) {
 TEST_CASE("child-shutdown-hang", "[.][child]") {
     const char* mode = std::getenv("TW_CHILD_MODE");
     if (mode == nullptr || std::string(mode) != "hang") {
-        SKIP();
+        #if defined(__cpp_exceptions)
+            SKIP();
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G2 直修 2026-12-03，test_mainloop_driver 先例同族）
+        #endif
     }
     // 子进程场景：冷启装配 → 插件 OnShutdown 同步卡死 → watchdog 到期认领 →
     // ProcessTerminate(3)（退出码 3，零后续析构——atexit 标记缺席）。
@@ -789,7 +793,11 @@ TEST_CASE("child-shutdown-hang", "[.][child]") {
 TEST_CASE("child-shutdown-late-confirm", "[.][child]") {
     const char* mode = std::getenv("TW_CHILD_MODE");
     if (mode == nullptr || std::string(mode) != "late") {
-        SKIP();
+        #if defined(__cpp_exceptions)
+            SKIP();
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G2 直修 2026-12-03，test_mainloop_driver 先例同族）
+        #endif
     }
     // 子进程场景：迟到确认——OnShutdown 于截止时刻之后返回并确认，§4.5 到期迟到
     // 确认不得推进下一步（watchdog 认领 → ProcessTerminate(3)）。
@@ -1265,7 +1273,11 @@ TEST_CASE("运行态移交快照完整性", "[app][assembler]") {
 TEST_CASE("child-user-exit", "[.][child]") {
     const char* mode = std::getenv("TW_CHILD_MODE");
     if (mode == nullptr || std::string(mode).rfind("userexit", 0) != 0) {
-        SKIP();
+        #if defined(__cpp_exceptions)
+            SKIP();
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G2 直修 2026-12-03，test_mainloop_driver 先例同族）
+        #endif
     }
     const int sourceIdx = std::atoi(mode + std::strlen("userexit"));  // 0/1/2
     const ShutdownSource sources[3] = {ShutdownSource::EditorRequestExit,
@@ -1301,7 +1313,11 @@ TEST_CASE("child-user-exit", "[.][child]") {
 TEST_CASE("child-full-cycle", "[.][child]") {
     const char* mode = std::getenv("TW_CHILD_MODE");
     if (mode == nullptr || std::string(mode) != "fullcycle") {
-        SKIP();
+        #if defined(__cpp_exceptions)
+            SKIP();
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G2 直修 2026-12-03，test_mainloop_driver 先例同族）
+        #endif
     }
     ResetObservation();
     EnsureCoreAssetsRoot();
