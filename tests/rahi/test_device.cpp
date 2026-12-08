@@ -99,7 +99,11 @@ RhiDevice* MakeFullDeviceOrNull(u32 inFlight) {
     desc.maxInFlightFrames = inFlight;
     auto result = CreateDevice(desc);
     if (result.IsErr()) {
-        SKIP("DEF-RAHI-1 已决议（方案 B）：此处不应到达——CreateDevice 失败请核查装配链");
+#if defined(__cpp_exceptions)
+        FAIL("DEF-RAHI-1 已决议（方案 B）：此处不应到达——CreateDevice 失败请核查装配链");
+#else
+        REQUIRE(result.IsOk()); // NOEX 档：FAIL 异常机制不可用，防御触达即断言失败（int-audit-r1 G1 对账批直修 2026-12-03）
+#endif
     }
     return result.value;
 }
@@ -222,7 +226,12 @@ TEST_CASE("device/异常：optionalFeatures 缺失不阻塞装配", "[rahi][devi
     // Swapchain 段而非 required 校验段——错误码可区分两种失败）
     if (result.IsErr()) {
         REQUIRE(result.error == kErrorRhiInternalUnexpected); // DEF-RAHI-1 特征码
+#if defined(__cpp_exceptions)
         SKIP("DEF-RAHI-1：失败于 Swapchain 段（非 optional 校验段），返修后转成功路径");
+#else
+        REQUIRE(result.IsOk()); // NOEX 档：SKIP 异常机制不可用，防御触达即断言失败（int-audit-r1 G1 对账批直修 2026-12-03）
+        return;
+#endif
     }
     DestroyDevice(result.value);
 }

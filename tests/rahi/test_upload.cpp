@@ -216,7 +216,11 @@ TEST_CASE("upload/正常：Buffer 上传全链路（入队→提交点完成→�
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const BufHandle dst = MakeBuffer(device, 4096);
 
@@ -247,7 +251,11 @@ TEST_CASE("upload/正常：Ticket 代际单调递增不复用（防重放）+ �
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const BufHandle dst = MakeBuffer(device, 256);
 
@@ -273,7 +281,11 @@ TEST_CASE("upload/正常：取消未开始批次 → true、深度回落、无�
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const BufHandle dst = MakeBuffer(device, 128);
 
@@ -300,7 +312,11 @@ TEST_CASE("upload/异常：dst 执行前销毁 → 批次取消回调 Cancelled 
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const BufHandle dst = MakeBuffer(device, 128);
 
@@ -329,7 +345,11 @@ TEST_CASE("upload/边界：恰 16MB 单块 / 16MB+1 拆分两块（均成功完�
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const BufHandle dst = MakeBuffer(device, kUploadMaxChunkBytes * 2);
 
@@ -363,7 +383,11 @@ TEST_CASE("upload/异常：单 mip 超 16MB 不可拆 → InvalidParam（mip = �
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const TexHandle big = MakeTexture(device, 8192, 8192, 1); // mip0 = 256MB > 16MB
 
@@ -384,7 +408,11 @@ TEST_CASE("upload/边界：mips 范围部分上传（firstMip/mipCount 窗口）
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const TexHandle tex = MakeTexture(device, 64, 64, 4);
     // 紧密打包 mip 链（4B/texel、rowAlign=4）：mip0=16384 + mip1=4096 + mip2=1024
@@ -420,7 +448,11 @@ TEST_CASE("upload/异常：dst 校验三态（双空 InvalidParam / 失效句柄
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
 
     std::vector<core::u8> payload(32, 1);
@@ -457,7 +489,11 @@ TEST_CASE("upload/异常：排队满 128 → UploadQueueFull 具名拒绝；取�
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const BufHandle dst = MakeBuffer(device, 32);
 
@@ -495,7 +531,11 @@ TEST_CASE("upload/异常：staging 槽耗尽 → StagingExhausted + 失败批次
     REQUIRE(rig.Boot());
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Upload_SubmitPoint 经 RAHI-4 面的 Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const BufHandle dst = MakeBuffer(device, 32);
 

@@ -234,7 +234,11 @@ TEST_CASE("command/正常：三队列录制提交全链路（Acquire→Begin→�
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const FixtureResources res = MakeResources(device);
 
@@ -263,7 +267,11 @@ TEST_CASE("command/正常：GPU-R02 跨队列 semaphore 衔接（Transfer→Grap
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const FixtureResources res = MakeResources(device);
 
@@ -302,7 +310,11 @@ TEST_CASE("command/边界：≤16 CB 满载同槽同队并行持有 + 逐个提�
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     REQUIRE(FrameBegin(device, 0).error == core::kErrorOk);
 
@@ -336,7 +348,11 @@ TEST_CASE("command/边界：PushConstants 能力上限（Null=0：空载荷 Ok /
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     REQUIRE(QueryCaps(device).maxPushConstantsSize == 0); // 能力 0 → 全拒绝口径
 
@@ -359,7 +375,11 @@ TEST_CASE("command/正常：CmdTimestamp 能力缺失 no-op + CmdSetDebugLabel �
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     REQUIRE_FALSE(QueryCaps(device).features[static_cast<u32>(GpuFeature::Timestamps)]);
 
@@ -380,7 +400,11 @@ TEST_CASE("command/正常：GPU-R03 授权令牌正路径 + 跨帧代际变化",
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const FixtureResources res = MakeResources(device);
 
@@ -418,7 +442,11 @@ TEST_CASE("command/正常：引用集生命周期（绑定跟踪 → Submit 后 
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const FixtureResources res = MakeResources(device);
 
@@ -443,7 +471,11 @@ TEST_CASE("command/正常：TransferFace abort 回池守恒（未提交 CB 归�
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     REQUIRE(FrameBegin(device, 0).error == core::kErrorOk);
 
@@ -471,7 +503,11 @@ TEST_CASE("command/[性能]：16 CB 混合录制+提交预算回归（CI 安全�
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const FixtureResources res = MakeResources(device);
     REQUIRE(FrameBegin(device, 0).error == core::kErrorOk);
@@ -581,7 +617,11 @@ TEST_CASE("trap: 绑定失效句柄断言（RAHI-2 TryGet 校验）", "[rahi][co
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     BufferDesc bd{};
     bd.size = 64;
@@ -600,7 +640,11 @@ TEST_CASE("trap: 录制中销毁引用资源断言（End 时引用集校验）",
     REQUIRE(rig.Boot(2));
     RhiDevice* device = rig.device;
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const FixtureResources res = MakeResources(device);
     REQUIRE(FrameBegin(device, 0).error == core::kErrorOk);

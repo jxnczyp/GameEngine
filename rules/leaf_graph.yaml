@@ -190,7 +190,8 @@ leaves:
     est_lines: 350
     design_doc: docs/rahi/device_detailed_design.md
     exempt: false
-    notes: 层内无入边（纯输入侧）；模块级 Core/Math；Profiler 禁触（TW-DEV-2 勘误）；模块级 Core/Math/Profiler 依赖按模块级边已实现口径编码
+    impl_extra: ["src/rahi/backends/null/null_backend.cpp", "src/rahi/backends/vulkan/vk_device.cpp", "src/rahi/framesync.cpp", "src/rahi/resource.cpp", "src/rahi/upload.cpp", "src/rahi/command.cpp", "src/rahi/swapchain.cpp", "src/rahi/stats_obs.cpp", "src/rahi/device.cpp"]
+    notes: 层内无入边（纯输入侧）；模块级 Core/Math；Profiler 禁触（TW-DEV-2 勘误）；模块级 Core/Math/Profiler 依赖按模块级边已实现口径编码；主会话增补 impl_extra（2026-12-03：glob 不匹配 vk_/null_ 前缀后端 TU + rahi 层公共 API 互调级联，测试闭包需全层 TU——G1 直修复验暴露；gate TU 去重配套直修）
   - id: rahi/resource
     module: rahi
     deps: [rahi/device]
@@ -239,7 +240,8 @@ leaves:
     est_lines: 150
     design_doc: docs/rahi/null_backend_detailed_design.md
     exempt: false
-    notes: 仅实现 rahi_backend.h 接缝，层内零出边；null_backend 详设 v1.2 落卷
+    impl_extra: ["src/rahi/device.cpp", "src/rahi/backends/null/null_backend.cpp", "src/rahi/backends/vulkan/vk_device.cpp"]
+    notes: 仅实现 rahi_backend.h 接缝，层内零出边；null_backend 详设 v1.2 落卷；主会话增补 impl_extra（2026-12-03：测试消费 Backend_Select/device.cpp 公共面，glob 不达——G1 复验暴露同族）
   - id: rahi/vk_device
     module: rahi
     deps: []

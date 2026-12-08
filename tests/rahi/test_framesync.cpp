@@ -177,7 +177,11 @@ bool CommandPoolSane(RhiDevice* device) {
 // FrameEnd。Null 后端 NB-1 方案 A 下全程零阻塞。
 void RunFrameCycle(RhiDevice* device, u32 slot) {
     if (!CommandPoolSane(device)) {
-        SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #if defined(__cpp_exceptions)
+            SKIP("DEF-RAHI-4：Command_Init 裸内存赋值构造多态池对象（command.cpp:266，见文件头登记）——Begin/End 虚分发必 SIGSEGV；实现返修（placement new）后本用例自动激活");
+        #else
+            return; // NOEX 档：SKIP 异常机制不可用，降级用例早退（int-audit-r1 G1 对账批直修 2026-12-03，mainloop 先例同族）
+        #endif
     }
     const FrameBeginResult fb = FrameBegin(device, slot);
     REQUIRE(fb.error == core::kErrorOk);

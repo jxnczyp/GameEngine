@@ -199,6 +199,12 @@ def main():
     # module_edges 闭包并入的真值 TU 会撞重定义（先例：asset/gpu_assembly 的
     # RAHI EnqueueUpload 替身 × src/rahi/upload.cpp）。按前缀排除登记。
     sources = ["tests/third_party/catch_amalgamated.cpp", test_file] + _link_sources(lid, graph)
+    seen_src, uniq = set(), []  # 主会话直修（2026-12-03）：TU 文件级去重——叶间 impl_extra 交叉（rahi/device 闭包补全层 TU）与其他叶自身源重复 → duplicate symbols
+    for s in sources:
+        if s not in seen_src:
+            seen_src.add(s)
+            uniq.append(s)
+    sources = uniq
     LEAF_SOURCE_EXCLUDES = {
         "asset/gpu_assembly": ("src/rahi/",),  # RAHI 消费面替身承接（test_gpu_assembly.cpp 头注排除口径）
         "scene/facade": ("src/rahi/",),  # 同上（主会话直修 2026-12-02：SF-1 真实面并入 gpu_assembly.cpp → 替身在 test_facade.cpp）

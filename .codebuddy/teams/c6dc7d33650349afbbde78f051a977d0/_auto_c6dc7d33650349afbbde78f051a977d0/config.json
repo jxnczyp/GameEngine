@@ -175,6 +175,20 @@
       "name": "int-audit-r1",
       "role": "全局一致性校验审计",
       "sessionId": "e33d229bb5f14c58be2081adb04629e6",
+      "status": "completed"
+    },
+    {
+      "memberId": "tw-rec-scene-facade@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "tw-rec-scene-facade",
+      "role": "scene 替身段撤除（ODR 必办）",
+      "sessionId": "6dd1243a36c94486b672da7bf9469bf3",
+      "status": "running"
+    },
+    {
+      "memberId": "impl-rec-asset-headers@_auto_c6dc7d33650349afbbde78f051a977d0",
+      "name": "impl-rec-asset-headers",
+      "role": "asset 头重组（聚合+迁移）",
+      "sessionId": "9d34895c380c47178a9a84a97bcd8b78",
       "status": "running"
     }
   ]
